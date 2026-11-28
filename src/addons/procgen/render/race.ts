@@ -12,7 +12,7 @@
  */
 import type { DriveState } from "../scene/drive";
 import { type CarInput, NO_CAR_INPUT, RaceSim, type RaceSpec, type Track } from "../scene/race";
-import { holdButton, shieldUi } from "./game-ui";
+import { holdButton, shieldUi, setAttr, setStyle, setText } from "./game-ui";
 import { RaceAudio } from "./race-audio";
 
 export interface RaceHost {
@@ -383,51 +383,51 @@ export class RaceDirector {
     if (!this.ui || !this.hud) return;
     const sim = this.sim, f = sim.focus;
     if (!f) return;
-    e.pos.textContent = `${ordinal(f.rank)} / ${sim.cars.length}`;
-    e.lap.textContent = sim.phase === "done" || f.finished !== null ? "Arrivée" : `Tour ${Math.min(sim.spec.laps, f.lap + 1)} / ${sim.spec.laps}`;
+    setText(e.pos, `${ordinal(f.rank)} / ${sim.cars.length}`);
+    setText(e.lap, sim.phase === "done" || f.finished !== null ? "Arrivée" : `Tour ${Math.min(sim.spec.laps, f.lap + 1)} / ${sim.spec.laps}`);
     const lapT = f.finished !== null ? f.finished : sim.time;
-    e.time.textContent = formatTime(lapT);
-    e.best.textContent = `Meilleur ${formatTime(f.best)}`;
-    e.speedN.textContent = String(Math.round(Math.abs(f.s.speed) * 3.6));
+    setText(e.time, formatTime(lapT));
+    setText(e.best, `Meilleur ${formatTime(f.best)}`);
+    setText(e.speedN, String(Math.round(Math.abs(f.s.speed) * 3.6)));
     // compte à rebours
     const cd = e.count as HTMLElement;
     if (sim.phase === "countdown") {
       const n = Math.ceil(sim.countdown);
-      cd.textContent = n >= 1 && n <= 3 ? String(n) : "";
-      cd.style.opacity = n <= 3 ? "1" : "0";
-      cd.style.color = n === 1 ? "#ffd23a" : "#fff";
-    } else cd.style.opacity = "0";
+      setText(cd, n >= 1 && n <= 3 ? String(n) : "");
+      setStyle(cd, "opacity", n <= 3 ? "1" : "0");
+      setStyle(cd, "color", n === 1 ? "#ffd23a" : "#fff");
+    } else setStyle(cd, "opacity", "0");
     // bandeau
     const b = e.banner as HTMLElement;
     if (this.banner.t > 0) {
       this.banner.t -= dt;
-      if (b.textContent !== this.banner.text) b.textContent = this.banner.text;
-      b.style.opacity = "1";
-    } else b.style.opacity = "0";
+      if (b.textContent !== this.banner.text) setText(b, this.banner.text);
+      setStyle(b, "opacity", "1");
+    } else setStyle(b, "opacity", "0");
     // minicarte
     const m = this.map;
     sim.cars.forEach((c, i) => {
       const d = this.dots[i];
       if (!d) return;
-      d.setAttribute("cx", ((c.s.x - m.x0) * m.k).toFixed(1));
-      d.setAttribute("cy", ((c.s.z - m.z0) * m.k).toFixed(1));
+      setAttr(d, "cx", ((c.s.x - m.x0) * m.k).toFixed(1));
+      setAttr(d, "cy", ((c.s.z - m.z0) * m.k).toFixed(1));
     });
     // classement final
     const board = e.board as HTMLElement;
     if (sim.phase === "done" && board.style.display === "none") {
-      board.style.display = "block";
+      setStyle(board, "display", "block");
       const title = document.createElement("div");
       Object.assign(title.style, { fontWeight: "900", fontSize: "18px", marginBottom: "8px" });
-      title.textContent = "Classement";
+      setText(title, "Classement");
       board.append(title);
       for (const r of sim.results()) {
         const row = document.createElement("div");
         Object.assign(row.style, { display: "flex", gap: "12px", justifyContent: "space-between", padding: "3px 0", fontWeight: r.human ? "800" : "500", color: r.human ? "#ffd23a" : "#fff" });
         const a = document.createElement("span"), n = document.createElement("span"), t = document.createElement("span");
-        a.textContent = ordinal(r.position);
-        n.textContent = r.name;
-        n.style.flex = "1";
-        t.textContent = r.time !== null ? formatTime(r.time) : `${r.laps} t.`;
+        setText(a, ordinal(r.position));
+        setText(n, r.name);
+        setStyle(n, "flex", "1");
+        setText(t, r.time !== null ? formatTime(r.time) : `${r.laps} t.`);
         row.append(a, n, t);
         board.append(row);
       }

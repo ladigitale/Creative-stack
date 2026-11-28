@@ -10,7 +10,7 @@
  *   dessus, sinon ils blessent), vies, tir à la première personne (rayon au centre de l'écran).
  * - Habillage (désactivable) : vies, compteur de ramassage, viseur, bandeaux. Éléments DOM créés un par un.
  */
-import { holdButton, shieldUi } from "./game-ui";
+import { holdButton, shieldUi, setAttr, setStyle, setText } from "./game-ui";
 import { type CtrlInput, type CtrlSpec, type CtrlState, type CtrlWorld, ctrlPose, newCtrlState, stepCtrl } from "../scene/controller";
 
 export type Hit = { objectId: string | null; actor: string | null; x: number; y: number; z: number };
@@ -492,16 +492,16 @@ export class CtrlDirector {
   private updateUi(dt: number) {
     const e = this.els;
     if (!this.ui) return;
-    e.lives.textContent = "♥".repeat(this.lives);
-    e.count.textContent = `● ${this.collected.size}`;
+    setText(e.lives, "♥".repeat(this.lives));
+    setText(e.count, `● ${this.collected.size}`);
     if (this.banner.t > 0) {
       this.banner.t -= dt;
-      if (e.banner.textContent !== this.banner.text) e.banner.textContent = this.banner.text;
-      e.banner.style.opacity = "1";
-    } else e.banner.style.opacity = "0";
+      if (e.banner.textContent !== this.banner.text) setText(e.banner, this.banner.text);
+      setStyle(e.banner, "opacity", "1");
+    } else setStyle(e.banner, "opacity", "0");
     this.flash = Math.max(0, this.flash - dt);
-    e.flash.style.opacity = this.flash > 0 ? "1" : "0";
+    setStyle(e.flash, "opacity", this.flash > 0 ? "1" : "0");
     if (this.flash <= 0) e.cross.style.removeProperty("color");
-    e.hurt.style.opacity = this.hurtT > 0.8 ? "1" : "0";
+    setStyle(e.hurt, "opacity", this.hurtT > 0.8 ? "1" : "0");
   }
 }

@@ -41,3 +41,20 @@ export function holdButton(el: HTMLElement, on: (down: boolean) => void) {
   el.addEventListener("pointercancel", up);
   el.addEventListener("lostpointercapture", up);
 }
+
+/** Texte d'habillage écrit seulement s'il change : une écriture par image, même identique, coûte un recalcul de style. */
+export function setText(el: Element | undefined | null, text: string) {
+  if (el && el.textContent !== text) el.textContent = text;
+}
+
+/** Propriété de style écrite seulement si elle change. */
+export function setStyle(el: HTMLElement | undefined | null, prop: string, value: string) {
+  if (!el) return;
+  const s = el.style as unknown as Record<string, string>;
+  if (s[prop] !== value) s[prop] = value;
+}
+
+/** Attribut (SVG de la minicarte) écrit seulement s'il change. */
+export function setAttr(el: Element | undefined | null, name: string, value: string) {
+  if (el && el.getAttribute(name) !== value) el.setAttribute(name, value);
+}

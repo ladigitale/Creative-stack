@@ -9,7 +9,7 @@
  *   entrée `fight.input = {p1: {x, jump, guard, light, heavy}, p2: …}`.
  * - Habillage (désactivable) : barres de vie, manches gagnées, chrono, bandeaux (Manche, Combat !, K.O.), combo.
  */
-import { holdButton, shieldUi } from "./game-ui";
+import { holdButton, shieldUi, setAttr, setStyle, setText } from "./game-ui";
 import { type FightInput, FightSim, type FightSpec, NO_FIGHT_INPUT } from "../scene/fight";
 
 export interface FightHost {
@@ -278,15 +278,15 @@ export class FightDirector {
     if (!this.ui || !this.hud) return;
     const s = this.sim;
     s.f.forEach((f, i) => {
-      this.els[`fill${i}`].style.width = `${clamp((f.hp / f.spec.hp) * 100, 0, 100).toFixed(1)}%`;
-      this.els[`wins${i}`].textContent = "●".repeat(f.wins);
+      setStyle(this.els[`fill${i}`], "width", `${clamp((f.hp / f.spec.hp) * 100, 0, 100).toFixed(1)}%`);
+      setText(this.els[`wins${i}`], "●".repeat(f.wins));
     });
-    this.els.clock.textContent = s.spec.time > 0 ? String(Math.ceil(s.clock)) : "∞";
+    setText(this.els.clock, s.spec.time > 0 ? String(Math.ceil(s.clock)) : "∞");
     const b = this.els.banner;
     if (this.banner.t > 0) {
       this.banner.t -= dt;
-      if (b.textContent !== this.banner.text) b.textContent = this.banner.text;
-      b.style.opacity = "1";
-    } else b.style.opacity = "0";
+      if (b.textContent !== this.banner.text) setText(b, this.banner.text);
+      setStyle(b, "opacity", "1");
+    } else setStyle(b, "opacity", "0");
   }
 }
