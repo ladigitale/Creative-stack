@@ -15,7 +15,7 @@ import type { V3 } from "../core/math";
 import { PITCH_TOP } from "../gen/sport";
 import { FootballMatch, type FootballInput, type FootballSpec, NO_INPUT } from "../scene/football";
 import { FootballAudio } from "./football-audio";
-import { holdButton, shieldUi } from "./game-ui";
+import { holdButton, shieldUi, setAttr, setStyle, setText } from "./game-ui";
 
 export type Puppet = { x: number; z: number; y: number; yaw: number; speed: number; action: string; actionTime: number; /** Vitesse verticale (pose de chute) et atterrissage (s restantes, flexion). */ vy?: number; land?: number };
 export type PuppetActor = { puppet?: Puppet | null };
@@ -571,13 +571,13 @@ export class FootballDirector {
     const e = this.els;
     if (e.top) {
       const h = this.cineK > 0.05 || this.replay ? "9%" : "0";
-      e.top.style.height = h;
-      e.bottom.style.height = h;
-      e.score.textContent = `${m.score[0]} – ${m.score[1]}`;
-      e.clock.textContent = m.phase === "fulltime" ? "FIN" : m.phase === "halftime" ? "MT" : `${m.minute}'`;
+      setStyle(e.top, "height", h);
+      setStyle(e.bottom, "height", h);
+      setText(e.score, `${m.score[0]} – ${m.score[1]}`);
+      setText(e.clock, m.phase === "fulltime" ? "FIN" : m.phase === "halftime" ? "MT" : `${m.minute}'`);
       const own = m.ctrl >= 0 && m.ball.owner === m.ctrl;
-      e.power.style.opacity = own && this.shootHold > 0.05 ? "1" : "0";
-      e.fill.style.width = `${Math.round(clamp(this.shootHold / 0.9, 0, 1) * 100)}%`;
+      setStyle(e.power, "opacity", own && this.shootHold > 0.05 ? "1" : "0");
+      setStyle(e.fill, "width", `${Math.round(clamp(this.shootHold / 0.9, 0, 1) * 100)}%`);
     }
     const sum = { ...m.summary(), cine: this.replay ? "replay" : this.cine?.kind ?? null };
     const s = JSON.stringify(sum);

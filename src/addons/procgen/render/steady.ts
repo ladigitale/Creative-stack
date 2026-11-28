@@ -31,6 +31,8 @@ export type Governor = { times: number[]; lastChange: number; lastDrop: number; 
 export const newGovernor = (): Governor => ({ times: [], lastChange: -Infinity, lastDrop: -Infinity, goodSince: -Infinity });
 
 /** Réglages du régulateur (secondes). */
+/** Densité plancher sur mobile. */
+export const GOV_MIN_MOBILE = 0.6;
 export const GOV = { window: 30, low: 1 / 40, high: 1 / 58, msHigh: 8, gap: 3, holdAfterDrop: 10, stable: 4, step: 0.25, min: 0.75 };
 
 /**
@@ -38,7 +40,8 @@ export const GOV = { window: 30, low: 1 / 40, high: 1 / 58, msHigh: 8, gap: 3, h
  * Baisse si la moyenne sur 30 images passe sous 40 i/s ; remonte seulement si tout est fluide depuis `stable` s,
  * jamais dans les `holdAfterDrop` s qui suivent une baisse, et au plus un changement toutes les `gap` s.
  */
-export function governDpr(g: Governor, dpr: number, maxDpr: number, dt: number, ms: number, now: number): number {
+/** `min` : densité plancher (mobile : plus bas que sur ordinateur, la fluidité d'un jeu passe avant la netteté). */
+export function governDpr(g: Governor, dpr: number, maxDpr: number, dt: number, ms: number, now: number, min = GOV.min): number {
   g.times.push(dt);
   if (g.times.length > GOV.window) g.times.shift();
   const good = dt < 1 / 50 && ms < GOV.msHigh;
@@ -46,11 +49,11 @@ export function governDpr(g: Governor, dpr: number, maxDpr: number, dt: number, 
   else if (!Number.isFinite(g.goodSince)) g.goodSince = now;
   if (g.times.length < GOV.window || now - g.lastChange < GOV.gap) return dpr;
   const avg = g.times.reduce((s, x) => s + x, 0) / g.times.length;
-  if (avg > GOV.low && dpr > GOV.min) {
+  if (avg > GOV.low && dpr > min) {
     g.times = [];
     g.lastChange = g.lastDrop = now;
     g.goodSince = Infinity;
-    return Math.max(GOV.min, dpr - GOV.step);
+    return Math.max(min, dpr - GOV.step);
   }
   if (avg < GOV.high && ms < GOV.msHigh && dpr < maxDpr && now - g.lastDrop >= GOV.holdAfterDrop && now - g.goodSince >= GOV.stable) {
     g.times = [];

@@ -40,7 +40,7 @@ import { type CameraMode, DEFAULT_VIEW, type ViewState, applyView, parseView } f
 import { type MaterialPair, type Shared, makeMaterials, sharedUniforms, toGeometry } from "./materials";
 import { horizonScreenY } from "./horizon";
 import { MAX_BONES, POST_FRAGMENT, POST_VERTEX } from "./shaders";
-import { type Governor, governDpr, keepFrame, newGovernor } from "./steady";
+import { GOV_MIN_MOBILE, type Governor, governDpr, keepFrame, newGovernor } from "./steady";
 import { PostStack } from "./poststack";
 import { MeadowLayer } from "./meadows";
 import { SOFT_BUDGET, SoftLayer, type SoftRT, yawMatrix } from "./soft";
@@ -320,6 +320,8 @@ export class ProcgenView {
   private raceSound = true;
   private raceCamera: RaceSpec["camera"] | null = null;
   raceOut: Record<string, unknown> | null = null;
+  /** Dernière caméra posée par un mode de jeu (ms) : elle suit sans cesse, les ombres s'y adaptent. */
+  private gameCamAt = -1e9;
   /** Contrôleur de personnage : réglages, directeur (créé sur le modèle composé), résumé publié, objets masqués par le jeu. */
   private ctrlSpec: { spec: CtrlSpec; extra: CtrlExtra; restart?: number } | null = null;
   private ctrl: CtrlDirector | null = null;
@@ -483,16 +485,31 @@ export class ProcgenView {
     else this.kick();
   }
 
-  private finishIms(touched: Set<THREE.InstancedMesh>) {
+  private finishIms(touched: Set<THREE.InstancedMesh>, moving = false) {
     const tiles = this.states.tilesTouched.size;
     this.states.tilesTouched.clear();
     if (!touched.size && !tiles) return;
     for (const im of touched) {
       im.instanceMatrix.needsUpdate = true;
       im.computeBoundingSphere();
+      // objet en mouvement (véhicule qui roule) : ses parties rejoignent les objets mobiles de la carte d'ombre
+      if (moving) this.markDyn(im);
     }
-    this.dirty = this.shadowDirty = true;
+    this.dirty = true;
+    if (!moving || tiles) this.shadowDirty = true;
     this.contentVersion++;
+  }
+
+  /**
+   * Groupe instancié qui bouge à chaque image (véhicule, partie mobile, ballon) : il quitte la carte d'ombre du décor
+   * (refaite une seule fois) et rejoint les objets mobiles, seuls redessinés dans les ombres ensuite.
+   */
+  private markDyn(im: THREE.Object3D) {
+    if (!this.dynIms.has(im)) {
+      this.dynIms.add(im);
+      this.shadowDirty = true;
+    }
+    this.shadowDyn = true;
   }
 
   /* ---------------- émetteurs ---------------- */
@@ -827,7 +844,7 @@ export class ProcgenView {
 
   /** Pixels par mètre à une position (taille à l'écran d'une pièce). */
   private pxPerM = (p: THREE.Vector3): number => {
-    const h = this.canvas.clientHeight || 1;
+    const h = this.cssH || 1;
     const cam = this.camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
     if ((cam as THREE.PerspectiveCamera).isPerspectiveCamera) {
       const pc = cam as THREE.PerspectiveCamera;
@@ -845,7 +862,9 @@ export class ProcgenView {
     cam.updateMatrixWorld();
     this.frustum.setFromProjectionMatrix(new THREE.Matrix4().multiplyMatrices(cam.projectionMatrix, cam.matrixWorldInverse));
     if (L.update(dt, this.frustum, this.pxPerM, this.softShown)) {
-      this.dirty = this.shadowDirty = true;
+      // tissus en mouvement (drapeaux, capes, linge) : redessinés seuls dans les ombres, le décor garde sa carte
+      for (const rt of L.items) this.markDyn(rt.mesh);
+      this.dirty = true;
       this.contentVersion++;
     }
   }
@@ -2600,7 +2619,7 @@ export class ProcgenView {
         const sc = v.o.scale || 1;
         for (const w of v.wheels) vals[w.name] = wheelPartValue(s.dist / sc, w.r);
         for (const n of v.steers) vals[n] = steerPartValue(s.steer);
-        this.finishIms(this.states.hold(v.o.id, vals, true));
+        this.finishIms(this.states.hold(v.o.id, vals, true), true);
       }
     } else if (v.actor) {
       const a = v.actor;
@@ -2609,7 +2628,11 @@ export class ProcgenView {
       a.yaw = s.yaw;
       a.speed = Math.abs(s.speed);
     }
-    this.dirty = this.shadowDirty = true;
+    // instance déplacée : seuls les objets mobiles sont redessinés dans les ombres ; un véhicule fondu dans une tuile
+    // (sommets réécrits) oblige encore à refaire la carte du décor
+    this.dirty = true;
+    if (v.o && !v.mover?.inst) this.shadowDirty = true;
+    else this.shadowDyn = true;
     this.contentVersion++;
   }
 
@@ -3090,6 +3113,7 @@ export class ProcgenView {
       // la sphère englobante reste celle de la pose d'origine : un objet déplacé loin (voiture qui roule) serait
       // écarté du rendu dès que sa place de départ sort du champ
       d.inst.im.frustumCulled = false;
+      if (fromDrive) this.markDyn(d.inst.im);
     } else
       for (const t of d.tiles ?? []) {
         const pa = t.mesh.geometry.getAttribute("position") as THREE.BufferAttribute, na = t.mesh.geometry.getAttribute("normal") as THREE.BufferAttribute;
@@ -3121,7 +3145,7 @@ export class ProcgenView {
     if (tilt && (tilt[0] || tilt[1])) this.tilts.set(o.id, tilt);
     else this.tilts.delete(o.id);
     // parties mobiles : suivent l'objet (ancres de partie recalculées)
-    if (o.joints) this.finishIms(this.states.sync(o.id));
+    if (o.joints) this.finishIms(this.states.sync(o.id), fromDrive);
     // véhicule ou monture glissé au doigt : son état de conduite et ses occupants suivent
     if (!fromDrive) this.afterMove(d.actor ? d.actor.model.id : o.id);
   }
@@ -3719,6 +3743,7 @@ export class ProcgenView {
 
   /** Caméra pilotée par un mode de jeu : cible, cap, inclinaison (degrés), distance (m), champ (degrés). */
   private gameCamera(c: { cx: number; cy: number; cz: number; yaw: number; pitch: number; dist: number; fov: number }) {
+    this.gameCamAt = performance.now();
     const v = this.view;
     v.camera = "perspective";
     v.cx = c.cx;
@@ -4372,6 +4397,18 @@ export class ProcgenView {
 
   private loop = (now: number) => {
     if (this.disposed) return;
+    // taille de la toile lue en tout début d'image, avant que les modes de jeu ne retouchent leur habillage : la lire
+    // après une écriture dans le DOM forcerait un recalcul complet de la mise en page à chaque image
+    this.cssSize = null;
+    this.cssSize = [this.cssW, this.cssH];
+    try {
+      this.frameBody(now);
+    } finally {
+      this.cssSize = null;
+    }
+  };
+
+  private frameBody(now: number) {
     // horodatage d'image parfois antérieur au réveil (première image) : jamais de pas négatif
     const dt = Math.max(0, Math.min(0.1, (now - this.last) / 1000));
     this.last = now;
@@ -4464,7 +4501,7 @@ export class ProcgenView {
       this.running = false;
       if (this.photo?.spec && this.visible) this.armPhotoTimer(now);
     }
-  };
+  }
 
   private governor(ms: number, dt: number, now: number) {
     this.frameTimes.push(dt);
@@ -4472,7 +4509,7 @@ export class ProcgenView {
     const avg = this.frameTimes.reduce((s, x) => s + x, 0) / this.frameTimes.length;
     this.fps = avg > 0 ? Math.round(1 / avg) : 0;
     const max = Math.min(this.maxDpr, (typeof window !== "undefined" && window.devicePixelRatio) || 1);
-    const next = governDpr(this.gov, this.dpr, max, dt, ms, now);
+    const next = governDpr(this.gov, this.dpr, max, dt, ms, now, this.mobile ? GOV_MIN_MOBILE : undefined);
     // nouvelle densité appliquée au début du prochain rendu, dans la même image que le dessin
     if (next !== this.dpr) {
       this.dpr = next;
@@ -4491,8 +4528,17 @@ export class ProcgenView {
   }
 
   /** Ajuste canevas et cible de rendu aux dimensions voulues ; rien si elles n'ont pas changé. */
+  /** Taille CSS de la toile pour l'image en cours (lue une fois par image). */
+  private cssSize: [number, number] | null = null;
+  private get cssW() {
+    return this.cssSize ? this.cssSize[0] : this.canvas.clientWidth;
+  }
+  private get cssH() {
+    return this.cssSize ? this.cssSize[1] : this.canvas.clientHeight;
+  }
+
   private applySize() {
-    const w = Math.max(1, this.canvas.clientWidth | 0), h = Math.max(1, this.canvas.clientHeight | 0);
+    const w = Math.max(1, this.cssW | 0), h = Math.max(1, this.cssH | 0);
     const dpr = this.dpr;
     const pixel = this.style?.pixel ?? 0;
     const pw = Math.round(w * dpr), ph = Math.round(h * dpr);
@@ -4501,15 +4547,18 @@ export class ProcgenView {
     const m = pixel > 0 && snapApplicable(this.view.camera, this.style?.pixelSnap !== false) ? SNAP_MARGIN : 0;
     this.snapReq = m ? { rw: vw, rh: vh, m } : null;
     const rw = vw + 2 * m, rh = vh + 2 * m;
-    const key = `${w}x${h}@${dpr}|${rw}x${rh}|${pixel > 0 ? 1 : 0}`;
+    // anticrénelage : ×4 sur ordinateur ; ×2 sur mobile (cible de rendu à deux attachements en demi-flottants,
+    // coûteuse en bande passante), coupé quand la densité est déjà au plancher (appareil à la peine)
+    const samples = pixel > 0 ? 0 : !this.mobile ? 4 : dpr <= GOV_MIN_MOBILE + 0.01 ? 0 : 2;
+    const key = `${w}x${h}@${dpr}|${rw}x${rh}|${pixel > 0 ? 1 : 0}|${samples}`;
     if (this.rt && key === this.sizeKey) return;
     this.sizeKey = key;
     if (this.renderer.getPixelRatio() !== dpr) this.renderer.setPixelRatio(dpr);
     const cur = this.renderer.getSize(new THREE.Vector2());
     if (cur.x !== w || cur.y !== h || this.canvas.width !== Math.floor(w * dpr) || this.canvas.height !== Math.floor(h * dpr)) this.renderer.setSize(w, h, false);
-    if (!this.rt || this.rt.width !== rw || this.rt.height !== rh || this.rt.samples !== (pixel > 0 ? 0 : 4)) {
+    if (!this.rt || this.rt.width !== rw || this.rt.height !== rh || this.rt.samples !== samples) {
       this.rt?.dispose();
-      this.rt = new THREE.WebGLRenderTarget(rw, rh, { count: 2, samples: pixel > 0 ? 0 : 4, type: THREE.HalfFloatType, depthBuffer: true });
+      this.rt = new THREE.WebGLRenderTarget(rw, rh, { count: 2, samples, type: THREE.HalfFloatType, depthBuffer: true });
       for (const t of this.rt.textures) {
         t.minFilter = t.magFilter = pixel > 0 ? THREE.NearestFilter : THREE.LinearFilter;
         t.generateMipmaps = false;
@@ -4697,8 +4746,20 @@ export class ProcgenView {
     const dyn: THREE.Object3D[] = [];
     for (const a of this.actors.values()) if (a.mesh.parent === this.scene) dyn.push(a.mesh);
     for (const im of this.dynIms) if (im.parent === this.scene) dyn.push(im);
+    // ombres portées des personnages : version allégée (même squelette, ≈ 4 fois moins de triangles) quand elle
+    // existe ; la silhouette au sol est la même, le détail n'y sert à rien
+    const lowered: ActorRT[] = [];
+    for (const a of this.actors.values()) if (a.lods && a.lods.cur === 0 && a.mesh.parent === this.scene) lowered.push(a);
+    const setLod = (a: ActorRT, k: 0 | 1) => {
+      const L = a.lods!;
+      a.mesh.geometry = L.geo[k];
+      a.mats.uniforms.uExprTex.value = L.tex[k];
+      (a.mats.uniforms.uExprRange.value as THREE.Vector2).set(L.range[k][0], L.range[k][1]);
+    };
+    for (const a of lowered) setLod(a, 1);
     this.renderCascade(0, lc, this.shadowRT, dyn);
     if (lc2) this.renderCascade(1, lc2, this.shadowRT2, dyn);
+    for (const a of lowered) setLod(a, 0);
     this.meadows.group.visible = mv;
     this.fxGroup.visible = true;
     this.emitters.group.visible = emitVis;
@@ -4814,7 +4875,7 @@ export class ProcgenView {
   private draw(jitter?: number) {
     if (!this.model) return;
     this.applySize();
-    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
+    const w = this.cssW || 1, h = this.cssH || 1;
     this.shared.uTime.value = this.time;
     this.shared.uWind.value = this.model.wind;
     // emprise des coques à flot : l'eau n'y est pas dessinée
@@ -4913,18 +4974,38 @@ export class ProcgenView {
       // à des paliers de 1,25, centres calés sur les texels : pas de scintillement.
       const hv = (cam as THREE.PerspectiveCamera).isPerspectiveCamera ? camDist * Math.tan(((cam as THREE.PerspectiveCamera).fov * Math.PI) / 360) : (cam as THREE.OrthographicCamera).top / Math.max(1e-3, (cam as THREE.OrthographicCamera).zoom);
       const step = (x: number) => Math.pow(1.25, Math.ceil(Math.log(Math.max(0.5, x)) / Math.log(1.25)));
-      const r = step(hv * Math.hypot(1, w / h) * 1.35);
+      // caméra qui suit sans cesse (mode de jeu, suivi d'un acteur) : cascades élargies et calées sur une grille, le
+      // décor n'est redessiné dans les ombres qu'au passage d'une case (et non à chaque image)
+      const chasing = this.view.camera === "follow" || performance.now() - this.gameCamAt < 500;
+      const r0 = step(hv * Math.hypot(1, w / h) * 1.35);
+      const r = chasing ? r0 * 1.5 : r0;
       const prev = this.shadowFocus;
-      if (!prev || prev.r !== r || prev.c.distanceTo(tgt) > r * 0.05) {
+      if (chasing) {
+        const cell = r0 * 0.5;
+        const c = new THREE.Vector3(Math.round(tgt.x / cell) * cell, tgt.y, Math.round(tgt.z / cell) * cell);
+        if (!prev || prev.r !== r || prev.c.x !== c.x || prev.c.z !== c.z || Math.abs(prev.c.y - c.y) > r0 * 0.25) {
+          this.shadowFocus = { c, r };
+          this.shadowDirty = true;
+        }
+      } else if (!prev || prev.r !== r || prev.c.distanceTo(tgt) > r * 0.05) {
         this.shadowFocus = { c: tgt.clone(), r };
         this.shadowDirty = true;
       }
       const vis = this.visibleBox(cam);
       if (vis) {
         const c = new THREE.Vector3((vis.min[0] + vis.max[0]) / 2, (vis.min[1] + vis.max[1]) / 2, (vis.min[2] + vis.max[2]) / 2);
-        const rf = step(Math.max(1.5, (Math.hypot(vis.max[0] - vis.min[0], vis.max[1] - vis.min[1], vis.max[2] - vis.min[2]) / 2) * 1.08));
+        const rf0 = step(Math.max(1.5, (Math.hypot(vis.max[0] - vis.min[0], vis.max[1] - vis.min[1], vis.max[2] - vis.min[2]) / 2) * 1.08));
+        const rf = chasing ? rf0 * 1.3 : rf0;
         const pf = this.shadowFar;
-        if (!pf || pf.r !== rf || pf.c.distanceTo(c) > rf * 0.05) {
+        if (chasing) {
+          const cell = rf0 * 0.5;
+          c.set(Math.round(c.x / cell) * cell, c.y, Math.round(c.z / cell) * cell);
+          // le cadrage large change de taille avec le champ visible : un palier de plus ne refait la carte qu'en grandissant
+          if (!pf || rf > pf.r || rf < pf.r / 1.6 || pf.c.x !== c.x || pf.c.z !== c.z) {
+            this.shadowFar = { c, r: pf && rf <= pf.r && rf >= pf.r / 1.6 ? pf.r : rf };
+            this.shadowDirty = true;
+          }
+        } else if (!pf || pf.r !== rf || pf.c.distanceTo(c) > rf * 0.05) {
           this.shadowFar = { c, r: rf };
           this.shadowDirty = true;
         }
@@ -4974,7 +5055,7 @@ export class ProcgenView {
 
   /** Image de base (ciel, contours, papier, vignette, sRGB ; image soignée s'il y en a une) puis pile `post` ou écran. */
   private present() {
-    const w = this.canvas.clientWidth || 1, h = this.canvas.clientHeight || 1;
+    const w = this.cssW || 1, h = this.cssH || 1;
     const cam = this.camera as THREE.PerspectiveCamera | THREE.OrthographicCamera;
     const xf = this.snapReq ? marginTransform(this.snapReq.rw, this.snapReq.rh, this.snapReq.m, this.frame.rx, this.frame.ry) : [1, 1, 0, 0];
     if (this.stack.active) {
