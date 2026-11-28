@@ -371,6 +371,11 @@ export class ProcgenView {
   private photo: ProcgenPhoto | null = null;
   private lastTouch = 0;
   private photoTimer = 0;
+  /** `auto` : le lancer de rayons a été trop lent pour cette scène (on reste en accumulation raster). */
+  private photoSlow = false;
+  private photoSlowModel: unknown = null;
+  /** Intervalles entre images du rendu soigné (ms). */
+  private photoT = { last: 0, sum: 0, n: 0 };
   private photoPost = false;
   /** Version du contenu (objets, poses, style) : le rendu soigné garde sa copie traçable tant qu'elle ne change pas. */
   private contentVersion = 0;
@@ -4261,7 +4266,9 @@ export class ProcgenView {
     const sp = ph.spec!;
     const s = this.style;
     if (!ph.active) {
-      const engine = pickEngine(sp, { mobile: this.mobile, shading: s?.shading ?? "toon", pixel: s?.pixel ?? 0 });
+      if (this.photoSlowModel !== this.model) ((this.photoSlowModel = this.model), (this.photoSlow = false));
+      const engine = pickEngine(sp, { mobile: this.mobile, shading: s?.shading ?? "toon", pixel: s?.pixel ?? 0, triangles: this.model?.stats.triangles ?? 0, fps: this.fps, slow: this.photoSlow });
+      this.photoT = { last: now, sum: 0, n: 0 };
       ph.prepare(engine);
       if (!ph.ready(engine)) return false; // le module arrive : onReady relance la boucle
       // pleine densité de pixels pour l'image soignée (ordinateur)
@@ -4278,6 +4285,15 @@ export class ProcgenView {
     }
     const pu = (this.post.material as THREE.ShaderMaterial).uniforms;
     if (ph.engine === "rayons") {
+      // `auto` : démarrage (copie, BVH) ou échantillons trop lents → accumulation raster pour cette scène
+      const T = this.photoT;
+      if (T.n > 0 || now > T.last) ((T.sum += now - T.last), T.n++);
+      T.last = now;
+      if (sp.moteur === "auto" && (ph.buildMs > 1500 || (T.n >= 4 && T.sum / T.n > 200))) {
+        this.photoSlow = true;
+        ph.stop();
+        return true;
+      }
       const r = ph.traceStep(now);
       pu.tPhoto.value = r.tex;
       pu.uPhotoMix.value = r.mix;

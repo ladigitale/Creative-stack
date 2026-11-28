@@ -49,10 +49,22 @@ export function readProcgenPhoto(v: unknown, force: boolean, issue?: (path: stri
 }
 
 /** Moteur retenu : `auto` choisit le lancer de rayons sur ordinateur pour un ombrage modelé sans pixels. */
-export function pickEngine(spec: ProcgenPhotoSpec, o: { mobile: boolean; shading: string; pixel: number }): PhotoEngine {
+/** `auto` : au-delà de ce nombre de triangles, la copie traçable et son BVH coûtent trop (accumulation raster). */
+export const RAYS_AUTO_MAX_TRIANGLES = 250_000;
+/** `auto` : en dessous de cette fluidité du temps réel (images/s), l'appareil ne tient pas le lancer de rayons. */
+export const RAYS_AUTO_MIN_FPS = 45;
+
+/**
+ * Moteur du rendu soigné. `auto` ne lance des rayons que si l'ombrage s'y prête (`lit`, `soft`), sur ordinateur, pour
+ * une scène raisonnable (`triangles`) que l'appareil tient déjà bien en temps réel (`fps`), et si un essai précédent
+ * n'a pas été trop lent (`slow`) ; sinon accumulation raster, bien plus rapide.
+ */
+export function pickEngine(spec: ProcgenPhotoSpec, o: { mobile: boolean; shading: string; pixel: number; triangles?: number; fps?: number; slow?: boolean }): PhotoEngine {
   if (o.pixel > 0) return "raster";
   if (spec.moteur !== "auto") return spec.moteur;
-  if (o.mobile) return "raster";
+  if (o.mobile || o.slow) return "raster";
+  if ((o.triangles ?? 0) > RAYS_AUTO_MAX_TRIANGLES) return "raster";
+  if (o.fps && o.fps < RAYS_AUTO_MIN_FPS) return "raster";
   return o.shading === "soft" || o.shading === "lit" ? "rayons" : "raster";
 }
 

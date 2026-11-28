@@ -26,6 +26,12 @@ describe("rendu soigné (procgen)", () => {
     expect(pickEngine(s, { mobile: true, shading: "lit", pixel: 0 })).toBe("raster");
     expect(pickEngine({ ...s, moteur: "rayons" }, { mobile: false, shading: "lit", pixel: 4 })).toBe("raster");
     expect(pickEngine({ ...s, moteur: "rayons" }, { mobile: true, shading: "toon", pixel: 0 })).toBe("rayons");
+    // auto : grosse scène, temps réel déjà lent ou essai trop lent → accumulation ; un moteur explicite est respecté
+    expect(pickEngine(s, { mobile: false, shading: "lit", pixel: 0, triangles: 120_000, fps: 60 })).toBe("rayons");
+    expect(pickEngine(s, { mobile: false, shading: "lit", pixel: 0, triangles: 400_000, fps: 60 })).toBe("raster");
+    expect(pickEngine(s, { mobile: false, shading: "lit", pixel: 0, triangles: 120_000, fps: 25 })).toBe("raster");
+    expect(pickEngine(s, { mobile: false, shading: "lit", pixel: 0, slow: true })).toBe("raster");
+    expect(pickEngine({ ...s, moteur: "rayons" }, { mobile: false, shading: "lit", pixel: 0, triangles: 900_000, fps: 10, slow: true })).toBe("rayons");
     // mobile : très réduit
     expect(rasterFrames(s, true)).toBe(8);
     expect(rasterFrames(s, false)).toBe(32);
