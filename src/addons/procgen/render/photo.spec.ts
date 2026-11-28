@@ -8,7 +8,7 @@ describe("rendu soigné (procgen)", () => {
     expect(readProcgenPhoto(undefined, false)).toBeNull();
     expect(readProcgenPhoto(false, false)).toBeNull();
     const a = readProcgenPhoto(true, false)!;
-    expect(a.moteur).toBe("auto");
+    expect(a.moteur).toBe("raster");
     expect(a.force).toBe(false);
     expect(a.echantillons).toBe(200);
     expect(readProcgenPhoto(undefined, true)!.force).toBe(true);
@@ -20,7 +20,7 @@ describe("rendu soigné (procgen)", () => {
   });
 
   it("moteur : rayons sur ordinateur pour un modelé, raster pour les aplats, les pixels et le mobile", () => {
-    const s = readProcgenPhoto(true, false)!;
+    const s = { ...readProcgenPhoto(true, false)!, moteur: "auto" as const };
     expect(pickEngine(s, { mobile: false, shading: "lit", pixel: 0 })).toBe("rayons");
     expect(pickEngine(s, { mobile: false, shading: "toon", pixel: 0 })).toBe("raster");
     expect(pickEngine(s, { mobile: true, shading: "lit", pixel: 0 })).toBe("raster");

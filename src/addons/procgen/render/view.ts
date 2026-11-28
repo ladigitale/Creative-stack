@@ -650,6 +650,8 @@ export class ProcgenView {
     const pond = addStatic(model.waterParts ?? null, false);
     if (pond) this.waterItems.push({ mesh: pond, kind: "pond" });
     const tileMeshes = model.tiles.map((t) => addStatic(t));
+    this.tileLods = [];
+    model.tiles.forEach((t, i) => this.addTileLod(t, tileMeshes[i]));
     // parties mobiles des objets fusionnés (porte, volets d'un bâtiment) : sommets réécrits dans leur tuile
     for (const o of model.objects) {
       const jt = o.jointTile;
@@ -718,7 +720,8 @@ export class ProcgenView {
   private instLods: { master: THREE.InstancedMesh; near: THREE.InstancedMesh; far: THREE.InstancedMesh; objs: number[]; r: number; key: string; ver: number }[] = [];
 
   private addInstanceLod(mesh: import("../geom/mesh").Mesh, geo: THREE.BufferGeometry, im: THREE.InstancedMesh, objs: number[]) {
-    if (mesh.triangleCount < 300 || objs.length < 2 || mesh.role.some((r) => r === 13)) return;
+    // dès 120 triangles, objet unique compris (variantes et couleurs propres : la plupart des groupes d'une scène)
+    if (mesh.triangleCount < 120 || !objs.length || mesh.role.some((r) => r === 13)) return;
     const b = mesh.bounds();
     const ext = Math.max(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]);
     const lod = simplifyMesh(mesh, ext / 9);
@@ -740,6 +743,50 @@ export class ProcgenView {
     const far = mk(toGeometry(lod), "procgen~lod.far");
     im.visible = false;
     this.instLods.push({ master: im, near, far, objs, r: Math.hypot(b.max[0] - b.min[0], b.max[1] - b.min[1], b.max[2] - b.min[2]) / 2, key: "", ver: -1 });
+  }
+
+  /**
+   * Vue de loin des tuiles fusionnées (bâtiments, murs, décor) : une copie simplifiée (sommets regroupés sur une grille
+   * de `cell` m) remplace la tuile quand cet écart tient sous deux pixels à l'écran. La tuile d'origine reste la référence
+   * (sélection, parties mobiles, glisser) ; retouchée (porte, objet déplacé), elle reste affichée en détail.
+   */
+  private tileLods: { near: THREE.Mesh; far: THREE.Mesh; box: THREE.Box3; cell: number; ver: number }[] = [];
+
+  private addTileLod(m: import("../geom/mesh").Mesh | null, near: THREE.Mesh | undefined) {
+    if (!m || !near || m.triangleCount < 1500) return;
+    const cell = 0.4;
+    const lod = simplifyMesh(m, cell);
+    if (!lod.triangleCount || lod.triangleCount > m.triangleCount * 0.7) return;
+    const far = new THREE.Mesh(toGeometry(lod), this.staticMats.color);
+    far.userData.depth = this.staticMats.depth;
+    far.matrixAutoUpdate = false;
+    far.visible = false;
+    far.name = "procgen~tile.far";
+    this.scene.add(far);
+    const b = m.bounds();
+    // version des sommets relevée à la première image : les parties mobiles (portes, volets) réécrivent la tuile au montage
+    this.tileLods.push({ near, far, box: new THREE.Box3(new THREE.Vector3(...b.min), new THREE.Vector3(...b.max)), cell, ver: -1 });
+  }
+
+  private updateTileLods(full: boolean) {
+    if (!this.tileLods.length) return;
+    const cp = (this.camera as THREE.Camera).position;
+    for (const T of this.tileLods) {
+      const pos = T.near.geometry.getAttribute("position") as THREE.BufferAttribute;
+      if (T.ver < 0) T.ver = pos.version;
+      let useFar = false;
+      if (!full && this.lodPx > 0 && pos.version === T.ver && !this.hiddenIds.size) {
+        // écart de la simplification (≈ une demi-case) en pixels, au point de la tuile le plus proche de la caméra
+        const d = this.lodPersp ? Math.max(0.01, T.box.distanceToPoint(cp)) : 1;
+        // hystérésis : pas de bascule à chaque image au voisinage du seuil
+        useFar = (T.cell * 0.5 * this.lodPx) / d < (T.far.visible ? 2.5 : 2);
+      }
+      if (T.far.visible !== useFar) {
+        T.far.visible = useFar;
+        T.near.visible = !useFar;
+        this.shadowDirty = true;
+      }
+    }
   }
 
   /** Répartit les instances entre copie complète et copie de loin (objets de moins de ~100 px à l'écran). */
@@ -1103,6 +1150,7 @@ export class ProcgenView {
     this.actors.clear();
     this.vehicles.clear();
     this.instLods = [];
+    this.tileLods = [];
     this.floatersOf = null;
     this.tilts.clear();
     this.obstacleCache = null;
@@ -4939,6 +4987,7 @@ export class ProcgenView {
       const full = !!this.snapReq || !!this.photo?.spec || jitter !== undefined;
       for (const a of this.actors.values()) if (a.lods) this.pickLod(a, full);
       this.updateInstanceLods(full);
+      this.updateTileLods(full);
     }
     const pu0 = (this.post.material as THREE.ShaderMaterial).uniforms;
     const xf = this.snapReq ? marginTransform(this.snapReq.rw, this.snapReq.rh, this.snapReq.m, this.frame.rx, this.frame.ry) : [1, 1, 0, 0];

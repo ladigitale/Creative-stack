@@ -38,7 +38,8 @@ export function readProcgenPhoto(v: unknown, force: boolean, issue?: (path: stri
   if (!force && (v === undefined || v === null || v === false)) return null;
   const base = readPhoto(v === undefined || v === null || v === false ? true : v)!;
   const o = v && typeof v === "object" ? (v as Record<string, unknown>) : {};
-  let moteur: ProcgenPhotoSpec["moteur"] = "auto";
+  // accumulation par défaut : légère partout ; `auto` ou `rayons` se demandent explicitement
+  let moteur: ProcgenPhotoSpec["moteur"] = "raster";
   if (o.moteur !== undefined) {
     if (ENGINES.includes(String(o.moteur))) moteur = o.moteur as ProcgenPhotoSpec["moteur"];
     else issue?.("photo.moteur", `moteur « ${String(o.moteur)} » inconnu (${ENGINES.join(", ")})`);
