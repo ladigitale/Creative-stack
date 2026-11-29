@@ -30,6 +30,7 @@ import { ScreenLayer } from "./screens";
 import { simplifyMesh } from "../geom/simplify";
 import { inSwimwear, swimwear, type Look } from "../gen/character/look";
 import { StateLayer } from "./states";
+import { fightBodyOf } from "../rig/fight-body";
 import { footGround, nearObjects } from "../scene/foot-ground";
 import { type ActorModel, type ObjectInfo, type PointLight, type SceneModel, type Zone, groundHeight, reachOf } from "../scene/compose";
 import { ACTIONS, CLIMB, climbLiftAt, type Action, type MotionState } from "../rig/locomotion";
@@ -111,6 +112,9 @@ type ActorRT = {
   diveTilt?: number;
   /** Animation (humanoïde ou animal) : pose, longueur de pas, longueur de jambe. */
   mo: Motion;
+  /** Combat : coup visé (repère de l'acteur) et zone du dernier coup reçu. */
+  strike?: [number, number, number];
+  react?: "head" | "body";
   /** Objets praticables autour des pieds (calage de la pose), triés à (x, z) ; refaits après 1 m de déplacement. */
   footNear?: { model: SceneModel; hidden: number; x: number; z: number; objs: ObjectInfo[] };
   pos: V3;
@@ -3597,6 +3601,8 @@ export class ProcgenView {
     a.actionTime = p.actionTime;
     a.vy = p.vy ?? 0;
     a.landT = p.land ?? 0;
+    a.strike = p.strike ?? undefined;
+    a.react = p.react;
     const target = a.action === "idle" ? 0 : 1;
     a.actionWeight += (target - a.actionWeight) * (1 - Math.exp(-dt * 10));
     a.blinkT -= dt;
@@ -3639,6 +3645,11 @@ export class ProcgenView {
         return a ? { x: a.pos[0], y: a.pos[1], z: a.pos[2], yaw: a.yaw } : null;
       },
       ground: (x: number, z: number) => supportAt(m.objects, groundHeight(m, x, z, 0), x, z, 100, 0).y,
+      actorBody: (id: string) => {
+        const a = this.actors.get(id);
+        const sk = a?.model.asset.skeleton;
+        return sk && a.model.asset.generator === "character" ? fightBodyOf(sk, a.model.asset.height) : null;
+      },
       puppet: (id: string, p: Puppet | null) => {
         const a = this.actors.get(id);
         if (!a) return;
@@ -4138,7 +4149,7 @@ export class ProcgenView {
     // nager ou plonger hors de l'eau (en route vers le bassin) : il marche ; sous l'eau, l'apnée
     const inWater = wet(a.action) && this.waterAt(a.pos[0], a.pos[2]) !== null;
     const act: Action = wet(a.action) && !inWater ? "idle" : a.action === "dive" && !a.under ? "swim" : a.action;
-    const st: MotionState = { diveTilt: a.diveTilt, speed: Math.max(a.speed, pivot), phase: a.phase, time: this.time + a.model.seed, action: act, actionTime: a.actionTime, actionWeight: a.actionWeight, mood: a.mood, turn: a.ride ? a.turn : a.turnRate, seed: a.model.seed, seatY: a.action === "sit" || a.action === "sleep" || a.action === "drive" || a.action === "ride" || a.action === "row" || (SEATED_OK.has(a.action) && (a.seatY ?? 0) > 0) ? a.seatY : 0, onSeat: SEATED_OK.has(a.action) && a.action !== "sit" && a.action !== "sleep" && (a.seatY ?? 0) > 0, ...(a.ride && a.seatFoot ? { seatFoot: a.seatFoot } : {}), reachY: a.action === "drink" || a.action === "eat" || a.action === "hang" || a.action === "climb" ? a.reachY : undefined, liftY: a.liftY, climbing: a.climbSt?.phase === "up" ? 1 : 0, ...(a.climbSt?.phase === "up" ? { climbQ: a.climbSt.q } : {}), fallV: a.vy, landK: (a.landT ?? 0) / 0.35, slideK: a.slideK };
+    const st: MotionState = { diveTilt: a.diveTilt, speed: Math.max(a.speed, pivot), phase: a.phase, time: this.time + a.model.seed, action: act, actionTime: a.actionTime, actionWeight: a.actionWeight, mood: a.mood, turn: a.ride ? a.turn : a.turnRate, seed: a.model.seed, seatY: a.action === "sit" || a.action === "sleep" || a.action === "drive" || a.action === "ride" || a.action === "row" || (SEATED_OK.has(a.action) && (a.seatY ?? 0) > 0) ? a.seatY : 0, onSeat: SEATED_OK.has(a.action) && a.action !== "sit" && a.action !== "sleep" && (a.seatY ?? 0) > 0, ...(a.ride && a.seatFoot ? { seatFoot: a.seatFoot } : {}), reachY: a.action === "drink" || a.action === "eat" || a.action === "hang" || a.action === "climb" ? a.reachY : undefined, liftY: a.liftY, climbing: a.climbSt?.phase === "up" ? 1 : 0, ...(a.climbSt?.phase === "up" ? { climbQ: a.climbSt.q } : {}), fallV: a.vy, landK: (a.landT ?? 0) / 0.35, slideK: a.slideK, ...(a.puppet && a.strike ? { strike: a.strike } : {}), ...(a.puppet && a.react ? { react: a.react } : {}) };
     // hors champ (avec une marge pour l'ombre portée) : position suivie, pose gardée (déjà posé au moins une fois)
     if (this.poseFrustumOn && a.mesh.userData.world) {
       const h = a.model.asset.height;

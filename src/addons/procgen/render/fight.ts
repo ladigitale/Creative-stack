@@ -4,19 +4,22 @@
  * - Les deux combattants (acteurs de l'arène générée, ou deux acteurs de la recette) deviennent des marionnettes
  *   posées sur l'axe qui les relie au départ ; ils se font toujours face.
  * - Caméra latérale qui cadre les deux combattants (`camera: "free"` la laisse à l'artefact).
- * - Commandes : un joueur (flèches ou ZQSD/WASD, J/X poing, K/C pied, L/V garde, haut saut) ou deux sur le même
- *   clavier (joueur 1 : WASD + F G H ; joueur 2 : flèches + K L M), manettes (une par joueur), boutons tactiles,
- *   entrée `fight.input = {p1: {x, jump, guard, light, heavy}, p2: …}`.
+ * - Commandes : un joueur (flèches ou ZQSD/WASD, J/X poing, K/C pied, L/V garde, E/B saisie, haut saut) ou deux sur le
+ *   même clavier (joueur 1 : WASD + F G H R ; joueur 2 : flèches + K L ; O), manettes (une par joueur, gâchettes : saisie),
+ *   boutons tactiles, entrée `fight.input = {p1: {x, jump, guard, light, heavy, grab}, p2: …}`.
  * - Habillage (désactivable) : barres de vie, manches gagnées, chrono, bandeaux (Manche, Combat !, K.O.), combo.
  */
 import { holdButton, shieldUi, setAttr, setStyle, setText } from "./game-ui";
+import type { FightBody } from "../rig/fight-body";
 import { type FightInput, FightSim, type FightSpec, NO_FIGHT_INPUT } from "../scene/fight";
 
 export interface FightHost {
   readonly canvas: HTMLCanvasElement;
   actorPose(id: string): { x: number; y: number; z: number; yaw: number } | null;
   ground(x: number, z: number): number;
-  puppet(id: string, p: { x: number; y: number; z: number; yaw: number; speed: number; action: string; actionTime: number; vy: number; land: number } | null): void;
+  puppet(id: string, p: { x: number; y: number; z: number; yaw: number; speed: number; action: string; actionTime: number; vy: number; land: number; strike?: [number, number, number] | null; react?: "head" | "body" } | null): void;
+  /** Mesures de combat de l'acteur, lues sur son squelette (portées, zones). */
+  actorBody?(id: string): FightBody | null;
   setCamera(c: { cx: number; cy: number; cz: number; yaw: number; pitch: number; dist: number; fov: number }): void;
   emit(type: string, payload: Record<string, unknown>): void;
 }
@@ -27,11 +30,11 @@ const DEG = 180 / Math.PI;
 /** Touches : un seul joueur (toutes dispositions) ou deux joueurs sur le même clavier. */
 const SOLO: Record<string, keyof FightInput | "left" | "right" | "down"> = {
   ArrowLeft: "left", KeyA: "left", KeyQ: "left", ArrowRight: "right", KeyD: "right", ArrowUp: "jump", KeyW: "jump", KeyZ: "jump", Space: "jump",
-  ArrowDown: "guard", KeyS: "guard", KeyL: "guard", KeyV: "guard", KeyJ: "light", KeyX: "light", KeyK: "heavy", KeyC: "heavy",
+  ArrowDown: "guard", KeyS: "guard", KeyL: "guard", KeyV: "guard", KeyJ: "light", KeyX: "light", KeyK: "heavy", KeyC: "heavy", KeyE: "grab", KeyB: "grab",
 };
 const DUO: [Record<string, string>, Record<string, string>] = [
-  { KeyA: "left", KeyQ: "left", KeyD: "right", KeyW: "jump", KeyZ: "jump", KeyS: "guard", KeyH: "guard", KeyF: "light", KeyG: "heavy" },
-  { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "jump", ArrowDown: "guard", Semicolon: "guard", KeyK: "light", KeyL: "heavy" },
+  { KeyA: "left", KeyQ: "left", KeyD: "right", KeyW: "jump", KeyZ: "jump", KeyS: "guard", KeyH: "guard", KeyF: "light", KeyG: "heavy", KeyR: "grab" },
+  { ArrowLeft: "left", ArrowRight: "right", ArrowUp: "jump", ArrowDown: "guard", Semicolon: "guard", KeyK: "light", KeyL: "heavy", KeyO: "grab" },
 ];
 
 export class FightDirector {
@@ -43,13 +46,15 @@ export class FightDirector {
   private d: [number, number];
   private held = new Set<string>();
   private touchIn: FightInput & { left: boolean; right: boolean } = { ...NO_FIGHT_INPUT, left: false, right: false };
-  private touchTap: { light?: boolean; heavy?: boolean; jump?: boolean } = {};
+  private touchTap: { light?: boolean; heavy?: boolean; jump?: boolean; grab?: boolean } = {};
   private ext: [Partial<FightInput>, Partial<FightInput>] = [{}, {}];
   private hud: boolean;
   private ui: HTMLElement | null = null;
   private els: Record<string, HTMLElement> = {};
   private banner = { text: "", t: 0 };
   private camDist = 6;
+  /** Tremblement de la caméra à l'impact (m), amorti. */
+  private shake = 0;
   private lastOut = "";
   private time = 0;
   onSummary: (s: Record<string, unknown>) => void = () => {};
@@ -65,6 +70,11 @@ export class FightDirector {
     // départ : là où sont les acteurs (au moins 1,2 m d'écart)
     this.sim.f[0].x = -Math.max(0.6, L / 2);
     this.sim.f[1].x = Math.max(0.6, L / 2);
+    // portées et zones réelles de chaque combattant : le moteur touche là où le geste arrive
+    for (const k of [0, 1] as const) {
+      const b = host.actorBody?.(ids[k]);
+      if (b) this.sim.setBody(k, b);
+    }
     this.hud = opts.hud !== false;
     if (opts.keyboard !== false && typeof window !== "undefined") {
       window.addEventListener("keydown", this.onKey);
@@ -89,7 +99,7 @@ export class FightDirector {
     const o = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
     const one = (x: unknown): Partial<FightInput> => {
       const q = (x && typeof x === "object" ? x : {}) as Record<string, unknown>;
-      return { x: Number.isFinite(Number(q.x)) ? clamp(Number(q.x), -1, 1) : 0, jump: !!q.jump, guard: !!q.guard, light: !!q.light, heavy: !!q.heavy };
+      return { x: Number.isFinite(Number(q.x)) ? clamp(Number(q.x), -1, 1) : 0, jump: !!q.jump, guard: !!q.guard, light: !!q.light, heavy: !!q.heavy, grab: !!q.grab };
     };
     this.ext = [one(o.p1), one(o.p2)];
   }
@@ -121,6 +131,7 @@ export class FightDirector {
       o.guard = has("guard");
       o.light = has("light");
       o.heavy = has("heavy");
+      o.grab = has("grab");
       const gp = pads[slot];
       if (gp) {
         const ax = gp.axes[0] ?? 0, ay = gp.axes[1] ?? 0;
@@ -131,6 +142,7 @@ export class FightDirector {
         o.guard ||= ay > 0.6 || !!gp.buttons[13]?.pressed || !!gp.buttons[4]?.pressed || !!gp.buttons[6]?.pressed;
         o.light ||= !!gp.buttons[2]?.pressed;
         o.heavy ||= !!gp.buttons[3]?.pressed || !!gp.buttons[1]?.pressed;
+        o.grab ||= !!gp.buttons[5]?.pressed || !!gp.buttons[7]?.pressed;
       }
       if (slot === 0) {
         const t = this.touchIn;
@@ -140,6 +152,7 @@ export class FightDirector {
         o.guard ||= t.guard;
         o.light ||= t.light || !!tap.light;
         o.heavy ||= t.heavy || !!tap.heavy;
+        o.grab ||= !!t.grab || !!tap.grab;
         this.touchTap = {};
       }
       // gauche / droite de l'écran : la caméra regarde l'axe de côté, +x de l'axe est à droite
@@ -152,6 +165,7 @@ export class FightDirector {
       out[k].guard ||= !!e.guard;
       out[k].light ||= !!e.light;
       out[k].heavy ||= !!e.heavy;
+      out[k].grab ||= !!e.grab;
     }
     return out;
   }
@@ -170,7 +184,7 @@ export class FightDirector {
     for (const f of sim.f) {
       const wx = this.c[0] + this.d[0] * f.x, wz = this.c[1] + this.d[1] * f.x;
       const g = this.host.ground(wx, wz);
-      this.host.puppet(this.ids[f.i], { x: wx, z: wz, y: g + f.y, yaw: yawTo(sim.facing(f.i)), speed: Math.abs(f.vx), action: f.action, actionTime: f.actionTime, vy: f.y > 0.02 ? Math.min(f.vy, -1.5) : 0, land: 0 });
+      this.host.puppet(this.ids[f.i], { x: wx, z: wz, y: g + f.y, yaw: yawTo(sim.facing(f.i)), speed: Math.abs(f.vx), action: f.action, actionTime: f.actionTime, vy: f.y > 0.02 ? Math.min(f.vy, -1.5) : 0, land: 0, strike: f.move ? f.strike : null, react: f.react });
     }
     this.stepCamera(dt);
     this.updateUi(dt);
@@ -195,6 +209,8 @@ export class FightDirector {
     if (type === "timeout") this.show(p.winner === null ? "Égalité" : `Temps ! ${names[Number(p.winner)]}`, 2);
     if (type === "matchEnd") this.show(`Victoire de ${names[Number(p.winner)]}`, 99);
     if (type === "hit" && Number(p.combo) >= 3 && !p.blocked) this.show(`${p.combo} coups !`, 0.7);
+    // impact : la caméra tremble selon la force du coup (un coup paré à peine)
+    if (type === "hit") this.shake = Math.max(this.shake, p.blocked ? 0.012 : Math.min(0.06, 0.015 + Number(p.damage) * 0.003));
     if (type !== "attack") this.host.emit(type, { ...p, ...(p.attacker !== undefined ? { attackerId: this.ids[Number(p.attacker)] } : {}), ...(p.defender !== undefined ? { defenderId: this.ids[Number(p.defender)] } : {}) });
   }
 
@@ -213,7 +229,10 @@ export class FightDirector {
     const g = this.host.ground(cx, cz);
     const axis = Math.atan2(this.d[0], this.d[1]) * DEG;
     const ko = this.sim.phase === "ko" ? 0.75 : 1;
-    this.host.setCamera({ cx, cy: g + 1.15 + Math.max(a.y, b.y) * 0.4, cz, yaw: axis - 90, pitch: 7, dist: this.camDist * ko, fov: 40 });
+    const sh = this.shake;
+    this.shake *= Math.exp(-dt * 14);
+    const jx = sh * Math.sin(this.time * 91), jy = sh * Math.sin(this.time * 113 + 1.3);
+    this.host.setCamera({ cx: cx + this.d[1] * jx, cy: g + 1.15 + Math.max(a.y, b.y) * 0.4 + jy, cz: cz - this.d[0] * jx, yaw: axis - 90, pitch: 7, dist: this.camDist * ko, fov: 40 });
   }
 
   private buildUi(parent: HTMLElement, touch: boolean) {
@@ -255,12 +274,12 @@ export class FightDirector {
   }
 
   private buildTouch(ui: HTMLElement, mk: (tag: string, css: Partial<CSSStyleDeclaration>, text?: string) => HTMLElement) {
-    const btn = (label: string, css: Partial<CSSStyleDeclaration>, key: "left" | "right" | "jump" | "guard" | "light" | "heavy") => {
+    const btn = (label: string, css: Partial<CSSStyleDeclaration>, key: "left" | "right" | "jump" | "guard" | "light" | "heavy" | "grab") => {
       const b = mk("div", { position: "absolute", width: "70px", height: "70px", borderRadius: "50%", background: "rgba(0,0,0,.28)", border: "2px solid rgba(255,255,255,.55)", display: "flex", alignItems: "center", justifyContent: "center", fontSize: "13px", fontWeight: "900", pointerEvents: "auto", touchAction: "none", ...css }, label);
       const on = (v: boolean) => {
         this.touchIn[key] = v;
         // appui bref (plus court qu'une image) : compté à l'image suivante
-        if (v && (key === "light" || key === "heavy" || key === "jump")) this.touchTap[key] = true;
+        if (v && (key === "light" || key === "heavy" || key === "jump" || key === "grab")) this.touchTap[key] = true;
         b.style.background = v ? "rgba(255,255,255,.35)" : "rgba(0,0,0,.28)";
       };
       holdButton(b, on);
@@ -272,6 +291,7 @@ export class FightDirector {
     btn("POING", { right: "92px", bottom: "30px" }, "light");
     btn("PIED", { right: "14px", bottom: "72px" }, "heavy");
     btn("GARDE", { right: "92px", bottom: "110px", width: "60px", height: "60px", fontSize: "11px" }, "guard");
+    btn("PRISE", { right: "14px", bottom: "150px", width: "58px", height: "58px", fontSize: "11px" }, "grab");
   }
 
   private updateUi(dt: number) {

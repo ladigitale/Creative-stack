@@ -11,9 +11,10 @@
  *   inclinaison avec la vitesse ; tête stabilisée.
  */
 import { type Q, type V3, DEG, add, clamp, cross, dot, len, mix, norm, qAxis, qConj, qEuler, qId, qFromTo, qMul, qRot, qSlerp, scale, smoothstep, sub } from "../core/math";
+import { PUNCH_YAW } from "./fight-body";
 import { type Pose, Skeleton, qFromBasis } from "./skeleton";
 
-export const ACTIONS = ["idle", "walk", "run", "wave", "point", "cheer", "talk", "carry", "sit", "jump", "think", "bow", "hammer", "sweep", "dig", "kick", "drink", "eat", "sleep", "throw", "comb", "guard", "punch", "fightkick", "sword", "archery", "hang", "dance", "swim", "climb", "mantle", "tackle", "diveleft", "diveright", "fall", "header", "dive", "cook", "chop", "ski", "hit", "block", "dodge", "knee", "elbow", "spinkick", "ginga", "staff"] as const;
+export const ACTIONS = ["idle", "walk", "run", "wave", "point", "cheer", "talk", "carry", "sit", "jump", "think", "bow", "hammer", "sweep", "dig", "kick", "drink", "eat", "sleep", "throw", "comb", "guard", "punch", "fightkick", "sword", "archery", "hang", "dance", "swim", "climb", "mantle", "tackle", "diveleft", "diveright", "fall", "header", "dive", "cook", "chop", "ski", "hit", "block", "dodge", "knee", "elbow", "spinkick", "ginga", "staff", "grab"] as const;
 /** Poses à bord (posées par la conduite, pas des ordres d'acteur) : mains au volant, à califourchon, à la rame. */
 export const RIDE_ACTIONS = ["drive", "ride", "row"] as const;
 export type Action = (typeof ACTIONS)[number] | (typeof RIDE_ACTIONS)[number];
@@ -54,6 +55,14 @@ export type MotionState = {
   fallV?: number;
   landK?: number;
   slideK?: number;
+  /**
+   * Coup visé (combat) : point à atteindre en pleine extension, repère du personnage (m, pieds au sol, z vers
+   * l'adversaire). Le poing, le coude, le genou ou le pied y va par IK, au plus la longueur du membre (mêmes longueurs
+   * que le moteur de combat, `rig/fight-body.ts`). Absent : gestes de démonstration (cible devant, hauteur du visage).
+   */
+  strike?: V3;
+  /** Coup encaissé (`hit`) : à la tête (rejetée en arrière) ou au buste (plié en avant). */
+  react?: "head" | "body";
   /**
    * Sol sous l'acteur : hauteur (m) au point (x, z) du repère de l'acteur (x à gauche, z devant), relative à ses
    * pieds. Absent : sol plat. Les pieds s'y posent (pente, marche), le bassin descend sur le plus bas.
@@ -366,6 +375,40 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
     out[`upperarm.${s}`] = qFromBasis(sk.axis[sk.index[`upperarm.${s}`]], [0, 0, 1], d, bend);
     out[`forearm.${s}`] = hinge(sk, `forearm.${s}`, Math.acos(clamp(dot(d, fa), -1, 1)) / DEG);
   };
+  /**
+   * Comme `reachArm`, mais exact : l'avant-bras est orienté directement sur le point (et non par l'angle du coude
+   * seul, qui ignore le léger pli du bras au repos) ; le poing (moitié de la main) arrive sur la cible. Pour les coups.
+   */
+  const strikeArm = (out: Record<string, Q>, s: "l" | "r", target: V3, pole: V3) => {
+    const ub = sk.bone(`upperarm.${s}`)!, fb = sk.bone(`forearm.${s}`)!, hb = sk.bone(`hand.${s}`)!;
+    const l1 = len(sub(ub.tail, ub.head)), l2 = len(sub(fb.tail, fb.head)) + len(sub(hb.tail, hb.head)) * 0.45;
+    const ik = twoBoneIK(ub.head, target, l1, l2, norm(pole));
+    const d = norm(sub(ik.mid, ub.head));
+    const fa = norm(sub(ik.end, ik.mid));
+    const bend0 = sub(fa, scale(d, dot(fa, d)));
+    const bend = len(bend0) > 1e-5 ? norm(bend0) : norm(pole);
+    const qu = qFromBasis(sk.axis[sk.index[`upperarm.${s}`]], [0, 0, 1], d, bend);
+    out[`upperarm.${s}`] = qu;
+    // avant-bras : direction exacte dans le repère du bras (son axe de repos amené sur `fa`), paume vers le bas
+    const fi = sk.index[`forearm.${s}`];
+    const local = qRot(qConj(qu), fa);
+    out[`forearm.${s}`] = qFromBasis(sk.axis[fi], [0, 0, 1], local, qRot(qConj(qu), bend));
+  };
+  /**
+   * Cible de coup (repère du personnage) ramenée au repère de repos du buste tourné de `yawDeg` autour de la verticale
+   * et abaissé de `drop` : `reachArm` y amène la main sur le point voulu malgré la rotation du buste.
+   */
+  const toBust = (T: V3, yawDeg: number, drop: number, pitchDeg = 0): V3 => {
+    const a = -yawDeg * DEG;
+    let p: V3 = [T[0] * Math.cos(a) + T[2] * Math.sin(a), T[1] + drop, -T[0] * Math.sin(a) + T[2] * Math.cos(a)];
+    if (pitchDeg) {
+      // buste penché en avant (rotation autour de x au bas du dos) : la cible remonte d'autant dans son repère
+      const py = sk.bone("spine")?.head[1] ?? info.hipY, b = -pitchDeg * DEG;
+      const y = p[1] - py, z = p[2];
+      p = [p[0], py + y * Math.cos(b) - z * Math.sin(b), y * Math.sin(b) + z * Math.cos(b)];
+    }
+    return p;
+  };
   /** Repères du visage en position de repos : bouche, menton (devant la tête). */
   const face = (() => {
     const hb = sk.bone("head")!;
@@ -405,6 +448,8 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
   let stance: { l: V3; r: V3 } | null = null;
   let stanceDrop = 0;
   let kickFoot: { p: V3; pitch: number } | null = null;
+  /** Direction du genou droit (repère du personnage) imposée par le geste : coup de genou, genou vers le haut. */
+  let kneePole: V3 | null = null;
   let hangLift = 0, hangSwing = 0;
   // danse : pas marqués (décalage des pieds) ; nage : corps à l'horizontale ; escalade : élévation le long de la paroi
   let footOff: { l: V3; r: V3 } | null = null;
@@ -507,17 +552,34 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
       const G: Record<string, Q> = {}, S: Record<string, Q> = {};
       guardArm(G, "l"), guardArm(G, "r", 0.85);
       let yaw = -12, roll = 0, dip = 6;
-      if (n === 0) { aimDir(S, "l", [0.08, 0.2, 1], 4, 10, 85); yaw = -12 - 14 * e; }
-      else if (n === 1) { aimDir(S, "r", [0.12, 0.22, 1], 4, 10, 85); yaw = -12 + 40 * e; }
-      else if (n === 2) {
+      // cible : le point visé (combat) ou, sans cible, devant soi à hauteur de visage
+      const T = st.strike;
+      // le corps est abaissé de la garde pendant le coup (voir plus bas) : la cible remonte d'autant dans le repère du buste
+      const dropP = leg * 0.03;
+      if (n === 0) {
+        if (T) strikeArm(S, "l", toBust(T, PUNCH_YAW[0], dropP), [0.6, -1, -0.3]);
+        else aimDir(S, "l", [0.08, 0.2, 1], 4, 10, 85);
+        yaw = -12 - 14 * e;
+      } else if (n === 1) {
+        if (T) strikeArm(S, "r", toBust(T, PUNCH_YAW[1], dropP), [-0.6, -1, -0.3]);
+        else aimDir(S, "r", [0.12, 0.22, 1], 4, 10, 85);
+        yaw = -12 + 40 * e;
+      } else if (n === 2) {
         // crochet : bras à l'horizontale, coude plié à angle droit, qui balaie vers l'avant avec la rotation du buste
         const sw = smoothstep(0, 0.3, c);
-        aimDir(S, "l", [0.8 - 0.55 * sw, 0.22, 0.45 + 0.4 * sw], 95, 88, 85);
+        if (T) {
+          // le poing arrive sur la cible par le côté (coude levé, à l'extérieur)
+          const side: V3 = [T[0] + 0.55 * face.ua, T[1], T[2] - 0.6 * face.ua];
+          strikeArm(S, "l", toBust([side[0] + (T[0] - side[0]) * sw, T[1], side[2] + (T[2] - side[2]) * sw], PUNCH_YAW[2], dropP), [1, 0.35, -0.4]);
+        } else aimDir(S, "l", [0.8 - 0.55 * sw, 0.22, 0.45 + 0.4 * sw], 95, 88, 85);
         yaw = -12 - 30 * e;
       } else {
         // uppercut : on plie les genoux, le poing remonte de bas en haut devant le menton
         const up = smoothstep(0, 0.3, c);
-        aimDir(S, "r", [0.08, -0.45 + 0.55 * up, 0.9], 100 - 5 * up, 15, -10);
+        if (T) {
+          const low: V3 = [T[0] - 0.1 * face.ua, T[1] - 1.3 * face.ua, T[2] - 0.5 * face.ua];
+          strikeArm(S, "r", toBust([low[0] + (T[0] - low[0]) * up, low[1] + (T[1] - low[1]) * up, low[2] + (T[2] - low[2]) * up], PUNCH_YAW[3], dropP), [-0.5, -1, 0.1]);
+        } else aimDir(S, "r", [0.08, -0.45 + 0.55 * up, 0.9], 100 - 5 * up, 15, -10);
         yaw = -12 + 22 * e;
         dip = 6 - 10 * e;
         stanceDrop = leg * 0.05 * (1 - up) * (1 - smoothstep(0.3, 0.7, c));
@@ -542,10 +604,25 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
       const P0: V3 = [-info.hipX * 0.9, 0, -0.14 * L];
       const ch: V3[] = [[-0.1 * L, 0.42 * L, 0.32 * L], [-0.45 * L, 0.45 * L, -0.02 * L], [-0.32 * L, 0.42 * L, 0.12 * L]];
       const ex: V3[] = [[-0.08 * L, 0.56 * L, 0.74 * L], [0.05 * L, 0.64 * L, 0.66 * L], [-0.78 * L, 0.56 * L, 0.06 * L]];
+      const T = st.strike;
+      if (T) {
+        // vers la cible : plante du pied (direct de face), cou-de-pied et tibia qui la traversent (circulaire), talon
+        // (latéral, hanches de profil) ; le genou s'arme à la hauteur du coup
+        const fl = info.footLen;
+        // repère du pied (cheville) : la pointe relevée du direct est plus haute que lui, le cou-de-pied et le talon au niveau
+        ex[0] = [T[0], T[1] - fl * 0.62, T[2] - fl * 0.55];
+        ex[1] = [T[0] + 0.12 * L, T[1] - fl * 0.55, T[2] - fl * 0.2];
+        ex[2] = [T[0], T[1] - fl * 0.5, T[2] - fl * 0.15];
+        const kh = clamp(T[1] * 0.8, 0.35 * L, 0.75 * L);
+        ch[0] = [-0.1 * L, kh, 0.32 * L];
+        ch[1] = [-0.45 * L, kh, -0.02 * L];
+        ch[2] = [-0.15 * L, kh, 0.05 * L];
+      }
       const a = k <= 1 ? P0 : ch[n], bb = k <= 1 ? ch[n] : ex[n], u = k <= 1 ? k : k - 1;
       kickFoot = { p: [a[0] + (bb[0] - a[0]) * u, a[1] + (bb[1] - a[1]) * u, a[2] + (bb[2] - a[2]) * u], pitch: n === 0 ? -20 * Math.max(0, k - 1) : 25 * Math.min(1, k) };
       const lean = Math.min(1, k) * (n === 2 ? 1 : n === 1 ? 0.8 : 0.4);
-      over.spine = qEuler((n === 0 ? -8 : 4) * lean * DEG, (n === 2 ? 40 : n === 1 ? 25 : -10) * lean * DEG, (n === 0 ? 0 : -14) * lean * DEG);
+      // latéral vers l'adversaire : hanches et buste de profil (le talon part droit devant)
+      over.spine = qEuler((n === 0 ? -8 : 4) * lean * DEG, (n === 2 ? (T ? 55 : 40) : n === 1 ? 25 : -10) * lean * DEG, (n === 0 ? 0 : -14) * lean * DEG);
       over.chest = qEuler(0, (n === 2 ? 20 : 0) * lean * DEG, (n === 0 ? 0 : -8) * lean * DEG);
       over.head = qEuler(4 * DEG, -(n === 2 ? 55 : n === 1 ? 25 : 0) * lean * DEG, (n === 0 ? 0 : 16) * lean * DEG);
       stance = { l: [0.04, 0, 0.12], r: [0, 0, 0] };
@@ -697,6 +774,20 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
       gK = 1;
       const down = smoothstep(0, 0.4, at), up = smoothstep(0.95, 1.5, at);
       const e = down * (1 - up);
+      if (st.react) {
+        // mis au sol par un coup (combat) : chute en arrière, dos au sol, pieds vers l'adversaire, bras qui s'ouvrent ;
+        // on se relève en s'asseyant, genoux pliés, puis debout
+        const sitUp = smoothstep(0.8, 1.1, at);
+        gBody = qAxis([1, 0, 0], -mix(82, 30, sitUp) * DEG * e);
+        gPel = [0, mix(info.hipY, mix(leg * 0.16, leg * 0.22, sitUp), e), -leg * 0.55 * e];
+        for (const s2 of ["l", "r"] as const) {
+          gLeg[`thigh.${s2}`] = qAxis([1, 0, 0], mix(18, 75, sitUp) * DEG * e);
+          gLeg[`shin.${s2}`] = hinge(sk, `shin.${s2}`, -mix(25, 110, sitUp) * e);
+        }
+        for (const [s2, sg2] of [["l", 1], ["r", -1]] as const) aimDir(over, s2, [sg2 * 0.9, mix(0.4, -0.5, sitUp), mix(-0.2, 0.3, sitUp)], mix(30, 20, sitUp), 0, 0);
+        over.neck = qEuler(mix(25, 10, sitUp) * e * DEG, 0, 0);
+        break;
+      }
       const kneel = smoothstep(0.85, 1.15, at) * (1 - smoothstep(1.25, 1.5, at));
       gBody = qAxis([1, 0, 0], mix(78, 20, kneel) * DEG * e);
       gPel = [0, mix(info.hipY, mix(leg * 0.2, leg * 0.62, kneel), e), leg * 0.45 * e];
@@ -1001,10 +1092,18 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
       const e = smoothstep(0, 0.12, c) * (1 - smoothstep(0.45, 1, c));
       guardArm(over, "l", 1 - 0.7 * e);
       guardArm(over, "r", 0.85 - 0.6 * e);
-      over.spine = qEuler(-12 * e * DEG, 10 * e * DEG, 4 * e * DEG);
-      over.chest = qEuler(-8 * e * DEG, 8 * e * DEG, 0);
-      over.neck = qEuler(-14 * e * DEG, 0, 0);
-      over.head = qEuler(-22 * e * DEG, 14 * e * DEG, 8 * e * DEG);
+      if (st.react === "body") {
+        // au buste : plié en avant, coudes qui rentrent sur les côtes, tête qui tombe
+        over.spine = qEuler(22 * e * DEG, 6 * e * DEG, 0);
+        over.chest = qEuler(12 * e * DEG, 0, 0);
+        over.neck = qEuler(8 * e * DEG, 0, 0);
+        over.head = qEuler(10 * e * DEG, 6 * e * DEG, 0);
+      } else {
+        over.spine = qEuler(-12 * e * DEG, 10 * e * DEG, 4 * e * DEG);
+        over.chest = qEuler(-8 * e * DEG, 8 * e * DEG, 0);
+        over.neck = qEuler(-14 * e * DEG, 0, 0);
+        over.head = qEuler(-22 * e * DEG, 14 * e * DEG, 8 * e * DEG);
+      }
       stance = { l: [0.06, 0, 0.18 - 0.06 * e], r: [-0.06, 0, -0.16 - 0.14 * e] };
       stanceDrop = leg * (0.035 + 0.03 * e);
       break;
@@ -1044,7 +1143,21 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
       const k = keyed(c, [[0, [0]], [0.3, [1]], [0.45, [1]], [0.75, [0]], [1, [0]]])[0];
       const L = leg;
       for (const [s2, sg2] of [["l", 1], ["r", -1]] as const) reachArm(over, s2, [sg2 * face.ua * 0.12, info.hipY + face.ua * (1.05 - 0.3 * k), face.ua * 1.6]);
-      kickFoot = { p: [-info.hipX * 0.5, (0.04 + 0.5 * k) * L, (-0.12 + 0.12 * k) * L], pitch: 65 * k };
+      if (st.strike) {
+        // le genou monte sur la cible : pied replié sous le genou, en arrière (tibia presque vertical)
+        const T = st.strike;
+        const sh = leg - info.thigh;
+        // genou : au plus une cuisse de la hanche, dans la direction de la cible (même borne que le moteur)
+        const hip: V3 = [-info.hipX, info.hipY, 0];
+        const v = sub(T, hip), dv = len(v) || 1;
+        const K = add(hip, scale(v, Math.min(dv, info.thigh) / dv));
+        // pied sous le genou et en arrière (repère de la cheville : `kickFoot` est la semelle)
+        // (la pointe tendue à 65° remonte la cheville visée d'autant : retirée ici)
+        const top: V3 = [K[0], K[1] - sh * 0.8 - info.ankleY - Math.sin(65 * DEG) * info.footLen * 0.55, K[2] - sh * 0.55];
+        kneePole = [0, 1, 0.5];
+        const P0: V3 = [-info.hipX * 0.5, 0.04 * L, -0.12 * L];
+        kickFoot = { p: [P0[0] + (top[0] - P0[0]) * k, P0[1] + (top[1] - P0[1]) * k, P0[2] + (top[2] - P0[2]) * k], pitch: 65 * k };
+      } else kickFoot = { p: [-info.hipX * 0.5, (0.04 + 0.5 * k) * L, (-0.12 + 0.12 * k) * L], pitch: 65 * k };
       over.spine = qEuler(-14 * k * DEG, 0, 0);
       over.chest = qEuler(6 * k * DEG, 0, 0);
       over.head = qEuler(12 * k * DEG, 0, 0);
@@ -1057,10 +1170,18 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
       const c = (at % 0.9) / 0.9;
       const k = keyed(c, [[0, [0]], [0.25, [-0.4]], [0.42, [1]], [0.6, [1]], [1, [0]]])[0];
       guardArm(over, "l", 1);
-      aimDir(over, "r", [-0.35 + 0.75 * Math.max(0, k), 0.15, 0.6 + 0.25 * Math.max(0, k)], 150, 30, -30);
-      over.spine = qEuler(4 * DEG, (-30 * k) * DEG * 0.5, 0);
-      over.chest = qEuler(0, (-30 * k) * DEG * 0.6, 0);
-      over.head = qEuler(8 * DEG, 18 * k * DEG, 0);
+      if (st.strike) {
+        // le coude balaie de l'extérieur vers la cible (bras supérieur pointé sur elle à l'impact, avant-bras replié)
+        const ub = sk.bone("upperarm.r")!;
+        const aim = norm(sub(toBust(st.strike, 33, leg * 0.05), ub.head));
+        const out0: V3 = [-0.8, 0.15, 0.5];
+        const kk = Math.max(0, k);
+        aimDir(over, "r", norm([out0[0] + (aim[0] - out0[0]) * kk, out0[1] + (aim[1] - out0[1]) * kk, out0[2] + (aim[2] - out0[2]) * kk]), 150, 30, -30);
+      } else aimDir(over, "r", [-0.35 + 0.75 * Math.max(0, k), 0.15, 0.6 + 0.25 * Math.max(0, k)], 150, 30, -30);
+      // hanche et épaule droites qui tournent vers l'avant dans le coup (33° à l'impact, voir `MOVES.elbow`)
+      over.spine = qEuler(4 * DEG, (30 * k) * DEG * 0.5, 0);
+      over.chest = qEuler(0, (30 * k) * DEG * 0.6, 0);
+      over.head = qEuler(8 * DEG, -18 * k * DEG, 0);
       stance = { l: [0.06, 0, 0.2], r: [-0.06, 0, -0.16] };
       stanceDrop = leg * 0.05;
       break;
@@ -1070,12 +1191,24 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
       // l'épaule, la jambe droite repliée se détend vers l'arrière (talon en avant), puis fin de rotation en garde
       gK = 1;
       const c = (at % 1.4) / 1.4;
-      const spin = 360 * smoothstep(0.05, 0.85, c);
-      const ext = smoothstep(0.32, 0.45, c) * (1 - smoothstep(0.6, 0.75, c));
-      const chamber = smoothstep(0.15, 0.32, c) * (1 - smoothstep(0.7, 0.85, c));
+      // demi-tour avant la détente, jambe tendue dos à l'adversaire (talon droit sur la cible), puis fin du tour
+      // calé sur la fenêtre de touche du moteur (0,45 à 0,66 s, soit 0,32 à 0,47 du cycle) : jambe tendue tout du long
+      const spin = 180 * smoothstep(0.05, 0.27, c) + 180 * smoothstep(0.55, 0.85, c);
+      const ext = smoothstep(0.24, 0.32, c) * (1 - smoothstep(0.5, 0.64, c));
+      const chamber = smoothstep(0.1, 0.24, c) * (1 - smoothstep(0.66, 0.82, c));
       gBody = qMul(qAxis([0, 1, 0], -spin * DEG), qAxis([1, 0, 0], 28 * ext * DEG));
       gPel = [0, info.hipY - leg * 0.04, 0];
-      gLeg["thigh.r"] = qAxis([1, 0, 0], (35 * chamber + 55 * ext) * DEG);
+      const chamberQ = qAxis([1, 0, 0], 35 * chamber * DEG);
+      if (st.strike) {
+        // jambe tendue droit sur la cible (talon), visée dans le repère du corps retourné
+        const Tb = add(qRot(qConj(gBody), sub(st.strike, gPel)), [0, info.hipY, 0]);
+        // puis dans le repère du bassin (balancement de la garde)
+        const pv = sk.bone("pelvis")!.head;
+        const Tp = add(qRot(qConj(rot.pelvis ?? qId()), sub(Tb, pv)), pv);
+        const hipR: V3 = sk.bone("thigh.r")!.head;
+        const qExt = qFromTo(sk.axis[sk.index["thigh.r"]], norm(sub(Tp, hipR)));
+        gLeg["thigh.r"] = qSlerp(chamberQ, qExt, ext);
+      } else gLeg["thigh.r"] = qAxis([1, 0, 0], (35 * chamber + 55 * ext) * DEG);
       gLeg["shin.r"] = hinge(sk, "shin.r", -(100 * chamber * (1 - ext) + 8 * ext));
       gLeg["thigh.l"] = qAxis([1, 0, 0], -8 * ext * DEG);
       gLeg["shin.l"] = hinge(sk, "shin.l", -14);
@@ -1097,6 +1230,28 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
       over.spine = qEuler(14 * DEG, 22 * sw * DEG, 0);
       over.chest = qEuler(6 * DEG, 10 * sw * DEG, 0);
       over.head = qEuler(4 * DEG, -24 * sw * DEG, 0);
+      break;
+    }
+    case "grab": {
+      // saisie et grand fauchage extérieur (o-soto-gari, 1,1 s) : les deux mains saisissent le col et la manche (cible
+      // `strike`, sinon devant soi), on entre à côté de l'adversaire, le buste pousse en avant et la jambe droite passe
+      // devant puis fauche en arrière, haute
+      const c = Math.min(1, at / 1.1);
+      const reachK = smoothstep(0, 0.22, c) * (1 - smoothstep(0.75, 1, c));
+      const sweep = smoothstep(0.3, 0.45, c) * (1 - smoothstep(0.62, 0.85, c));
+      const T: V3 = st.strike ?? [0, info.hipY + face.ua * 1.5, face.ua * 2.1];
+      for (const [s2, sg2] of [["l", 1], ["r", -1]] as const) {
+        const G: Record<string, Q> = {}, S: Record<string, Q> = {};
+        guardArm(G, s2, 1);
+        strikeArm(S, s2, toBust([T[0] + sg2 * 0.11, T[1] + 0.06, T[2]], -10, leg * 0.04, 10 + 24 * sweep), [sg2 * 0.6, -1, -0.3]);
+        blendArm(s2, G, S, reachK);
+      }
+      over.spine = qEuler((10 + 16 * sweep) * DEG, -10 * DEG, 0);
+      over.chest = qEuler(8 * sweep * DEG, 0, 0);
+      over.head = qEuler(10 * DEG, 8 * DEG, 0);
+      if (sweep > 0.01) kickFoot = { p: [-info.hipX * 0.6, leg * (0.04 + 0.38 * sweep), leg * (0.3 - 0.75 * sweep)], pitch: 40 * sweep };
+      stance = { l: [0.04, 0, 0.12 + 0.18 * reachK], r: [-0.06, 0, -0.1] };
+      stanceDrop = leg * 0.04;
       break;
     }
     case "staff": {
@@ -1215,7 +1370,8 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
   // gestes qui vont au visage (et grosses têtes) : cible plus stable, la main ne doit pas entrer dans la tête
   const faceAct = st.action === "eat" || st.action === "drink" || st.action === "think" || st.action === "comb" || st.action === "archery" || st.action === "wave";
   const bigHead = (sk.bone("head")?.radius[0] ?? 0) > len(sub(sk.bone("upperarm.r")!.tail, sk.bone("upperarm.r")!.head)) * 0.75;
-  const varK = (faceAct ? 0.35 : 1) * (bigHead ? 0.5 : 1);
+  // coup visé (combat) : la pose va exactement sur la cible (le moteur teste le contact au même point), sans variation
+  const varK = st.strike ? 0 : (faceAct ? 0.35 : 1) * (bigHead ? 0.5 : 1);
   // pas de bloc qui bascule d'un coup : le tronc part d'abord, puis le bras, l'avant-bras et la main (enchaînement)
   const LAG: Record<string, number> = { spine: 0, chest: 0.05, clavicle: 0.08, upperarm: 0.12, neck: 0.12, head: 0.2, forearm: 0.24, hand: 0.32 };
   for (const [k, q] of Object.entries(over)) {
@@ -1487,7 +1643,8 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
       const pole2: V3 = fwdUp > 0 ? add(scale(pn, 1 - fwdUp), [0, fwdUp, 0]) : pole;
       const sitPole0: V3 = sit > 0 ? add(pole2, [0, sit * 0.7, 0]) : pole2;
       // escalade : genoux ouverts vers l'extérieur (position « grenouille »), hanches près de la paroi
-      const sitPole: V3 = st.action === "climb" && mantleK < 0 ? add(scale(sitPole0, 0.55), qRot(yawQ, [s === "l" ? 0.8 : -0.8, 0, 0])) : sitPole0;
+      const sitPole1: V3 = st.action === "climb" && mantleK < 0 ? add(scale(sitPole0, 0.55), qRot(yawQ, [s === "l" ? 0.8 : -0.8, 0, 0])) : sitPole0;
+      const sitPole: V3 = kneePole && s === "r" && kickFoot ? qRot(yawQ, kneePole) : sitPole1;
       const ik = twoBoneIK(hip, ankleTarget, info.thigh, info.shin, norm(sitPole));
       worst = Math.min(worst, ik.reach);
       // abaissement juste suffisant pour que la jambe atteigne sa cible presque tendue (genou jamais verrouillé)
