@@ -30,6 +30,7 @@ import { ScreenLayer } from "./screens";
 import { simplifyMesh } from "../geom/simplify";
 import { inSwimwear, swimwear, type Look } from "../gen/character/look";
 import { StateLayer } from "./states";
+import { footGround, nearObjects } from "../scene/foot-ground";
 import { type ActorModel, type ObjectInfo, type PointLight, type SceneModel, type Zone, groundHeight, reachOf } from "../scene/compose";
 import { ACTIONS, CLIMB, climbLiftAt, type Action, type MotionState } from "../rig/locomotion";
 import { type Motion, PoseBlend, motionFor, turnToward } from "../rig/motion";
@@ -110,6 +111,8 @@ type ActorRT = {
   diveTilt?: number;
   /** Animation (humanoïde ou animal) : pose, longueur de pas, longueur de jambe. */
   mo: Motion;
+  /** Objets praticables autour des pieds (calage de la pose), triés à (x, z) ; refaits après 1 m de déplacement. */
+  footNear?: { model: SceneModel; hidden: number; x: number; z: number; objs: ObjectInfo[] };
   pos: V3;
   yaw: number;
   speed: number;
@@ -4143,11 +4146,17 @@ export class ProcgenView {
         return;
       }
     }
-    // sol sous les pieds (relief, marches, passerelles) : chaque pied se pose à sa hauteur, en repère de l'acteur
+    // sol sous les pieds : chaque pied se pose à sa hauteur, en repère de l'acteur. Même surface d'appui que les modes
+    // de jeu et l'escalade (relief, passerelles, dessus des objets) : un acteur sur une plateforme, un ring, un rocher
+    // ne lit pas le terrain loin dessous
     const m = this.model;
-    if (m && (m.terrain || m.decks?.length) && !a.onObj && !a.ride && !a.hidden) {
-      const cy = Math.cos(a.dispYaw), sy = Math.sin(a.dispYaw), x0 = a.pos[0], y0 = a.pos[1], z0 = a.pos[2];
-      st.ground = (x, z) => groundHeight(m, x0 + x * cy + z * sy, z0 - x * sy + z * cy, y0) - y0;
+    if (m && !a.ride && !a.hidden) {
+      const nc = a.footNear;
+      if (!nc || nc.model !== m || nc.hidden !== this.hiddenIds.size || Math.hypot(a.pos[0] - nc.x, a.pos[2] - nc.z) > 1) {
+        const objs = nearObjects(m.objects, a.pos[0], a.pos[2], 2.5).filter((o) => !this.hiddenIds.has(o.id) && standable(o));
+        a.footNear = { model: m, hidden: this.hiddenIds.size, x: a.pos[0], z: a.pos[2], objs };
+      }
+      if (m.terrain || m.decks?.length || a.footNear!.objs.length) st.ground = footGround(m, a.footNear!.objs, a.pos[0], a.pos[1], a.pos[2], a.dispYaw);
     }
     const { pose: raw } = a.mo.pose(st);
     // fondu au changement d'action ou d'assise (pas de saut d'une pose à l'autre)

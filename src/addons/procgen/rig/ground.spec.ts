@@ -2,9 +2,11 @@ import { describe, expect, it } from "vitest";
 import { composeScene } from "../scene/compose";
 import { humanoidPose, rigInfo } from "./locomotion";
 import type { Skeleton } from "./skeleton";
+import { footGround } from "../scene/foot-ground";
+import { platformerRecipe } from "../scene/controller";
 
 /** Hauteur au-dessus du sol de la semelle (sommets du pied et des orteils, skinning linéaire), par pied. */
-function soles(arch: string, speed: number, phase: number, ground?: (x: number, z: number) => number) {
+function soles(arch: string, speed: number, phase: number, ground?: (x: number, z: number) => number, measure = ground) {
   const c = composeScene({ recipe: { size: [6, 6], actors: { a: { params: { archetype: arch, age: "adult", hat: "none", item: "none", shoes: "shoes" }, at: [0, 0] } } }, seed: 1 });
   const a = c.actors[0].asset as unknown as { skeleton: Skeleton; mesh: { vertexCount: number; pos: ArrayLike<number>; skin: ArrayLike<number>; weight: ArrayLike<number> } };
   const sk = a.skeleton, m = a.mesh;
@@ -29,7 +31,7 @@ function soles(arch: string, speed: number, phase: number, ground?: (x: number, 
         y += w * (M[1] * px + M[5] * py + M[9] * pz + M[13]);
         z += w * (M[2] * px + M[6] * py + M[10] * pz + M[14]);
       }
-      min = Math.min(min, y - (ground ? ground(x, z) : 0));
+      min = Math.min(min, y - (measure ? measure(x, z) : 0));
     }
     out[s] = min;
   }
@@ -55,5 +57,23 @@ describe("pieds au sol", () => {
       expect(Math.min(h.l, h.r), `${i}`).toBeGreaterThan(-0.008);
       expect(Math.min(h.l, h.r), `${i}`).toBeLessThan(0.015);
     }
+  });
+  it("un sol lointain ou mal renseigné n'enfonce jamais le corps (plateforme, ring, estrade)", { timeout: 60000 }, () => {
+    // acteur posé au-dessus du relief (sur un objet) alors que la source de sol ne voit que le terrain 2 m plus bas,
+    // bord de plateforme sous un pied, source invalide : les pieds restent à la hauteur de l'acteur
+    const ref = soles("realistic", 0, 0);
+    for (const ground of [() => -2, (x: number) => (x > 0.05 ? -2 : 0), () => Number.NaN]) {
+      const h = soles("realistic", 0, 0, ground, () => 0);
+      expect(Math.abs(Math.min(h.l, h.r) - Math.min(ref.l, ref.r)), String(ground)).toBeLessThan(0.02);
+    }
+  });
+  it("sur une plateforme du niveau généré, le sol des pieds est le dessus de la plateforme", () => {
+    const { recipe } = platformerRecipe({ seed: 4, length: 60, theme: "prairie", coins: 0, enemies: 0, lives: 3 } as never);
+    const c = composeScene({ recipe: recipe as never, seed: 4 });
+    const o = c.objects.find((q) => q.id.startsWith("bloc"))!;
+    const top = o.pos[1] + o.height;
+    const g = footGround(c, c.objects, o.pos[0], top, o.pos[2], 0);
+    expect(Math.abs(g(0, 0))).toBeLessThan(0.05);
+    expect(Math.abs(g(0.1, 0.2))).toBeLessThan(0.05);
   });
 });
