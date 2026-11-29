@@ -152,8 +152,8 @@ export class SonicStore extends LitElement {
     this.compiled = null;
     const src = (this.reducer || "").trim();
     if (!src) return;
-    if (src.length > 32_768) {
-      this.fail("reducer trop long (max 32 Ko)");
+    if (src.length > 65_536) {
+      this.fail("reducer trop long (max 64 Ko)");
       return;
     }
     try {
