@@ -14,6 +14,7 @@ import { HeightBank, RoleFinTable } from "./finish-maps";
 import * as THREE from "three";
 import { BallWorld } from "../scene/balls";
 import { loadRapier, type BodyPose, type RigidState } from "../../../shared/sim/rigid-core";
+import { objectGeometry } from "../scene/obj-geom";
 import { type LocalBounds, ProcgenRigid, meshBounds } from "../scene/rigid";
 import { ProcgenEmitterLayer, tagsOf } from "./emitters";
 import type { ProcgenEmitters } from "../scene/emitters";
@@ -2859,7 +2860,7 @@ export class ProcgenView {
               const o = this.objectsById.get(id);
               return o ? { x: o.pos[0], y: o.pos[1], z: o.pos[2], yaw: o.yaw } : null;
             },
-          }, bounds);
+          }, bounds, (o) => objectGeometry(model, o));
           this.rigid = w;
           for (const msg of w.issues) model.issues.push({ path: "physics", code: "info", message: msg });
           // même scène recomposée : les corps reprennent leur pose (endormis)
@@ -2946,6 +2947,15 @@ export class ProcgenView {
   private stepRigid(dt: number, now: number) {
     const w = this.rigid!;
     if (!w.moving && !this.actors.size && !this.drag && !this.vehRolling) return;
+    // centres de l'action pour le détail des collisions : cible de la caméra, personnage joué, combattants
+    const focus: [number, number][] = [[this.view.cx, this.view.cz]];
+    const pa = this.ctrlSpec ? this.actors.get(this.ctrlSpec.spec.actor) : null;
+    if (pa) focus.push([pa.pos[0], pa.pos[2]]);
+    for (const id of this.fightSpec?.ids ?? []) {
+      const a = this.actors.get(id);
+      if (a) focus.push([a.pos[0], a.pos[2]]);
+    }
+    w.setFocus(focus);
     const moved = w.stepScene(dt);
     const touched = new Set<THREE.InstancedMesh>();
     for (const id of moved) {

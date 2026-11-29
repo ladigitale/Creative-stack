@@ -1,6 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { loadRapier } from "../../../shared/sim/rigid-core";
 import { type Recipe, composeScene } from "./compose";
+import { objectGeometry } from "./obj-geom";
 import { ProcgenRigid, autoShape, dynShapes, meshBounds } from "./rigid";
 
 const io = { actorPose: () => null, objectPose: () => null };
@@ -132,5 +133,83 @@ describe("physique 3D des scènes procgen", () => {
     run(w, 3);
     expect(w.pose("c.0")!.y).toBeGreaterThan(1.8);
     w.dispose();
+  });
+
+  describe("niveaux de détail des collisions", () => {
+    // table en pièces (plateau à 0,75 m sur quatre pieds), posée en décor : un ballon passe dessous
+    const table = { t: "box", c: [0, 0.74, 0], h: [0.8, 0.03, 0.45], role: "wood" };
+    const leg = (x: number, z: number) => ({ t: "box", c: [x, 0.36, z], h: [0.035, 0.36, 0.035], role: "wood" });
+    const recipe = (detail: string): Recipe => ({
+      size: [34, 10],
+      ground: { relief: 0 },
+      physics: { detail },
+      layers: [
+        { id: "table", gen: "assembly", params: { parts: [table, leg(-0.75, -0.4), leg(0.75, -0.4), leg(-0.75, 0.4), leg(0.75, 0.4)] }, place: { grid: [1, 1], origin: [3, 0] } },
+        { id: "loin", gen: "prop.crate", place: { grid: [1, 1], origin: [-14, 3] } },
+        { id: "b", gen: "ball.soccer", place: { at: [[-2, 0]] } },
+      ],
+    } as Recipe);
+    async function lodScene(detail: string) {
+      const R = await loadRapier();
+      const m = composeScene({ recipe: recipe(detail), seed: 1 });
+      const bounds = (o: (typeof m.objects)[number]) => {
+        const g = m.instances.find((x) => x.objs.includes(o.obj));
+        return g ? meshBounds(g.mesh.pos, o.scale) : null;
+      };
+      return { m, w: new ProcgenRigid(R, m, io, bounds, (o) => objectGeometry(m, o)) };
+    }
+    it("auto : le ballon roule sous la table (pavés du maillage) ; simple : la table est un bloc qui l'arrête", async () => {
+      const auto = await lodScene("auto");
+      run(auto.w, 0.5);
+      auto.w.kickBody("b.0", [7, 0, 0]);
+      run(auto.w, 1.6);
+      expect(auto.m.objects.find((o) => o.id === "b.0")!.pos[0]).toBeGreaterThan(4);
+      const simple = await lodScene("simple");
+      run(simple.w, 0.5);
+      simple.w.kickBody("b.0", [7, 0, 0]);
+      run(simple.w, 1.6);
+      expect(simple.m.objects.find((o) => o.id === "b.0")!.pos[0]).toBeLessThan(2.3);
+      auto.w.dispose();
+      simple.w.dispose();
+    });
+    it("le décor loin des corps reste au niveau loin ; il redescend quand tout s'arrête (sauf au-dessus d'un corps)", async () => {
+      const { w } = await lodScene("auto");
+      run(w, 0.2);
+      const s0 = w.lodStats();
+      expect(s0.loin).toBeGreaterThan(0);
+      w.kickBody("b.0", [7, 0, 0]);
+      let maxRaised = 0;
+      for (let i = 0; i < 60 * 2; i++) {
+        w.stepScene(1 / 60);
+        const st = w.lodStats();
+        maxRaised = Math.max(maxRaised, st.moyen + st.contact);
+      }
+      expect(maxRaised).toBeGreaterThan(1);
+      const lodOf = (id: string) => (w as unknown as { lodByObj: Map<string, { level: number }> }).lodByObj.get(id)!.level;
+      // la caisse lointaine n'a jamais quitté le niveau loin
+      expect(lodOf("loin.0")).toBe(0);
+      // ballon arrêté : le décor redescend… sauf la table si le ballon dort dessous (il serait dans son pavé englobant)
+      run(w, 20);
+      expect(w.moving).toBe(false);
+      const ball = (w as unknown as { dyn: Map<string, { o: { pos: number[] } }> }).dyn.get("b.0")!.o.pos;
+      const under = Math.abs(ball[0] - 3) < 0.9 && Math.abs(ball[2]) < 0.55;
+      expect(lodOf("table.0")).toBe(under ? 1 : 0);
+      w.dispose();
+    });
+    it("la masse d'un corps ne dépend pas de son modèle de collision", async () => {
+      const R = await loadRapier();
+      const m = composeScene({ recipe: { size: [10, 10], ground: { relief: 0 }, layers: [{ id: "ch", gen: "seat.chair", physics: { body: "dynamic", mass: 6 }, place: { at: [{ x: 0, z: 0, y: 1 }] } }] } as Recipe, seed: 1 });
+      const w = new ProcgenRigid(R, m, io, () => null, (o) => objectGeometry(m, o));
+      // centre de l'action sur la chaise : ses enveloppes convexes prennent le relais de ses pavés
+      w.setFocus([[0, 0]]);
+      const body = (w as unknown as { bodies: Map<string, { body: { mass(): number } }> }).bodies.get("ch.0")!.body;
+      run(w, 0.05);
+      const m0 = body.mass();
+      expect(m0).toBeCloseTo(6, 1);
+      run(w, 2);
+      expect(body.mass()).toBeCloseTo(m0, 3);
+      expect(w.lodStats().echanges).toBeGreaterThan(0);
+      w.dispose();
+    });
   });
 });
