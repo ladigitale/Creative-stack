@@ -60,6 +60,14 @@ describe("football", () => {
     expect(ev).toContain("shot");
   });
 
+  it("un nouveau match (graine, durée, joueur humain) garde la même scène : pas de recomposition au coup d'envoi", () => {
+    const menu = footballRecipe(parseFootball({ players: 7, minutes: 90, human: "none", seed: 1 }));
+    const match = footballRecipe(parseFootball({ players: 7, minutes: 4, human: "home", level: 0.95, seed: 2 }));
+    expect(JSON.stringify(match)).toBe(JSON.stringify(menu));
+    // l'apparence suit les équipes
+    const other = footballRecipe(parseFootball({ players: 7, seed: 1, teams: [{ name: "Zèbres" }, { name: "Aigles" }] }));
+    expect(other.seed).not.toBe(menu.seed);
+  });
   it("la recette du stade contient terrain, buts, ballon et 22 joueurs", () => {
     const r = footballRecipe(parseFootball({}));
     expect(Object.keys(r.actors as object)).toHaveLength(22);

@@ -740,8 +740,14 @@ export class ProcgenView {
       this.scene.add(m);
       return m;
     };
-    // la géométrie complète est partagée avec la référence, sauf l'identifiant d'objet (réordonné par copie)
-    const ng = geo.clone();
+    // la géométrie complète est partagée avec la référence (mêmes tampons, en mémoire et sur la carte graphique), sauf
+    // l'identifiant d'objet (réordonné par copie) : une copie entière doublait la mémoire des objets détaillés
+    const ng = new THREE.BufferGeometry();
+    for (const [name, attr] of Object.entries(geo.attributes)) if (name !== "aInstObj") ng.setAttribute(name, attr);
+    if (geo.index) ng.setIndex(geo.index);
+    for (const gr of geo.groups) ng.addGroup(gr.start, gr.count, gr.materialIndex);
+    ng.boundingBox = geo.boundingBox;
+    ng.boundingSphere = geo.boundingSphere;
     const near = mk(ng, "procgen~lod.near");
     const far = mk(toGeometry(lod), "procgen~lod.far");
     im.visible = false;

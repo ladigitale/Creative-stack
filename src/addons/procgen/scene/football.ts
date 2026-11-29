@@ -1659,9 +1659,14 @@ export function footballRecipe(spec: FootballSpec): Record<string, unknown> {
     const off = margin + 5;
     layers.push({ id: "tribunes", gen: "sport.stand", place: { at: [{ x: 0, z: -(W / 2 + off), yaw: 0 }, { x: 0, z: W / 2 + off, yaw: 180 }, { x: L / 2 + off, z: 0, yaw: -90 }, { x: -(L / 2 + off), z: 0, yaw: 90 }] }, params: { length: "= i < 2 ? " + (L + 8) + " : " + (W + 8), rows: 10, color1: spec.teams[0].shirt, color2: spec.teams[1].shirt } });
   }
+  // apparence du stade et des joueurs tirée des équipes et du format, pas de la graine du match : changer de match
+  // (revanche, durée, joueur humain, nouvelle graine) relance la partie sur la même scène, sans la recomposer — tout
+  // recomposer (22 personnages) à chaque coup d'envoi bloquait les téléphones ; une équipe garde ses joueurs
+  let look = 2166136261;
+  for (const ch of `${spec.side}|${spec.teams[0].name}|${spec.teams[1].name}`) look = Math.imul(look ^ ch.charCodeAt(0), 16777619);
   return {
     size: [sx, sz],
-    seed: spec.seed,
+    seed: (look >>> 0) % 100000,
     ground: { relief: 0, surface: "grass" },
     layers,
     actors,
