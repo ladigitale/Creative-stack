@@ -4810,6 +4810,8 @@ export class ProcgenView {
     const dyn: THREE.Object3D[] = [];
     for (const a of this.actors.values()) if (a.mesh.parent === this.scene) dyn.push(a.mesh);
     for (const im of this.dynIms) if (im.parent === this.scene) dyn.push(im);
+    // groupe affiché par ses copies de vue de loin (référence masquée) : ce sont elles qui portent l'ombre mobile
+    for (const L of this.instLods) if (this.dynIms.has(L.master)) dyn.push(L.near, L.far);
     // ombres portées des personnages : version allégée (même squelette, ≈ 4 fois moins de triangles) quand elle
     // existe ; la silhouette au sol est la même, le détail n'y sert à rien
     const lowered: ActorRT[] = [];
