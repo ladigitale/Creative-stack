@@ -17,7 +17,7 @@ import { FootballMatch, type FootballInput, type FootballSpec, NO_INPUT } from "
 import { FootballAudio } from "./football-audio";
 import { holdButton, shieldUi, setAttr, setStyle, setText } from "./game-ui";
 
-export type Puppet = { x: number; z: number; y: number; yaw: number; speed: number; action: string; actionTime: number; /** Vitesse verticale (pose de chute) et atterrissage (s restantes, flexion). */ vy?: number; land?: number };
+export type Puppet = { x: number; z: number; y: number; yaw: number; speed: number; action: string; actionTime: number; /** Vitesse verticale (pose de chute) et atterrissage (s restantes, flexion). */ vy?: number; land?: number; /** Coup visé (repère de l'acteur) et zone du dernier coup reçu (combat). */ strike?: [number, number, number] | null; react?: "head" | "body" };
 export type PuppetActor = { puppet?: Puppet | null };
 
 export interface FootballHost {

@@ -41,16 +41,76 @@ describe("combat : déroulé", () => {
     expect(sim.phase).toBe("fight");
     sim.f[0].x = -0.5;
     sim.f[1].x = 0.5;
-    const ev = run(sim, 0.5, (t) => [{ ...NO_FIGHT_INPUT, light: t < 0.05 }, NO_FIGHT_INPUT]);
+    // (arrêt sur image à l'impact compris : le coup se termine un peu plus tard)
+    const ev = run(sim, 0.7, (t) => [{ ...NO_FIGHT_INPUT, light: t < 0.05 }, NO_FIGHT_INPUT]);
     const hit = ev.find((e) => e.type === "hit")!;
-    expect(hit.payload).toMatchObject({ attacker: 0, move: "jab", blocked: false });
-    expect(sim.f[1].hp).toBe(95);
+    expect(hit.payload).toMatchObject({ attacker: 0, move: "jab", blocked: false, zone: "head" });
+    // 5 × 1,15 (à la tête)
+    expect(sim.f[1].hp).toBeCloseTo(94.25, 1);
     sim.f[0].x = -0.5;
     sim.f[1].x = 0.5;
     const ev2 = run(sim, 0.6, (t) => [{ ...NO_FIGHT_INPUT, light: t < 0.05 }, { ...NO_FIGHT_INPUT, guard: true }]);
     const h2 = ev2.find((e) => e.type === "hit")!;
     expect(h2.payload.blocked).toBe(true);
     expect(Number(h2.payload.damage)).toBeLessThan(1);
+  });
+  it("contact réel : un coup trop court manque, le direct entre d'un pas, le pied au corps passe sous la garde haute, l'esquive fait manquer la tête", () => {
+    const fresh = () => {
+      const sim = new FightSim(parseFight({ humans: 2, time: 0 }));
+      run(sim, 1.8);
+      return sim;
+    };
+    const jab = (sim: FightSim, gap: number, def = NO_FIGHT_INPUT) => {
+      sim.f[0].x = -gap / 2;
+      sim.f[1].x = gap / 2;
+      return run(sim, 0.7, (t) => [{ ...NO_FIGHT_INPUT, light: t < 0.05 }, def]).filter((e) => e.type === "hit");
+    };
+    // portée du direct sur ce corps, plus le pas d'entrée (0,3 m)
+    let sim = fresh();
+    const reach = sim.reach(sim.f[0], MOVES.jab, sim.f[1]);
+    expect(jab(sim, reach + 0.2).length).toBe(1);
+    sim = fresh();
+    expect(jab(sim, reach + 0.6).length).toBe(0);
+    // coup de pied de face au ventre contre une garde haute : paré à moitié seulement (coudes sur les côtes)
+    sim = fresh();
+    sim.f[0].x = -0.55;
+    sim.f[1].x = 0.55;
+    const kick = run(sim, 1.2, (t) => [{ ...NO_FIGHT_INPUT, heavy: t < 0.05 }, { ...NO_FIGHT_INPUT, guard: true }]).find((e) => e.type === "hit")!;
+    expect(kick.payload).toMatchObject({ move: "frontkick", zone: "body", blocked: true });
+    expect(Number(kick.payload.damage)).toBeGreaterThan(2);
+    // esquive rotative au départ du coup : la tête sort de la ligne, le direct (déjà parti) passe à côté
+    sim = fresh();
+    sim.f[0].x = -0.5;
+    sim.f[1].x = 0.5;
+    const slipped = run(sim, 0.7, (t) => {
+      if (t >= MOVES.jab.on && t < MOVES.jab.on + 0.02) sim.f[1].slip = 0.5;
+      return [{ ...NO_FIGHT_INPUT, light: t < 0.05 }, NO_FIGHT_INPUT];
+    }).filter((e) => e.type === "hit");
+    expect(slipped.length).toBe(0);
+    // arrêt sur image à l'impact
+    sim = fresh();
+    sim.f[0].x = -0.5;
+    sim.f[1].x = 0.5;
+    let froze = false;
+    for (let i = 0; i < 40 && !froze; i++) {
+      sim.step(1 / 60, [{ ...NO_FIGHT_INPUT, light: i < 2 }, NO_FIGHT_INPUT]);
+      froze = sim.freeze > 0;
+    }
+    expect(froze).toBe(true);
+  });
+  it("saisie : projette un adversaire qui garde, échoue hors de portée", () => {
+    const go = (gap: number) => {
+      const sim = new FightSim(parseFight({ humans: 2, time: 0 }));
+      run(sim, 1.8);
+      sim.f[0].x = -gap / 2;
+      sim.f[1].x = gap / 2;
+      const ev = run(sim, 1.2, (t) => [{ ...NO_FIGHT_INPUT, grab: t < 0.05 }, { ...NO_FIGHT_INPUT, guard: true }]);
+      return { sim, hit: ev.find((e) => e.type === "hit") };
+    };
+    const near = go(0.7);
+    expect(near.hit?.payload).toMatchObject({ move: "throw", blocked: false });
+    expect(near.sim.f[1].down).toBeGreaterThan(0);
+    expect(go(1.6).hit).toBeUndefined();
   });
   it("enchaînement direct, direct arrière, crochet, uppercut qui met au sol", () => {
     const sim = new FightSim(parseFight({ humans: 2, time: 0 }));
