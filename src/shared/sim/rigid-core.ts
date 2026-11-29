@@ -10,13 +10,27 @@ export type R = typeof RapierNS;
 type Quat = { x: number; y: number; z: number; w: number };
 
 let loading: Promise<R> | null = null;
-/** Charge et initialise Rapier une fois (≈ 1,5 Mo compressé). */
+
+/** Le navigateur exécute-t-il le SIMD 128 bits de WebAssembly ? (module minimal qui utilise une instruction v128) */
+function wasmSimd(): boolean {
+  try {
+    return typeof WebAssembly === "object" && WebAssembly.validate(new Uint8Array([0, 97, 115, 109, 1, 0, 0, 0, 1, 5, 1, 96, 0, 1, 123, 3, 2, 1, 0, 10, 10, 1, 8, 0, 65, 0, 253, 15, 253, 98, 11]));
+  } catch {
+    return false;
+  }
+}
+
+/**
+ * Charge et initialise Rapier une fois (≈ 1,5 Mo compressé) : la version SIMD quand le navigateur la permet (pas de
+ * simulation ≈ 20 % plus court, mêmes résultats ; iOS 16.4 et plus, navigateurs récents), sinon la version de base.
+ */
 export function loadRapier(): Promise<R> {
-  return (loading ??= import("@dimforge/rapier3d-compat").then(async (m) => {
-    const R = ((m as unknown as { default?: R }).default ?? m) as R;
+  const init = async (m: unknown) => {
+    const R = ((m as { default?: R }).default ?? m) as R;
     await R.init();
     return R;
-  }));
+  };
+  return (loading ??= (wasmSimd() ? import("@dimforge/rapier3d-simd-compat").then(init).catch(() => import("@dimforge/rapier3d-compat").then(init)) : import("@dimforge/rapier3d-compat").then(init)) as Promise<R>);
 }
 
 export type RigidPose = { x: number; y: number; z: number; rx: number; ry: number; rz: number; vx: number; vy: number; vz: number; awake: boolean };
@@ -75,8 +89,11 @@ export function rotate(q: Quat, v: V3): V3 {
 export const conj = (q: Quat): Quat => ({ x: -q.x, y: -q.y, z: -q.z, w: q.w });
 
 /* --------------------------------------------------------------- formes */
-/** Forme dans le repère du corps : `h` demi-étendues ; `pts` (enveloppe convexe) : sommets x y z à la suite. */
-export type ShapeDesc = { kind: "box" | "ball" | "cyl" | "capsule" | "hull"; c: V3; q: Quat; h: V3; pts?: Float32Array };
+/**
+ * Forme dans le repère du corps : `h` demi-étendues ; `pts` (enveloppe convexe, maillage) : sommets x y z à la suite ;
+ * `idx` (maillage exact, décor seulement) : triangles.
+ */
+export type ShapeDesc = { kind: "box" | "ball" | "cyl" | "capsule" | "hull" | "mesh"; c: V3; q: Quat; h: V3; pts?: Float32Array; idx?: Uint32Array };
 export type { Quat };
 
 /* --------------------------------------------------------------- moteur commun */
@@ -147,7 +164,10 @@ export class RigidCore {
   protected colliderDesc(s: ShapeDesc): RapierNS.ColliderDesc {
     const R = this.R;
     const d =
-      s.kind === "hull" && s.pts
+      s.kind === "mesh" && s.pts && s.idx
+        ? // arêtes internes corrigées : un corps qui glisse sur une surface plane faite de triangles ne bute pas
+          R.ColliderDesc.trimesh(s.pts, s.idx, R.TriMeshFlags.FIX_INTERNAL_EDGES | R.TriMeshFlags.MERGE_DUPLICATE_VERTICES)
+        : s.kind === "hull" && s.pts
         ? (R.ColliderDesc.convexHull(s.pts) ?? R.ColliderDesc.cuboid(s.h[0], s.h[1], s.h[2]))
         : s.kind === "ball"
           ? R.ColliderDesc.ball(Math.max(s.h[0], s.h[1], s.h[2]))

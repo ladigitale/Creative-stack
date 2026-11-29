@@ -70,7 +70,7 @@ Le composant **n'écrit jamais** dans `dataProvider` : un `sonic-store` qui le p
 | `actors` | Position, cap, vitesse, action de chaque acteur (5 fois par seconde au plus) |
 | `anchors` / `nodes` | Positions écran des ancres demandées ; `nodes` est au format de `sonic-stage` (bulles de dialogue en HTML par-dessus la scène) |
 | `view` | Vue courante (après pan / zoom de l'utilisateur) |
-| `physics` | Physique 3D (si la recette la demande) : `{status: loading\|ready\|error, time, count, awake, bodies: {<id>: {x, y, z, rx, ry, rz (°), vx, vy, vz, awake}}}`, 10 fois par seconde au plus tant que ça bouge, rien au repos |
+| `physics` | Physique 3D (si la recette la demande) : `{status: loading\|ready\|error, time, count, awake, bodies: {<id>: {x, y, z, rx, ry, rz (°), vx, vy, vz, awake}}, lod: {detail, loin, moyen, contact, echanges}}`, 10 fois par seconde au plus tant que ça bouge, rien au repos |
 | `queries` | Réponses aux requêtes : `{<id>: {n, hit, objectId, tags, x, y, z, normal, dist}}` (rayon) ou `{n, hit, objectId, all}` (sphère, boîte) |
 | `infinite` | Monde infini : `{center, tile: [cx, cz], radius, loaded, pending, ms, lastTileMs, avgTileMs, uploadMs, uploadMaxMs, pumpMaxMs, edits, persist, worker, mounted, gpu: {tris, calls}}` |
 | `tiles` | Monde infini : retouches persistées (copie du composant, bornée par `persist`) |
@@ -354,8 +354,29 @@ Même moteur que le format monde de `sonic-3d` (Rapier, environ 1,5 Mo, **charg�
 
 **`physics` de la recette** : `true` ou `{gravity ([0, -9.81, 0]), ground (sol, défaut true), contactMin (impulsion
 minimale d'un choc signalé, N·s, 0,5), hz (pas par seconde, 60), paused (corps endormis jusqu'au premier ordre ou
-choc), joints, water (flottaison, défaut true), walls (bords de la scène, défaut true)}` ; les clés françaises du
-format monde (`gravite`, `sol`, `frequence`, `pause`, `liaisons`) sont acceptées.
+choc), joints, water (flottaison, défaut true), walls (bords de la scène, défaut true), detail (auto, simple, fin)}` ;
+les clés françaises du format monde (`gravite`, `sol`, `frequence`, `pause`, `liaisons`) sont acceptées.
+
+**Modèles de collision à niveaux de détail** (`physics.detail`, défaut `auto`) : chaque objet a trois modèles et le
+moteur ne garde que celui qu'exige la distance à l'action.
+
+| Niveau | Décor (bâtiments, mobilier, objets posés) | Corps qui bougent |
+|---|---|---|
+| loin | sphère (ballon, buisson, rocher, objet rond) ou pavé droit (le reste) | — (ils dorment) |
+| moyen | quelques pavés tirés du maillage : vide sous une table, passage sous une arche, dossier et assise | pavés du maillage (formes « enveloppe ») ou primitive du type |
+| contact | maillage exact (arêtes internes corrigées) | enveloppes convexes de chaque pavé, près du centre de l'action |
+
+- Le décor monte au moyen à moins de 6 m d'un corps éveillé (bord à bord, plus 0,35 s d'avance sur sa vitesse) et au
+  contact à moins de 0,6 m ; il redescend au-delà de 1,4 fois ces seuils, après 0,6 s au moins, jamais pendant un
+  contact ni si un corps se trouve dans le modèle plus grossier (ballon endormi sous la table).
+- Les corps prennent leurs enveloppes convexes (le plus coûteux) à moins de 8 m de la cible de la caméra, du personnage
+  joué ou des combattants, et les rendent au-delà de 12 m. Masse et inerties sont fixées une fois : changer de modèle
+  ne change pas la dynamique.
+- Les colliders de chaque niveau sont créés une fois puis activés ou désactivés (échange le moins cher) ; un niveau se
+  construit la première fois qu'il sert (4 ms au plus par réévaluation, toutes les 4 images).
+- `simple` : toujours le plus simple (comportement d'avant) ; `fin` : toujours la forme réelle.
+- Répartition publiée dans `state-out.physics.lod` `{detail, loin, moyen, contact, echanges}`.
+- Rapier est chargé en version SIMD quand le navigateur la permet (pas de simulation ≈ 20 % plus court).
 
 **`physics` d'une couche** (ou d'un point `at` : `{x, z, y, physics}`, prioritaire) : `"dynamic"` | `"static"` |
 `"kinematic"`, `false` (aucun corps), ou un objet :

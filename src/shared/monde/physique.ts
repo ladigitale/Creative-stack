@@ -74,6 +74,11 @@ export type PhysicsSpec = {
   joints: JointSpec[];
   /** Corps de départ endormis jusqu'au premier choc ou ordre. */
   paused: boolean;
+  /**
+   * Modèles de collision : `auto` (niveau de détail selon la distance à l'action : sphère ou pavé au loin, pavés à mi-
+   * distance, forme réelle au contact), `simple` (toujours le plus simple), `fin` (toujours la forme réelle).
+   */
+  detail: "auto" | "simple" | "fin";
 };
 
 export const BODY_KINDS: Record<string, BodyKind> = {
@@ -205,5 +210,6 @@ export function readPhysics(v: unknown, issues: Issue[]): PhysicsSpec | null {
     step: 1 / num(o.frequence ?? o.hz, 60, 20, 240),
     joints,
     paused: (o.pause ?? o.paused) === true,
+    detail: ((d) => (d === "simple" || d === "fin" ? d : "auto"))(o.detail ?? o.lod),
   };
 }
