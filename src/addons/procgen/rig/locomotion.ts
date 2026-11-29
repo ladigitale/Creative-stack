@@ -1425,7 +1425,16 @@ export function humanoidPose(sk: Skeleton, info: RigInfo, st: MotionState, rootP
   // terrain sous les pieds (pente, marche) : chaque pied se pose sur le sol à sa place et suit sa pente, le bassin
   // descend sur le pied le plus bas (l'autre jambe se plie) ; seulement pour les pieds posés « normalement »
   const footFree = sit === 0 && hangY === 0 && climbY === 0 && !(st.action === "climb" && w > 0.01) && mantleK < 0 && fallK === 0 && swimK === 0 && gK === 0;
-  const groundAt = (x: number, z: number) => (st.ground ? clamp(st.ground(x, z), -leg * 0.6, leg * 0.6) : 0);
+  // la position de l'acteur fait foi : ses pieds sont à sa hauteur. Le sol ne donne que les écarts autour (relatifs au
+  // point sous l'acteur) ; un creux plus profond qu'une marche (bord de plateforme, vide, sol mal renseigné) ne porte
+  // pas le pied, qui reste à la hauteur de l'appui : jamais de corps qui s'enfonce pour aller chercher un sol lointain
+  const g0 = st.ground ? st.ground(0, 0) : 0;
+  const stepDown = leg * 0.45;
+  const groundAt = (x: number, z: number) => {
+    if (!st.ground) return 0;
+    const g = st.ground(x, z) - (Number.isFinite(g0) ? g0 : 0);
+    return !Number.isFinite(g) || g < -stepDown ? 0 : Math.min(g, leg * 0.6);
+  };
   let gOff = 0;
   if (st.ground && footFree) {
     const gs: number[] = [];
