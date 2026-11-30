@@ -1,3 +1,4 @@
+import { DATA_CHANNEL_PREFIX, isDataChannelKey, parseDataTexture, type DataTexture } from "./data-texture";
 import { parseColorList, resolveColors } from "./theme-colors";
 import { css, html, LitElement } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -541,6 +542,33 @@ export class SonicShader extends LitElement {
   private extractRunning = false;
   private extractSeq = 0;
   private channelUnsubs: Array<() => void> = [];
+  /** Textures de données reçues du DP (clé `dp-data:<canal>`), réenvoyées au runtime après (re)création. */
+  private dataTextures = new Map<string, DataTexture>();
+  /** Incrémenté à chaque nouvelle texture de données (redessin d'un shader fixe). */
+  private dataSeq = 0;
+
+  /** Canal `key` alimenté par une texture de données : mise à jour sur place, sans recompiler ni relier. */
+  private setDataChannel(key: string, tex: DataTexture) {
+    const dkey = DATA_CHANNEL_PREFIX + key;
+    this.dataTextures.set(dkey, tex);
+    this.dataSeq++;
+    if (this.runtime && !this.runtime.isLost) this.runtime.setDataTexture(dkey, tex);
+    if ((this as unknown as Record<string, string>)[key] !== dkey) {
+      (this as unknown as Record<string, string>)[key] = dkey;
+    }
+  }
+
+  /** Réenvoie les textures de données utilisées par les canaux (le runtime les perd quand il est recréé). */
+  private uploadDataTextures(channels: Map<ShaderPassId, PassChannels>) {
+    if (!this.runtime || this.runtime.isLost) return;
+    for (const chs of channels.values()) {
+      for (const c of chs) {
+        if (c.kind !== "data") continue;
+        const tex = this.dataTextures.get(c.key);
+        if (tex) this.runtime.setDataTexture(c.key, tex);
+      }
+    }
+  }
   private onFormMutation = () => {
     const data = { ...((this.formPublisher?.get() ?? {}) as Record<string, unknown>) };
     // Canal branché par sonic-mix : la valeur vit dans le sous-publisher (celui de la source), pas forcément
@@ -733,7 +761,8 @@ export class SonicShader extends LitElement {
       return;
     }
     const url = textureUrl || this.channel0;
-    const size = url ? this.runtime?.getTextureSize(url) : null;
+    // Une texture de données n'est pas une image : ses dimensions ne disent rien des proportions affichées.
+    const size = url && !isDataChannelKey(url) ? this.runtime?.getTextureSize(url) : null;
     if (size) {
       this.style.setProperty(
         "--sonic-shader-ar",
@@ -858,6 +887,11 @@ export class SonicShader extends LitElement {
       if (!(key in data)) continue;
       // Vide (null, "") : clé créée à la volée par le proxy du DP (sous-publisher), pas une consigne. L'attribut reste.
       if (data[key] === null || data[key] === undefined || data[key] === "") continue;
+      const tex = parseDataTexture(data[key]);
+      if (tex) {
+        this.setDataChannel(key, tex);
+        continue;
+      }
       const next = channelFormValue(data[key]);
       if (next === undefined) continue;
       if ((this as unknown as Record<string, string>)[key] !== next) {
@@ -1399,6 +1433,7 @@ export class SonicShader extends LitElement {
       for (const key of this.collectElementKeys(channels)) {
         this.runtime.ensureElementTexture(key);
       }
+      this.uploadDataTextures(channels);
       if (token !== this.rebindToken || !this.runtime || this.runtime.isLost) {
         return;
       }
@@ -1438,6 +1473,7 @@ export class SonicShader extends LitElement {
       for (const key of this.collectElementKeys(channels)) {
         this.runtime.ensureElementTexture(key);
       }
+      this.uploadDataTextures(channels);
       if (token !== this.rebuildToken || !this.runtime || this.runtime.isLost) {
         return;
       }
@@ -1580,7 +1616,7 @@ export class SonicShader extends LitElement {
     if (seqs.some((n) => Number.isNaN(n))) return String(Math.random());
     const c = this.getCanvas();
     this.refreshColors(performance.now());
-    return JSON.stringify([this.effectiveParams(), this.mouseVec, this.hoverMix, c?.width, c?.height, seqs, this.colorSig]);
+    return JSON.stringify([this.effectiveParams(), this.mouseVec, this.hoverMix, c?.width, c?.height, seqs, this.colorSig, this.dataSeq]);
   }
 
   private stopLoop() {

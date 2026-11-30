@@ -24,7 +24,7 @@ CDN (after the core): `creative-stack-shader.bundle.js` — see [CDN addons](#do
 
 Uniforms supportés : `iResolution`, `iTime`, `iTimeDelta`, `iFrame`, `iFrameRate`, `iMouse`, `iDate`, `iChannel0–3`, `iChannelResolution`, `iChannelTime`, `iSampleRate`, `uParam0–3`.
 
-Textures `channel0–3` : images, vidéos (`.webm` / `.mp4` / …), **ou** éléments page via `#id` (`<img>`, `<video>`, `<canvas>`, `sonic-3d` / `sonic-webgpu` / `sonic-shader`).
+Textures `channel0–3` : images, vidéos (`.webm` / `.mp4` / …), éléments page via `#id` (`<img>`, `<video>`, `<canvas>`, `sonic-3d` / `sonic-webgpu` / `sonic-shader`), **ou** texture de données venue du DataProvider (voir « Texture de données »).
 
 ## Multipass sur une photo
 
@@ -44,7 +44,8 @@ Live 3D → shader (no JPEG): [Visual stack](#docs/_misc/visual-stack.md/visual-
 |--------|-----------|
 | Sortie d’un effet → entrée du suivant | `image-ch0="buffer-a"` (ou `buffer-b`… / `self`) — **même contexte GPU**, FBO ping-pong |
 | Scene 3D / autre canvas → post | `channel0="#plateau"` — copie `texImage2D` chaque `frameSeq` |
-| Params / sync UI | `dataProvider` → `uParam0…3` **et** canaux (`channel0`, `bufferACh0`…) — string URL, `#id`, ou `SonicMediaRef` (`url` / `element`). Changer un canal ne recompile pas (rebind). |
+| Params / sync UI | `dataProvider` → `uParam0…3` **et** canaux (`channel0`, `bufferACh0`…) — string URL, `#id`, `SonicMediaRef` (`url` / `element`) ou texture de données `{ width, height, nibbles }`. Changer un canal ne recompile pas (rebind). |
+| Grille d'état d'un jeu, tableau de valeurs → shader | texture de données dans le DP (`channel0 = { width, height, nibbles }`) : mise à jour sur place, pas d'image à encoder ni à décoder |
 | Hors viewport | `release-offscreen` : `auto` (défaut) libère sauf si une passe lit `self` ; `true` / `false` forcent |
 
 Les passes intermédiaires sont **déjà offscreen** (FBO). Pas besoin d’un second `sonic-shader` invisible pour du multipass interne.
@@ -271,10 +272,27 @@ Recette complète : `sonic-camera` → `sonic-face-tracker` → `sonic-frame-syn
 1. **Une seule image de référence.** Le shader lit `channel0="#synced"` (le `sonic-frame-sync`), jamais `#cam` directement, sinon l'effet est en avance sur la vidéo de la latence du tracker. Sans `sonic-frame-sync`, le repli est un retard fixe ou le direct (l'effet traîne).
 2. **Miroir.** `mirror="true"` sur la caméra (les images envoyées au shader sont retournées) **et** sur le tracker (ses `x` sont retournés pareil). Ne jamais retourner à nouveau dans le shader.
 3. **Passer les données au shader.** Seuls `uParam0–3` (4 flottants) viennent du DataProvider (`param0..param3`). Les remplir avec `map` du tracker : `map="param0=x; param1=y; param2=present; param3=size"`, et `dataProvider="<id du tracker>"` sur le shader. Pas de `smooth` plus haut que nécessaire : un lissage ajoute du retard que l'image synchronisée ne compense pas.
-4. **Plus de 4 valeurs.** Un flottant 32 bits représente exactement tout entier jusqu'à 2²⁴ : on y loge deux valeurs 0..1 quantifiées sur 12 bits, `p = $floor(a*4095)*4096 + $floor(b*4095)` côté `map`, puis dans le GLSL `float hi = floor(p/4096.); float lo = p - hi*4096.; a = hi/4095.; b = lo/4095.;`. Quatre uniformes portent ainsi huit valeurs de 12 bits. Au-delà, utiliser un second `sonic-shader` qui écrit les données dans une texture (lue avec `texelFetch` depuis `channel1="#id"`).
+4. **Plus de 4 valeurs.** Un flottant 32 bits représente exactement tout entier jusqu'à 2²⁴ : on y loge deux valeurs 0..1 quantifiées sur 12 bits, `p = $floor(a*4095)*4096 + $floor(b*4095)` côté `map`, puis dans le GLSL `float hi = floor(p/4096.); float lo = p - hi*4096.; a = hi/4095.; b = lo/4095.;`. Quatre uniformes portent ainsi huit valeurs de 12 bits. Au-delà, passer une texture de données par le DataProvider (section « Texture de données »).
 5. **Points du visage** (MediaPipe, 478 points, repère image 0..1, y vers le bas) : iris gauche/droit 468 / 473, bouche 13 (haut) 14 (bas) 61 / 291 (coins), menton 152, joues 234 / 454, front 10, nez 1, sourcils 105 / 334, paupières 159 / 145 (œil gauche) et 386 / 374 (œil droit). « Gauche/droite » = côté du sujet ; avec le miroir, le côté **écran** est inversé : les clés `blinkLeft/blinkRight` du tracker sont déjà exprimées côté écran.
 6. **Pièges JSONata dans `map`** : pas de trigonométrie (calculer les angles dans le shader, à partir de `x`, `y`, `size`, `yaw`, `pitch`, `roll`) ; comparer une valeur absente (`undefined`) donne `undefined`, pas `false` : écrire `present = 1 ? … : 0`, ou `$exists(x)` ; une division par zéro lève une erreur (protéger : `size > 0.001 ? a / size : 0`) ; les clés d'un `formData` sont exposées en `$clé`, l'entrée s'appelle `$input` (pas `$$`).
 7. **Vérifier** : lire le DP d'état de `sonic-frame-sync` (`matched` doit être `true` en `sync`, `delayMs` ≈ latence du tracker) et celui du tracker (`latencyMs`, `fps`). `matched: false` en continu = `for` différent entre tracker et synchroniseur, ou `history` trop petit.
+
+## Texture de données
+
+Un canal (`channel0…3`, `imageCh0`, `bufferACh1`…) lu dans le `dataProvider` peut être un objet de données plutôt qu'une image : une grille d'état (carte d'un jeu, cases, compteurs) arrive au shader sans data-URI à encoder côté JSONata ni image à décoder côté navigateur. La texture est mise à jour sur place à chaque changement (pas de recompilation ni de rebind), en filtrage NEAREST, à lire avec `texelFetch`.
+
+```json
+{ "channel0": { "width": 16, "height": 33, "channels": 3, "nibbles": "4003104…" } }
+```
+
+- `width`, `height` : 1 à 1024.
+- Valeurs, rangées texel par texel puis ligne par ligne, `channels` valeurs par texel (1 à 4, défaut 4 ; alpha absent = 255) :
+  - `nibbles` : chaîne, un chiffre hexadécimal par valeur, étiré sur 0…255 (`f` → 255). Le shader relit l'entier 0…15 par `floor(texel * 15.0 + 0.5)`. Le plus simple à produire en JSONata (`$substring`, `$join`, `$pad`).
+  - `hex` : deux chiffres hexadécimaux par valeur (0…255).
+  - `data` : tableau de nombres 0…255.
+  - Valeurs manquantes : 0 ; en trop : ignorées.
+- La ligne 0 des données est **en haut**, comme une image : `texelFetch(iChannel0, ivec2(x, H - 1 - ligne), 0)`.
+- Côté JSONata, construire la chaîne par lignes (`$join`) et ne recalculer que ce qui change ; pour une grille de 16 × 16 cases, une chaîne de 768 chiffres suffit.
 
 ## Markup
 
@@ -309,7 +327,7 @@ Assigne le GLSL via `.image` (et `.bufferA`, …) depuis JS / Lit.
 ## Notes
 
 - WebGL2 requis. Hors viewport (`release-offscreen`) : textures/FBO libérés, contexte conservé (évite loseContext sur le même canvas). Slot navigateur (~8–16) libéré au disconnect.
-- **Chaînage d’effets** : multipass dans un seul composant (`buffer-a`… → `image-chN`). Pas de bus texture entre deux `sonic-shader` via dataProvider.
+- **Chaînage d’effets** : multipass dans un seul composant (`buffer-a`… → `image-chN`). Pas de bus texture entre deux `sonic-shader` via dataProvider (une texture de données vient du DP, pas d'un autre shader).
 - Vidéos : lecture auto muted + loop.
 - Hors scope : Sound, Cubemap, VR ; chaînage multi-instances / contexte GPU partagé.
 - Pas d’import dans le bundle `functional` core.
