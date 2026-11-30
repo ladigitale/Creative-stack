@@ -1,4 +1,4 @@
-import { DATA_CHANNEL_PREFIX, isDataChannelKey, parseDataTexture, type DataTexture } from "./data-texture";
+import { DATA_CHANNEL_PREFIX, isDataChannelKey, parseDataTexture, sameDataTexture, type DataTexture } from "./data-texture";
 import { parseColorList, resolveColors } from "./theme-colors";
 import { css, html, LitElement } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
@@ -550,6 +550,9 @@ export class SonicShader extends LitElement {
   /** Canal `key` alimenté par une texture de données : mise à jour sur place, sans recompiler ni relier. */
   private setDataChannel(key: string, tex: DataTexture) {
     const dkey = DATA_CHANNEL_PREFIX + key;
+    const prev = this.dataTextures.get(dkey);
+    // Le DP notifie parfois deux fois la même valeur (racine puis sous-publisher) : pas de second envoi.
+    if (prev && sameDataTexture(prev, tex) && (this as unknown as Record<string, string>)[key] === dkey) return;
     this.dataTextures.set(dkey, tex);
     this.dataSeq++;
     if (this.runtime && !this.runtime.isLost) this.runtime.setDataTexture(dkey, tex);

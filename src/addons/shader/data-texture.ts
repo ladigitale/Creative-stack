@@ -70,6 +70,13 @@ export function parseDataTexture(value: unknown): DataTexture | null {
   return { width, height, bytes };
 }
 
+/** Même taille et mêmes octets ? */
+export function sameDataTexture(a: DataTexture, b: DataTexture): boolean {
+  if (a.width !== b.width || a.height !== b.height || a.bytes.length !== b.bytes.length) return false;
+  for (let i = 0; i < a.bytes.length; i++) if (a.bytes[i] !== b.bytes[i]) return false;
+  return true;
+}
+
 /** Préfixe des clés de canal qui désignent une texture de données (`dp-data:channel0`). */
 export const DATA_CHANNEL_PREFIX = "dp-data:";
 
