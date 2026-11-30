@@ -62,7 +62,9 @@ export type ChannelSource =
   | { kind: "self" }
   | { kind: "none" }
   /** Élément page (`#id`) — upload live via `updateElementTextures`. */
-  | { kind: "element"; key: string; el?: Element | null };
+  | { kind: "element"; key: string; el?: Element | null }
+  /** Texture de données venue du DP (`channelN` = `{ width, height, data | hex | nibbles }`), clé `dp-data:…`. */
+  | { kind: "data"; key: string };
 
 export type PassChannels = [
   ChannelSource,

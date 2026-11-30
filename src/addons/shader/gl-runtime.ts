@@ -1,3 +1,4 @@
+import { isDataChannelKey, type DataTexture } from "./data-texture";
 import {
   isFrameSource,
   type SonicFrameSource,
@@ -410,6 +411,7 @@ export function parseChannelSource(
   if (v.startsWith("#")) {
     return { kind: "element", key: v };
   }
+  if (isDataChannelKey(v)) return { kind: "data", key: v };
   const lower = v.toLowerCase();
   if (lower === "self") return { kind: "self" };
   if (lower === "buffer-a" || lower === "buffera" || lower === "a") {
@@ -798,6 +800,44 @@ export class ShaderToyRuntime {
     }
   }
 
+  /**
+   * Crée ou met à jour sur place une texture de données (canal DP `{ width, height, data | hex | nibbles }`).
+   * Filtrage NEAREST ; la ligne 0 des octets est en haut, comme une image chargée (UNPACK_FLIP_Y).
+   */
+  setDataTexture(key: string, tex: DataTexture) {
+    const gl = this.gl;
+    let ext = this.external.get(key);
+    if (!ext) {
+      const t = gl.createTexture();
+      if (!t) return;
+      gl.bindTexture(gl.TEXTURE_2D, t);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_S, gl.CLAMP_TO_EDGE);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_WRAP_T, gl.CLAMP_TO_EDGE);
+      ext = { texture: t, width: 0, height: 0, url: key, lastSeq: 0 };
+      this.external.set(key, ext);
+    }
+    const { width, height, bytes } = tex;
+    const row = width * 4;
+    const flipped = new Uint8Array(bytes.length);
+    for (let r = 0; r < height; r++) {
+      flipped.set(bytes.subarray(r * row, (r + 1) * row), (height - 1 - r) * row);
+    }
+    gl.bindTexture(gl.TEXTURE_2D, ext.texture);
+    gl.pixelStorei(gl.UNPACK_FLIP_Y_WEBGL, 0);
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
+    if (ext.width === width && ext.height === height) {
+      gl.texSubImage2D(gl.TEXTURE_2D, 0, 0, 0, width, height, gl.RGBA, gl.UNSIGNED_BYTE, flipped);
+    } else {
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, width, height, 0, gl.RGBA, gl.UNSIGNED_BYTE, flipped);
+    }
+    gl.pixelStorei(gl.UNPACK_ALIGNMENT, 4);
+    ext.width = width;
+    ext.height = height;
+    ext.lastSeq += 1;
+  }
+
   /** Size of a loaded external texture/video, if any. */
   getTextureSize(url: string): { width: number; height: number } | null {
     const ext = this.external.get(url);
@@ -908,7 +948,7 @@ export class ShaderToyRuntime {
       height: 1,
     };
     if (source.kind === "none") return black;
-    if (source.kind === "url" || source.kind === "element") {
+    if (source.kind === "url" || source.kind === "element" || source.kind === "data") {
       const key = source.kind === "url" ? source.url : source.key;
       const ext = this.external.get(key);
       return ext
