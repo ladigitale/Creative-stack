@@ -406,6 +406,8 @@ export function parseChannelSource(
   if (!v) {
     const fb = (fallbackUrl ?? "").trim();
     if (fb.startsWith("#")) return { kind: "element", key: fb };
+    // Canal de passe vide qui hérite d'une texture de données de `channelN` : pas une URL d'image.
+    if (isDataChannelKey(fb)) return { kind: "data", key: fb };
     return fb ? { kind: "url", url: fb } : { kind: "none" };
   }
   if (v.startsWith("#")) {

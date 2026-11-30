@@ -34,6 +34,7 @@ describe("parseDataTexture", () => {
 describe("parseChannelSource — texture de données", () => {
   it("reconnaît la clé `dp-data:` (pas une URL)", () => {
     expect(parseChannelSource("dp-data:channel0", "")).toEqual({ kind: "data", key: "dp-data:channel0" });
-    expect(parseChannelSource("", "dp-data:channel1")).toEqual({ kind: "url", url: "dp-data:channel1" });
+    // Un canal de passe vide hérite de `channelN` : la texture de données reste une texture de données.
+    expect(parseChannelSource("", "dp-data:channel1")).toEqual({ kind: "data", key: "dp-data:channel1" });
   });
 });

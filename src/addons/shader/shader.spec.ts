@@ -426,6 +426,56 @@ describe("SonicShader", () => {
     expect(el.param0).toBe(0.5);
   });
 
+  it("texture de données depuis dataProvider : canal de passe hérité = data (jamais une URL), mise à jour sur place", async () => {
+    const { PublisherManager } = await import(
+      "@supersoniks/concorde/utils"
+    );
+    const id = "shader-data-texture-dp";
+    const pub = PublisherManager.get(id);
+    const el = TestUtils.bootstrap(
+      `<sonic-shader dataProvider="${id}" style="width:32px;height:32px"></sonic-shader>`,
+      true,
+    )[0] as SonicShader;
+    el.image = "void mainImage(out vec4 o, in vec2 f){ o=texelFetch(iChannel0, ivec2(0), 0); }";
+    el.bufferA = "void mainImage(out vec4 o, in vec2 f){ o=texelFetch(iChannel0, ivec2(0), 0); }";
+    await el.updateComplete;
+    const rt = {
+      isLost: false,
+      setPassChannels: vi.fn(),
+      setDataTexture: vi.fn(),
+      ensureTextures: vi.fn(async () => {}),
+      ensureElementTexture: vi.fn(),
+      getTextureSize: vi.fn(() => null),
+      resize: vi.fn(),
+      dispose: vi.fn(),
+      setVideosPlaying: vi.fn(),
+    };
+    const internal = el as unknown as { runtime: typeof rt; ready: boolean; drawFrame: (now: number) => void };
+    internal.runtime = rt;
+    internal.ready = true;
+    vi.spyOn(internal, "drawFrame").mockImplementation(() => {});
+
+    pub.set({ channel0: { width: 2, height: 1, channels: 1, nibbles: "f0" } });
+    await el.updateComplete;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(el.channel0).toBe("dp-data:channel0");
+    expect(rt.setDataTexture).toHaveBeenCalledWith("dp-data:channel0", expect.objectContaining({ width: 2, height: 1 }));
+    const urls = rt.ensureTextures.mock.calls.flatMap((c) => (c as unknown[])[0] as string[]);
+    expect(urls).not.toContain("dp-data:channel0");
+    const channels = rt.setPassChannels.mock.calls.at(-1)?.[0] as Map<string, Array<{ kind: string; key?: string }>>;
+    expect(channels.get("bufferA")?.[0]).toEqual({ kind: "data", key: "dp-data:channel0" });
+    expect(channels.get("image")?.[0]).toEqual({ kind: "data", key: "dp-data:channel0" });
+
+    // Nouvelle grille : texture mise à jour sur place, sans relier les canaux.
+    rt.setPassChannels.mockClear();
+    rt.setDataTexture.mockClear();
+    pub.set({ channel0: { width: 2, height: 1, channels: 1, nibbles: "0f" } });
+    await el.updateComplete;
+    await new Promise((r) => setTimeout(r, 0));
+    expect(rt.setDataTexture).toHaveBeenCalledTimes(1);
+    expect(rt.setPassChannels).not.toHaveBeenCalled();
+  });
+
   it("ne réécrit pas param0…3 sur un dataProvider partagé form+out", async () => {
     const { PublisherManager } = await import(
       "@supersoniks/concorde/utils"
