@@ -1,7 +1,7 @@
 import { LitElement, css, html } from "lit";
 import { customElement, property } from "lit/decorators.js";
 import jsonata from "jsonata";
-import { get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
+import { PublisherManager, get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { StrictGetMode, getStrictGetMode } from "@supersoniks/concorde/utils/strictGet";
 import { registerInteractiveHelpers } from "./helpers";
 import {
@@ -80,6 +80,8 @@ export class SonicStore extends LitElement {
   }
 
   private saveTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Désabonnement de l'écoute des écritures externes (formulaires, sonic-jsonata) d'un store persistant. */
+  private unwatchWrites: (() => void) | null = null;
 
   private state: unknown = null;
   private queue: SonicActionMessage[] = [];
@@ -95,6 +97,8 @@ export class SonicStore extends LitElement {
   }
 
   disconnectedCallback(): void {
+    this.unwatchWrites?.();
+    this.unwatchWrites = null;
     if (this.saveTimer) {
       clearTimeout(this.saveTimer);
       this.saveTimer = null;
@@ -134,6 +138,7 @@ export class SonicStore extends LitElement {
     this.historyStack = [];
     this.lastError = null;
     this.publish();
+    this.watchExternalWrites();
     const handle: StoreHandle = {
       id: this.id,
       dispatch: (action) => this.enqueue(action),
@@ -307,6 +312,33 @@ export class SonicStore extends LitElement {
       return kind(saved) === kind(this.initial) ? saved : undefined;
     } catch {
       return undefined;
+    }
+  }
+
+  /**
+   * Store persistant : ce que d'autres composants écrivent dans son DataProvider (champ de formulaire,
+   * sonic-jsonata `outputProvider="store.cle"`) est aussi enregistré, sans attendre la prochaine action.
+   */
+  private watchExternalWrites(): void {
+    this.unwatchWrites?.();
+    this.unwatchWrites = null;
+    const id = this.dpId();
+    if (!id || !this.persist.trim()) return;
+    try {
+      const provider = PublisherManager.get(id);
+      let first = true;
+      const onWrite = () => {
+        // appel immédiat à l'abonnement : rien de neuf
+        if (first) {
+          first = false;
+          return;
+        }
+        this.scheduleSave();
+      };
+      provider.onInternalMutation(onWrite);
+      this.unwatchWrites = () => provider.offInternalMutation(onWrite);
+    } catch {
+      /* DataProvider indisponible : seules les actions enregistrent */
     }
   }
 

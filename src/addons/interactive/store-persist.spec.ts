@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
-import { get } from "@supersoniks/concorde/core/utils/PublisherProxy";
+import { PublisherManager, get } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import "./store";
 import { dispatch } from "./registry";
 
@@ -73,5 +73,23 @@ describe("sonic-store persist", () => {
     await wait(50);
     // l'annulation porte sur inc (n revient à 0) ; la sélection n'est pas une étape
     expect((get("compteur6") as { n: number }).n).toBe(0);
+  });
+
+  it("enregistre aussi une écriture externe dans son DataProvider (formulaire, sonic-jsonata), sans action", async () => {
+    const a = await mount("compteur7", "test:compteur7");
+    // après l'enregistrement du démarrage
+    await wait(450);
+    (PublisherManager.get("compteur7") as unknown as { n: { set: (v: number) => void } }).n.set(5);
+    await wait(450);
+    expect(JSON.parse(localStorage.getItem("test:compteur7")!).n).toBe(5);
+    a.remove();
+    await mount("compteur7", "test:compteur7");
+    expect((get("compteur7") as { n: number }).n).toBe(5);
+    // sans persist : l'écoute n'est pas posée
+    await mount("compteur8", "");
+    await wait(450);
+    (PublisherManager.get("compteur8") as unknown as { n: { set: (v: number) => void } }).n.set(3);
+    await wait(450);
+    expect(localStorage.getItem("test:compteur8")).toBeNull();
   });
 });
