@@ -1309,6 +1309,11 @@ export class SonicShader extends LitElement {
     if (fixed) {
       this.renderedSize = fixed.join("x");
       this.runtime.resize(fixed[0], fixed[1]);
+      const fc = this.getCanvas();
+      if (fc) {
+        fc.style.width = "";
+        fc.style.height = "";
+      }
       if (this.ready) this.drawFrame(performance.now());
       return;
     }
@@ -1316,8 +1321,20 @@ export class SonicShader extends LitElement {
     const rect = this.getBoundingClientRect();
     const cssW = Math.max(rect.width, this.clientWidth, 1);
     const cssH = Math.max(rect.height, this.clientHeight, 1);
-    const dpr = Math.min(window.devicePixelRatio || 1, this.effDprMax);
-    this.runtime.resize(cssW * dpr, cssH * dpr);
+    const winDpr = window.devicePixelRatio || 1;
+    const dpr = Math.min(winDpr, this.effDprMax);
+    const devW = Math.max(1, Math.floor(cssW * dpr));
+    const devH = Math.max(1, Math.floor(cssH * dpr));
+    this.runtime.resize(devW, devH);
+    // Pixel pour pixel : sans plafond de densité, le canvas est affiché à sa taille exacte en pixels d'écran
+    // (taille CSS × densité arrondie). Sinon le navigateur l'étire d'une fraction de pixel (zoom, densité 1,25,
+    // 1,5…) et double une colonne ici ou là : tramage et pixel art deviennent irréguliers et « bougent ».
+    const canvas = this.getCanvas();
+    if (canvas) {
+      const exact = winDpr <= this.effDprMax;
+      canvas.style.width = exact ? `${devW / winDpr}px` : "";
+      canvas.style.height = exact ? `${devH / winDpr}px` : "";
+    }
     if (this.ready) {
       this.drawFrame(performance.now());
     }
