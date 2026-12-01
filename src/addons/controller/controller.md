@@ -13,6 +13,8 @@ Addon `@supersoniks/creative-stack/controller` : `sonic-controller` lit les mane
 | `store` | Store qui reçoit les actions |
 | `keymap` | Bouton → action (`"jump"` ou `{ "type": "fire", "payload": 2 }` ; sans payload : `{ pad }`) |
 | `release` | Envoie aussi `<type>:up` au relâchement (tenir pour avancer) |
+| `repeat` | Répétition au maintien, par type d'action (comme `sonic-keyboard`) : `{ "left": [210, 190] }` = 1re répétition après 210 ms, puis toutes les 190 ms ; vaut pour les boutons et le stick (`ls-*`) |
+| `stick-4way` | Stick gauche en 4 directions : seul l'axe dominant donne `ls-*` (jeux sur grille, pas de double pas en diagonale) |
 | `analog-action` | Action envoyée quand un axe bouge : `{ type, payload: { pad, lx, ly, rx, ry, lt, rt } }` (sticks -1..1, gâchettes 0..1), au plus `rate` fois par seconde |
 | `deadzone` | Zone morte radiale des sticks (0.15) |
 | `player` | `all` (défaut) ou index 0..3 |
