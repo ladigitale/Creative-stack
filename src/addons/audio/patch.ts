@@ -28,15 +28,17 @@ const MAX_SEEN_IDS = 512;
 const LATE_LIMIT_S = 1;
 
 /** Réglages lus dans le DP `control` (clé absente : l'attribut s'applique). */
-export type PatchControl = { preset?: string; gain?: number; bpm?: number; params?: Record<string, number> };
+export type PatchControl = { preset?: string; gain?: number; gainRamp?: number; bpm?: number; params?: Record<string, number> };
 
-/** Lit le DP `control` : `{ preset, gain (0..4), bpm (1..999), params { nom: nombre } }` ; le reste est ignoré. */
+/** Lit le DP `control` : `{ preset, gain (0..4), gainRamp (0..120 s), bpm (1..999), params { nom: nombre } }` ; le reste est ignoré. */
 export function readPatchControl(v: unknown): PatchControl {
   const c = (v && typeof v === "object" && !Array.isArray(v) ? v : {}) as Record<string, unknown>;
   const o: PatchControl = {};
   if (typeof c.preset === "string" && c.preset.trim()) o.preset = c.preset.trim();
   const gain = num(c.gain, 0, 4);
   if (gain !== undefined) o.gain = gain;
+  const gainRamp = num(c.gainRamp, 0, 120);
+  if (gainRamp !== undefined) o.gainRamp = gainRamp;
   const bpm = num(c.bpm, 1, 999);
   if (bpm !== undefined) o.bpm = bpm;
   if (c.params && typeof c.params === "object" && !Array.isArray(c.params)) {
@@ -105,6 +107,10 @@ export class SonicPatch extends LitElement implements SonicInstrument {
   /** Volume de sortie du patch. */
   @property({ type: Number })
   gain = 0.6;
+
+  /** Durée (s) d'un changement de volume en direct : ≈ 95 % de la nouvelle valeur atteinte au bout de ce temps. */
+  @property({ type: Number, attribute: "gain-ramp" })
+  gainRamp = 0.045;
 
   /** Tempo pour les durées en fraction (`3/16`) et les LFO synchronisés. */
   @property({ type: Number })
@@ -325,6 +331,11 @@ export class SonicPatch extends LitElement implements SonicInstrument {
     return Number.isFinite(g) ? Math.max(0, g) : 0.6;
   }
 
+  private effGainRamp(): number {
+    const r = this.fromControl.gainRamp ?? this.gainRamp;
+    return Number.isFinite(r) ? Math.min(120, Math.max(0, r)) : 0.045;
+  }
+
   private effBpm(): number {
     const b = this.fromControl.bpm ?? this.bpm;
     return Number.isFinite(b) && b > 0 ? b : 120;
@@ -355,14 +366,14 @@ export class SonicPatch extends LitElement implements SonicInstrument {
     this.publish();
   }
 
-  /** Volume de sortie en direct, sans recompiler (les notes en cours continuent). */
+  /** Volume de sortie en direct, sans recompiler (les notes en cours continuent), en `gain-ramp` secondes. */
   private applyGain(): void {
     const rt = this.runtime;
     const ac = AudioEngine.get().context;
     if (!rt || !ac) return;
     const g = rt.output.gain;
     g.cancelScheduledValues(ac.currentTime);
-    g.setTargetAtTime(this.effGain(), ac.currentTime, 0.015);
+    g.setTargetAtTime(this.effGain(), ac.currentTime, Math.max(0.005, this.effGainRamp() / 3));
     this.publish();
   }
 
