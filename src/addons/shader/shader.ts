@@ -242,6 +242,26 @@ async function rgbaToBlobUrl(
   }
 }
 
+/**
+ * Côté en pixels d'écran ≤ n dont la taille CSS (n / densité) tombe juste sur la grille de mise en page du navigateur
+ * (1/64 de pixel CSS) : sinon 801,333 px devient 801,328 px, l'image est réduite d'une fraction et une colonne saute.
+ */
+export function layoutExactSide(n: number, dpr: number): number {
+  for (let w = n; w >= 1 && w > n - 64; w--) {
+    const u = (w / dpr) * 64;
+    if (Math.abs(u - Math.round(u)) < 1e-6) return w;
+  }
+  return n;
+}
+
+/** Décalage CSS qui pose un point (left, top) sur la grille des pixels d'écran. */
+export function snapTransform(left: number, top: number, dpr: number): string {
+  const d = (v: number) => (Math.round(v * dpr) - v * dpr) / dpr;
+  const dx = d(left);
+  const dy = d(top);
+  return Math.abs(dx) < 1e-4 && Math.abs(dy) < 1e-4 ? "" : `translate(${dx.toFixed(4)}px, ${dy.toFixed(4)}px)`;
+}
+
 /** `"2048x2048"` → [2048, 2048] (côtés bornés à 16..8192) ; autre valeur → null. */
 export function parseRenderSize(v: string): [number, number] | null {
   const m = /^\s*(\d+)\s*[x×]\s*(\d+)\s*$/i.exec(v || "");
@@ -524,6 +544,9 @@ export class SonicShader extends LitElement {
   private releasing = false;
   private inView = true;
   private resizeObserver: ResizeObserver | null = null;
+  /** Taille exacte du canvas en pixels d'écran (`device-pixel-content-box`), quand le navigateur la donne. */
+  private devBox: { el: HTMLCanvasElement; w: number; h: number } | null = null;
+  private devObserver: ResizeObserver | null = null;
   private intersectionObserver: IntersectionObserver | null = null;
   private rebuildToken = 0;
   /** Annule un `rebindChannels` en vol si rebuild / release intervient. */
@@ -665,6 +688,9 @@ export class SonicShader extends LitElement {
     this.stopLoop();
     this.frameConsumers.clear();
     this.resizeObserver?.disconnect();
+    this.devObserver?.disconnect();
+    this.devObserver = null;
+    this.devBox = null;
     this.intersectionObserver?.disconnect();
     this.rebuildToken++;
     this.rebindToken++;
@@ -1303,6 +1329,31 @@ export class SonicShader extends LitElement {
     return this.lastUrl;
   }
 
+  /** Observe la taille du canvas en pixels d'écran (`device-pixel-content-box` : Chromium, Firefox). */
+  private watchDevicePixels(canvas: HTMLCanvasElement) {
+    if (this.devBox?.el === canvas || typeof ResizeObserver === "undefined") return;
+    this.devObserver?.disconnect();
+    this.devObserver = null;
+    this.devBox = { el: canvas, w: 0, h: 0 };
+    try {
+      const observer = new ResizeObserver((entries) => {
+        const size = entries[entries.length - 1]?.devicePixelContentBoxSize?.[0];
+        const box = this.devBox;
+        if (!size || !box || box.el !== canvas) return;
+        const w = Math.round(size.inlineSize);
+        const h = Math.round(size.blockSize);
+        if (w < 1 || h < 1 || (w === box.w && h === box.h)) return;
+        box.w = w;
+        box.h = h;
+        this.syncSize();
+      });
+      observer.observe(canvas, { box: "device-pixel-content-box" });
+      this.devObserver = observer;
+    } catch {
+      /* boîte non prise en charge : repli sur la taille CSS × densité */
+    }
+  }
+
   private syncSize() {
     if (!this.runtime) return;
     const fixed = this.fixedRenderSize();
@@ -1323,17 +1374,36 @@ export class SonicShader extends LitElement {
     const cssH = Math.max(rect.height, this.clientHeight, 1);
     const winDpr = window.devicePixelRatio || 1;
     const dpr = Math.min(winDpr, this.effDprMax);
-    const devW = Math.max(1, Math.floor(cssW * dpr));
-    const devH = Math.max(1, Math.floor(cssH * dpr));
-    this.runtime.resize(devW, devH);
-    // Pixel pour pixel : sans plafond de densité, le canvas est affiché à sa taille exacte en pixels d'écran
-    // (taille CSS × densité arrondie). Sinon le navigateur l'étire d'une fraction de pixel (zoom, densité 1,25,
-    // 1,5…) et double une colonne ici ou là : tramage et pixel art deviennent irréguliers et « bougent ».
+    // Pixel pour pixel : sans plafond de densité, le canvas doit couvrir exactement ses pixels d'écran. Sinon le
+    // navigateur l'étire d'une fraction de pixel (zoom, densité 1,25, 1,5…, position non entière) et double ou
+    // saute une colonne ici ou là : tramage et pixel art deviennent irréguliers et « bougent ».
     const canvas = this.getCanvas();
-    if (canvas) {
-      const exact = winDpr <= this.effDprMax;
-      canvas.style.width = exact ? `${devW / winDpr}px` : "";
-      canvas.style.height = exact ? `${devH / winDpr}px` : "";
+    const exact = winDpr <= this.effDprMax;
+    if (canvas && exact) this.watchDevicePixels(canvas);
+    const b = this.devBox;
+    // taille donnée par le navigateur (position comprise), retenue si elle est cohérente avec la densité
+    const box =
+      exact && canvas && b?.el === canvas && b.w > 0 && Math.abs(b.w - cssW * winDpr) <= 2 && Math.abs(b.h - cssH * winDpr) <= 2
+        ? b
+        : null;
+    if (box && canvas) {
+      this.runtime.resize(box.w, box.h);
+      canvas.style.width = "";
+      canvas.style.height = "";
+      canvas.style.transform = "";
+    } else {
+      // repli (Safari…) : taille CSS × densité arrondie, affichée à cette taille exacte et calée sur la grille des
+      // pixels d'écran (une position non entière en pixels d'écran fait aussi doubler des colonnes)
+      const fw = Math.max(1, Math.floor(cssW * dpr));
+      const fh = Math.max(1, Math.floor(cssH * dpr));
+      const devW = exact ? layoutExactSide(fw, winDpr) : fw;
+      const devH = exact ? layoutExactSide(fh, winDpr) : fh;
+      this.runtime.resize(devW, devH);
+      if (canvas) {
+        canvas.style.width = exact ? `${devW / winDpr}px` : "";
+        canvas.style.height = exact ? `${devH / winDpr}px` : "";
+        canvas.style.transform = exact ? snapTransform(rect.left, rect.top, winDpr) : "";
+      }
     }
     if (this.ready) {
       this.drawFrame(performance.now());
