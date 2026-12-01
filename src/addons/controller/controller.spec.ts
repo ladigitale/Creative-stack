@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { vi, afterEach, describe, expect, it } from "vitest";
 import { get } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import "./controller";
 import { deadzone, type SonicController } from "./controller";
@@ -100,5 +100,35 @@ describe("sonic-controller : vibration", () => {
     expect((get("padrState") as { error: string }).error).toContain("Aucune manette n° 3");
     expect(await el.rumbleWith({ ms: 50, pad: 0 })).toBe(true);
     expect(el.getState().error).toBeNull();
+  });
+
+  it("repeat : maintien d'un bouton ou du stick, stick-4way sans diagonale", async () => {
+    const got: string[] = [];
+    customElements.define("fake-store-r", class extends HTMLElement { dispatchAction(a: { type: string }) { got.push(a.type); } });
+    document.body.innerHTML = `<fake-store-r id="g2"></fake-store-r>
+      <sonic-controller id="pad2" store="g2" stick-4way repeat='{"left":[100,50],"up":[100,50]}' keymap='{"left":"left","ls-left":"left","ls-up":"up","ls-down":"down"}'></sonic-controller>`;
+    const el = document.querySelector("#pad2") as SonicController;
+    await el.updateComplete;
+    let t = 1000;
+    const spy = vi.spyOn(performance, "now").mockImplementation(() => t);
+    pads = [pad(0)];
+    el.poll();
+    pads[0].buttons[14] = { pressed: true, value: 1 };
+    el.poll(); // appui
+    t += 90; el.poll(); // pas encore
+    t += 20; el.poll(); // 1re répétition (110 ms)
+    t += 50; el.poll(); // 2e
+    t += 50; el.poll(); // 3e
+    expect(got.filter((x) => x === "left").length).toBe(4);
+    pads[0].buttons[14] = { pressed: false, value: 0 };
+    t += 50; el.poll();
+    expect(got.filter((x) => x === "left").length).toBe(4);
+    // stick en diagonale, plus vertical : seulement "up", répété
+    got.length = 0;
+    pads[0].axes = [-0.6, -0.9, 0, 0];
+    el.poll();
+    t += 120; el.poll();
+    expect(got).toEqual(["up", "up"]);
+    spy.mockRestore();
   });
 });

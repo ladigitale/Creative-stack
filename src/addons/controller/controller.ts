@@ -82,9 +82,18 @@ export class SonicController extends LitElement {
   @property({ type: Number }) rate = 30;
   @property({ type: String }) control = "";
   @property({ type: String, attribute: "out-data-provider" }) outDataProvider = "";
+  /**
+   * Répétition au maintien, par type d'action (comme `sonic-keyboard`) : `{ "left": [210, 190] }` = 1re répétition
+   * après 210 ms, puis toutes les 190 ms tant que le bouton (ou le stick) reste enfoncé.
+   */
+  @property({ type: Object }) repeat: Record<string, [number, number]> | string = {};
+  /** Stick gauche en 4 directions : seul l'axe dominant donne une direction (jeux sur grille, pas de diagonale). */
+  @property({ type: Boolean, attribute: "stick-4way" }) stick4 = false;
 
   private raf = 0;
   private prev = new Map<number, Set<string>>();
+  /** Prochaine répétition par `pad:bouton` maintenu. */
+  private held = new Map<string, number>();
   private lastAnalog = new Map<number, string>();
   private lastAnalogAt = 0;
   private lastPublish = 0;
@@ -219,17 +228,38 @@ export class SonicController extends LitElement {
         if (b(i)?.pressed) pressed.add(name);
       });
       // Stick gauche au-delà de la moitié : aussi des directions (menus, jeux au pas).
-      if (lx < -0.5) pressed.add("ls-left");
-      if (lx > 0.5) pressed.add("ls-right");
-      if (ly < -0.5) pressed.add("ls-up");
-      if (ly > 0.5) pressed.add("ls-down");
+      const horiz = !this.stick4 || Math.abs(lx) >= Math.abs(ly);
+      const vert = !this.stick4 || Math.abs(ly) > Math.abs(lx);
+      if (horiz && lx < -0.5) pressed.add("ls-left");
+      if (horiz && lx > 0.5) pressed.add("ls-right");
+      if (vert && ly < -0.5) pressed.add("ls-up");
+      if (vert && ly > 0.5) pressed.add("ls-down");
       const st: PadState = { index: pad.index, id: pad.id, mapping: pad.mapping || "", lx, ly, rx, ry, lt: r2(val(6)), rt: r2(val(7)), pressed: [...pressed] };
       states.push(st);
 
       // Appuis / relâchements → store.
       const before = this.prev.get(pad.index) ?? new Set<string>();
-      for (const name of pressed) if (!before.has(name)) this.fire(name, pad.index, false);
-      for (const name of before) if (!pressed.has(name)) this.fire(name, pad.index, true);
+      for (const name of pressed) {
+        const k = `${pad.index}:${name}`;
+        if (!before.has(name)) {
+          this.fire(name, pad.index, false);
+          const r = this.repeatFor(name);
+          if (r) this.held.set(k, now + r[0]);
+        } else {
+          const at = this.held.get(k);
+          const r = this.repeatFor(name);
+          if (at !== undefined && r && now >= at) {
+            this.fire(name, pad.index, false);
+            this.held.set(k, Math.max(at + r[1], now + Math.min(r[1], 16)));
+          }
+        }
+      }
+      for (const name of before) {
+        if (!pressed.has(name)) {
+          this.held.delete(`${pad.index}:${name}`);
+          this.fire(name, pad.index, true);
+        }
+      }
       this.prev.set(pad.index, pressed);
 
       // Axes → action analogique.
@@ -245,6 +275,27 @@ export class SonicController extends LitElement {
     }
     this.state = { ...this.state, status: "ready", count: states.length, pads: states, rumble: { supported: pads.some((p) => canRumble(p)), active: this.rumbles.active } };
     this.publish(false);
+  }
+
+  /** Réglage de répétition [délai, intervalle] (ms) de l'action liée au bouton, s'il y en a un. */
+  private repeatFor(name: string): [number, number] | null {
+    const mapped = this.keymap?.[name];
+    if (!mapped) return null;
+    const type = typeof mapped === "string" ? mapped : mapped.type;
+    let cfg: unknown = this.repeat;
+    if (typeof cfg === "string") {
+      try {
+        cfg = cfg.trim() ? JSON.parse(cfg) : {};
+      } catch {
+        return null;
+      }
+    }
+    const r = cfg && typeof cfg === "object" ? (cfg as Record<string, unknown>)[type] : undefined;
+    if (!Array.isArray(r) || r.length < 2) return null;
+    const d = Number(r[0]);
+    const i = Number(r[1]);
+    if (!Number.isFinite(d) || !Number.isFinite(i)) return null;
+    return [Math.min(5000, Math.max(0, d)), Math.min(5000, Math.max(30, i))];
   }
 
   private fire(name: string, pad: number, up: boolean): void {
