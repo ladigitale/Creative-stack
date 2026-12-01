@@ -180,13 +180,14 @@ Micro + `output` autre que `none` = risque de Larsen sans casque : préférer `o
 | `poly` (8), `steal` (oldest quietest same-note) | Polyphonie **stricte** : les voix en relâchement comptent. Une note déjà jouée qui revient relance sa voix (pas de doublon) ; au-delà de `poly`, la voix relâchée la plus ancienne part d'abord, puis une voix tenue selon `steal`. Les voix libérées s'éteignent en 12 ms (sans clic). Un événement en retard (fil principal occupé) est joué tout de suite jusqu'à 1 s de retard ; les `noteOff` sont toujours appliqués |
 | `vel-sense` (0.6) | Part de la vélocité dans le volume |
 | `gain` (0.6) | Volume du patch |
+| `gain-ramp` (0.045) | Durée en secondes d'un changement de volume en direct (≈ 95 % atteint au bout de ce temps) : `8` fait monter un instrument doucement pendant 8 s |
 | `bpm` (120) | Pour `time="3/16"` et `sync="1/8"` |
 | `dur-s` (0.3) | Durée d'une note sans `durS` |
 | `output` | `master` (défaut), `#id` d'un élément qui reçoit du son, `none` |
 | `notes-map` | `{"kick": 36}` : noms → notes pour les événements `sample` |
 | `prune` | Élagage par note des branches muettes (voir « Gros patches ») |
 | `seed` | Graine des tirages aléatoires (`random`, `voice.rand`, `jitter`) |
-| `control` | DP `{ preset, gain, bpm, params }` : prioritaire sur les attributs (clé absente = attribut). `gain` (0..4) s'applique en direct, sans couper les notes ; `preset` et `bpm` (1..999) recompilent ; `params` (`{ "cutoff": 900 }`) complète l'attribut `params` et s'applique en direct |
+| `control` | DP `{ preset, gain, gainRamp, bpm, params }` : prioritaire sur les attributs (clé absente = attribut). `gain` (0..4) s'applique en direct, sans couper les notes, en `gainRamp` secondes (0..120, sinon l'attribut `gain-ramp`) : une montée lente et une baisse rapide se choisissent à chaque écriture ; `preset` et `bpm` (1..999) recompilent ; `params` (`{ "cutoff": 900 }`) complète l'attribut `params` et s'applique en direct |
 | `out-data-provider` | État publié (défaut `<id>State`) |
 
 ```json

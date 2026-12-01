@@ -75,6 +75,9 @@ describe("sonic-patch : DP control", () => {
       preset: "synth/pad", gain: 4, bpm: 90, params: { cutoff: 900, q: 2 },
     });
     expect(readPatchControl({ preset: "", gain: "", bpm: "vite" })).toEqual({});
+    expect(readPatchControl({ gainRamp: 8 })).toEqual({ gainRamp: 8 });
+    expect(readPatchControl({ gainRamp: 500 })).toEqual({ gainRamp: 120 });
+    expect(readPatchControl({ gainRamp: "lent" })).toEqual({});
     expect(readPatchControl([1, 2])).toEqual({});
   });
 
@@ -118,6 +121,23 @@ describe("sonic-patch : DP control", () => {
     await tick();
     expect(ramps).toEqual([0.9]);
     expect(el.compiledPatch).toBe(compiled);
+    (el as unknown as { runtime: unknown }).runtime = null;
+  });
+
+  it("gainRamp : durée du changement de volume (attribut gain-ramp, puis control)", async () => {
+    document.body.innerHTML = `<sonic-patch id="pr" preset="synth/pad" gain-ramp="3" control="prC"></sonic-patch>`;
+    const el = document.querySelector("sonic-patch") as SonicPatch;
+    await el.updateComplete;
+    await tick();
+    const ramps: Array<[number, number]> = [];
+    const gain = { cancelScheduledValues() {}, setTargetAtTime: (v: number, _t: number, tc: number) => void ramps.push([v, tc]) };
+    Object.defineProperty(AudioEngine.get(), "ac", { value: { currentTime: 0 }, configurable: true, writable: true });
+    (el as unknown as { runtime: unknown }).runtime = { output: { gain }, dispose() {}, setParam() {}, voiceCount: 0 };
+    set("prC", { gain: 0.4 });
+    await tick();
+    set("prC", { gain: 0.1, gainRamp: 0.3 });
+    await tick();
+    expect(ramps.map(([v, tc]) => [v, Math.round(tc * 1000) / 1000])).toEqual([[0.4, 1], [0.1, 0.1]]);
     (el as unknown as { runtime: unknown }).runtime = null;
   });
 });
