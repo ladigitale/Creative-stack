@@ -5,6 +5,7 @@
 import { ALL_PRESETS, INSTRUMENT_PRESETS } from "./presets";
 import { noteToMidi } from "../../shared/audio/notes";
 import type {
+  ArpStep,
   FilterType,
   NoteEvent,
   ResolvedBank,
@@ -25,7 +26,7 @@ export const LIMITS = {
   stepsPerPattern: 256,
   sequence: 512,
   layers: 4,
-  arp: 32,
+  arp: 64,
 };
 
 const WAVES: Wave[] = ["sine", "square", "triangle", "sawtooth", "noise"];
@@ -104,10 +105,12 @@ export function resolveSynth(
     if (WAVES.includes(def.wave)) wave = def.wave;
     else ctx.errors.push(`${where}.wave : "${def.wave}" inconnu (${WAVES.join(", ")})`);
   }
-  let arp: number[] | null = null;
+  let arp: ArpStep[] | null = null;
   if (def.arp !== undefined) {
     if (Array.isArray(def.arp) && def.arp.length) {
-      arp = def.arp.slice(0, LIMITS.arp).map((v, i) => num(ctx, `${where}.arp[${i}]`, v, 0, -48, 48));
+      arp = def.arp
+        .slice(0, LIMITS.arp)
+        .map((v, i): ArpStep => (v === null || v === "-" ? v : num(ctx, `${where}.arp[${i}]`, v, 0, -48, 48)));
     } else ctx.errors.push(`${where}.arp : tableau de demi-tons attendu`);
   }
   let vibrato: ResolvedSynth["vibrato"] = null;

@@ -2,7 +2,7 @@
  * Synthèse d'une voix WebAudio à partir d'une ResolvedSynth.
  * Fonctionne aussi sur un OfflineAudioContext (rendu de test / export).
  */
-import type { ResolvedSynth } from "./types";
+import type { ArpStep, ResolvedSynth } from "./types";
 
 export type PlayOptions = {
   /** Instant de départ (temps du contexte audio). */
@@ -57,6 +57,17 @@ export function voiceLength(def: ResolvedSynth, hold?: number | null): number {
   const h = hold ?? def.dur;
   const one = Math.max(h, 0.001) + Math.max(def.release, 0.005);
   return one + (def.repeat - 1) * (h + def.repeatGap);
+}
+
+/** Phrase (et non boucle) dès qu'un pas est un silence ou une tenue. */
+export function isPhrase(arp: readonly ArpStep[]): boolean {
+  return arp.some((v) => v === null || v === "-");
+}
+
+/** Pas `k` d'un arpège : en boucle pour une suite de nombres, muet au-delà d'une phrase. */
+export function arpAt(arp: readonly ArpStep[], k: number): ArpStep {
+  if (isPhrase(arp)) return k < arp.length ? arp[k] : null;
+  return arp[k % arp.length];
 }
 
 /**
@@ -131,8 +142,8 @@ function playVoice(
     if (def.arp) {
       const steps = Math.ceil((end - t0) / def.arpRate);
       for (let k = 0; k < Math.min(steps, 512); k++) {
-        const semi = def.arp[k % def.arp.length];
-        osc.frequency.setValueAtTime(f0 * Math.pow(2, semi / 12), t0 + k * def.arpRate);
+        const semi = arpAt(def.arp, k);
+        if (typeof semi === "number") osc.frequency.setValueAtTime(f0 * Math.pow(2, semi / 12), t0 + k * def.arpRate);
       }
     }
   }
@@ -186,6 +197,31 @@ function playVoice(
   tail.connect(env);
   nodes.push(env);
   tail = env;
+
+  if (def.arp && isPhrase(def.arp)) {
+    // Phrase : chaque nombre relance la note (creux de 6 ms), null coupe, "-" tient.
+    const art = ac.createGain();
+    const a = art.gain;
+    const rate = def.arpRate;
+    const ramp = Math.min(0.006, rate / 4);
+    let on = typeof def.arp[0] === "number";
+    a.setValueAtTime(on ? 1 : 0, t0);
+    const steps = Math.min(Math.ceil((end - t0) / rate), 512);
+    for (let k = 1; k < steps; k++) {
+      const v = arpAt(def.arp, k);
+      const t = t0 + k * rate;
+      if (v === "-") continue;
+      if (on) {
+        a.setValueAtTime(1, t - ramp);
+        a.linearRampToValueAtTime(0, t);
+      } else a.setValueAtTime(0, t);
+      on = typeof v === "number";
+      if (on) a.linearRampToValueAtTime(1, t + ramp);
+    }
+    tail.connect(art);
+    nodes.push(art);
+    tail = art;
+  }
 
   if (def.pan && typeof (ac as AudioContext).createStereoPanner === "function") {
     const p = ac.createStereoPanner();

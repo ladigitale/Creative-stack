@@ -10,6 +10,9 @@ export type Wave = "sine" | "square" | "triangle" | "sawtooth" | "noise";
 export type FilterType = "lowpass" | "highpass" | "bandpass" | "notch";
 
 /** Définition d'une voix de synthèse (bruitage ou instrument). */
+/** Pas d'arpège : demi-tons, `null` = silence, `"-"` = tenue. */
+export type ArpStep = number | null | "-";
+
 export type SynthDef = {
   /** Part d'un preset intégré, les autres champs le surchargent. */
   preset?: string;
@@ -31,8 +34,12 @@ export type SynthDef = {
   release?: number;
   /** Volume 0..1. */
   vol?: number;
-  /** Arpège : décalages en demi-tons joués en boucle pendant la voix. */
-  arp?: number[];
+  /**
+   * Arpège : décalages en demi-tons joués en boucle pendant la voix.
+   * Avec `null` (silence) ou `"-"` (tenue de la note précédente), c'est une phrase : jouée une fois, chaque nombre
+   * relance la note (deux notes identiques restent distinctes) ; les pas au-delà de la phrase sont muets.
+   */
+  arp?: ArpStep[];
   /** Durée d'un pas d'arpège en s (défaut 0.05). */
   arpRate?: number;
   vibrato?: { rate: number; depth: number };
@@ -165,7 +172,7 @@ export type ResolvedSynth = Required<
   Omit<SynthDef, "preset" | "layers" | "filter" | "vibrato" | "arp" | "slideTime">
 > & {
   slideTime: number | null;
-  arp: number[] | null;
+  arp: ArpStep[] | null;
   vibrato: { rate: number; depth: number } | null;
   filter: { type: FilterType; freq: number; q: number; to: number | null } | null;
   layers: ResolvedSynth[];
