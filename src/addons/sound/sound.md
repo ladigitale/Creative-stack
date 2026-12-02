@@ -130,7 +130,7 @@ Une chaîne seule (`"coin": "coin"`) vaut `{ "preset": "coin" }`. Un instrument 
 | `dur` | 0.15 | Tenue en s (pour un instrument : la longueur de la note) |
 | `attack` `decay` `sustain` `release` | .005 .05 .8 .05 | Enveloppe (s, s, 0..1, s) |
 | `vol` | 0.3 | 0..1 |
-| `arp`, `arpRate` | —, .05 | Arpège en demi-tons (`[0,4,7,12]`) et durée d'un pas |
+| `arp`, `arpRate` | —, .05 | Arpège en demi-tons (`[0,4,7,12]`, joué en boucle) et durée d'un pas. Avec `null` (silence) ou `"-"` (tenue), c'est une phrase jouée une fois où chaque nombre relance la note : `[0,"-",null,0,5,"-","-","-"]` (64 pas au plus) |
 | `vibrato` | — | `{ "rate": 6, "depth": 5 }` (Hz, Hz) |
 | `filter` | — | `{ "type": "lowpass", "freq": 2000, "q": 1, "to": 200 }` (`to` = balayage) |
 | `repeat`, `repeatGap` | 1, .05 | Répétitions (double blip, rafale) |
