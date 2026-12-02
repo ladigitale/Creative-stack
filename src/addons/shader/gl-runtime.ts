@@ -164,54 +164,44 @@ function texImageSourceSize(
   return { width: 1, height: 1 };
 }
 
-function compileShader(
-  gl: WebGL2RenderingContext,
-  type: number,
-  source: string,
-  pass: ShaderPassId | "vertex",
-): WebGLShader {
+/** Lance la compilation sans en lire le résultat (lecture différée : compilation parallèle possible). */
+function startShader(gl: WebGL2RenderingContext, type: number, source: string, pass: ShaderPassId | "vertex"): WebGLShader {
   const shader = gl.createShader(type);
-  if (!shader) {
-    throw new ShaderCompileError("Unable to create shader", pass, "");
-  }
+  if (!shader) throw new ShaderCompileError("Unable to create shader", pass, "");
   gl.shaderSource(shader, source);
   gl.compileShader(shader);
-  if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
-    const infoLog = gl.getShaderInfoLog(shader) || "";
-    gl.deleteShader(shader);
-    throw new ShaderCompileError(
-      `Compile error (${pass}): ${infoLog}`,
-      pass,
-      infoLog,
-    );
-  }
   return shader;
 }
 
-function linkProgram(
-  gl: WebGL2RenderingContext,
-  vs: WebGLShader,
-  fs: WebGLShader,
-  pass: ShaderPassId,
-): WebGLProgram {
+/** Lit le résultat d'une compilation lancée par `startShader` ; supprime le shader en cas d'échec. */
+function checkShader(gl: WebGL2RenderingContext, shader: WebGLShader, pass: ShaderPassId | "vertex"): void {
+  if (gl.getShaderParameter(shader, gl.COMPILE_STATUS)) return;
+  const infoLog = gl.getShaderInfoLog(shader) || "";
+  gl.deleteShader(shader);
+  throw new ShaderCompileError(`Compile error (${pass}): ${infoLog}`, pass, infoLog);
+}
+
+/** Lance l'édition de liens sans en lire le résultat. */
+function startProgram(gl: WebGL2RenderingContext, vs: WebGLShader, fs: WebGLShader): WebGLProgram {
   const program = gl.createProgram();
-  if (!program) {
-    throw new ShaderCompileError("Unable to create program", "link", "");
-  }
+  if (!program) throw new ShaderCompileError("Unable to create program", "link", "");
   gl.attachShader(program, vs);
   gl.attachShader(program, fs);
   gl.linkProgram(program);
-  if (!gl.getProgramParameter(program, gl.LINK_STATUS)) {
-    const infoLog = gl.getProgramInfoLog(program) || "";
-    gl.deleteProgram(program);
-    throw new ShaderCompileError(
-      `Link error (${pass}): ${infoLog}`,
-      "link",
-      infoLog,
-    );
-  }
   return program;
 }
+
+/** Lit le résultat d'une édition de liens lancée par `startProgram` ; supprime le programme en cas d'échec. */
+function checkProgram(gl: WebGL2RenderingContext, program: WebGLProgram, pass: ShaderPassId): void {
+  if (gl.getProgramParameter(program, gl.LINK_STATUS)) return;
+  const infoLog = gl.getProgramInfoLog(program) || "";
+  gl.deleteProgram(program);
+  throw new ShaderCompileError(`Link error (${pass}): ${infoLog}`, "link", infoLog);
+}
+
+/** Programmes en cours de compilation pour `setSources` / `setSourcesAsync`. */
+type PendingPass = { pass: ShaderPassId; fs: WebGLShader; program: WebGLProgram };
+type PendingSources = { vs: WebGLShader; passes: PendingPass[] };
 
 function getUniforms(
   gl: WebGL2RenderingContext,
@@ -580,39 +570,91 @@ export class ShaderToyRuntime {
   }
 
   setSources(sources: ShaderSources, channels: Map<ShaderPassId, PassChannels>) {
+    this.finishSources(this.startSources(sources), channels);
+  }
+
+  /**
+   * Comme `setSources`, mais sans bloquer le navigateur pendant la compilation : avec
+   * `KHR_parallel_shader_compile`, les passes compilent en arrière-plan et on n'en lit le
+   * résultat qu'une fois prêtes (le fil principal et le compositeur restent libres, un loader
+   * reste fluide). Sans l'extension : même comportement que `setSources`.
+   */
+  async setSourcesAsync(
+    sources: ShaderSources,
+    channels: Map<ShaderPassId, PassChannels>,
+    signal?: { aborted: boolean },
+  ): Promise<void> {
+    const pending = this.startSources(sources);
+    const ext = this.gl.getExtension("KHR_parallel_shader_compile") as { COMPLETION_STATUS_KHR: number } | null;
+    if (ext) {
+      const done = () =>
+        this.gl.isContextLost() ||
+        pending.passes.every((p) => this.gl.getProgramParameter(p.program, ext.COMPLETION_STATUS_KHR));
+      const t0 = performance.now();
+      while (!done() && performance.now() - t0 < 20000) {
+        await new Promise((r) => setTimeout(r, 16));
+        if (signal?.aborted) break;
+      }
+    }
+    if (signal?.aborted) {
+      for (const p of pending.passes) {
+        this.gl.deleteShader(p.fs);
+        this.gl.deleteProgram(p.program);
+      }
+      this.gl.deleteShader(pending.vs);
+      return;
+    }
+    this.finishSources(pending, channels);
+  }
+
+  /** Lance compilations et éditions de liens de toutes les passes, sans lire leur état. */
+  private startSources(sources: ShaderSources): PendingSources {
+    if (this.gl.isContextLost()) {
+      throw new Error("WebGL context lost");
+    }
+    const vs = startShader(this.gl, this.gl.VERTEX_SHADER, FULLSCREEN_VERTEX, "vertex");
+    const passes: PendingPass[] = [];
+    for (const pass of PASS_ORDER) {
+      const code = pass === "image" ? sources.image : sources[pass as keyof ShaderSources];
+      if (!code?.trim()) continue;
+      const fs = startShader(this.gl, this.gl.FRAGMENT_SHADER, buildFragmentSource(sources.common || "", code), pass);
+      passes.push({ pass, fs, program: startProgram(this.gl, vs, fs) });
+    }
+    return { vs, passes };
+  }
+
+  /** Lit l'état des passes lancées et installe les programmes (mêmes erreurs que `setSources`). */
+  private finishSources(pending: PendingSources, channels: Map<ShaderPassId, PassChannels>) {
     if (this.gl.isContextLost()) {
       throw new Error("WebGL context lost");
     }
     this.disposePrograms();
     this.passChannels = channels;
     this.activePasses = [];
-    this.vertexShader = compileShader(
-      this.gl,
-      this.gl.VERTEX_SHADER,
-      FULLSCREEN_VERTEX,
-      "vertex",
-    );
+    try {
+      checkShader(this.gl, pending.vs, "vertex");
+    } catch (err) {
+      for (const p of pending.passes) {
+        this.gl.deleteShader(p.fs);
+        this.gl.deleteProgram(p.program);
+      }
+      throw err;
+    }
+    this.vertexShader = pending.vs;
 
     const failures: { err: ShaderCompileError; pass: ShaderPassId }[] = [];
-    for (const pass of PASS_ORDER) {
-      const code =
-        pass === "image"
-          ? sources.image
-          : sources[pass as keyof ShaderSources];
-      if (!code?.trim()) continue;
-      const fsSource = buildFragmentSource(sources.common || "", code);
-      // On compile toutes les passes avant d'échouer : l'erreur levée (celle de la
+    for (const { pass, fs, program } of pending.passes) {
+      // On vérifie toutes les passes avant d'échouer : l'erreur levée (celle de la
       // première passe fautive, inchangée) porte aussi celles des autres (`passErrors`).
-      let program: WebGLProgram;
       try {
-        const fs = compileShader(
-          this.gl,
-          this.gl.FRAGMENT_SHADER,
-          fsSource,
-          pass,
-        );
         try {
-          program = linkProgram(this.gl, this.vertexShader, fs, pass);
+          checkShader(this.gl, fs, pass);
+        } catch (err) {
+          this.gl.deleteProgram(program);
+          throw err;
+        }
+        try {
+          checkProgram(this.gl, program, pass);
         } finally {
           this.gl.deleteShader(fs);
         }

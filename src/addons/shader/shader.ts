@@ -1550,6 +1550,7 @@ export class SonicShader extends LitElement {
     }
     this.rebindToken++;
     const token = ++this.rebuildToken;
+    const ownerToken = () => this.rebuildToken;
     this.errorMessage = "";
     this.publishState({ status: "compiling", error: null, errors: [], passes: [] });
     const channels = this.collectPassChannels();
@@ -1572,7 +1573,16 @@ export class SonicShader extends LitElement {
         this.channel0.startsWith("#") ? "" : this.channel0 || urls[0];
       this.applyAspectRatio(aspectHint);
       this.syncSize();
-      this.runtime.setSources(sources, channels);
+      // Compilation non bloquante quand le runtime la propose (KHR_parallel_shader_compile) : le navigateur
+      // reste fluide pendant qu'un gros shader compile.
+      const runtime = this.runtime;
+      if (typeof runtime.setSourcesAsync === "function") {
+        await runtime.setSourcesAsync(sources, channels, {
+          get aborted() {
+            return token !== ownerToken();
+          },
+        });
+      } else runtime.setSources(sources, channels);
       if (token !== this.rebuildToken || !this.runtime || this.runtime.isLost) {
         return;
       }

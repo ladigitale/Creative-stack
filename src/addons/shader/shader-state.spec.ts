@@ -96,7 +96,7 @@ describe("ShaderToyRuntime.setSources : erreurs de toutes les passes", () => {
       deleteProgram: () => {},
       getUniformLocation: () => null,
     };
-    const fake = {
+    const fake = Object.assign(Object.create(ShaderToyRuntime.prototype), {
       gl,
       programs: new Map(),
       buffers: new Map(),
@@ -104,7 +104,7 @@ describe("ShaderToyRuntime.setSources : erreurs de toutes les passes", () => {
       width: 0,
       height: 0,
       disposePrograms: () => {},
-    };
+    });
     const sources: ShaderSources = {
       common: "",
       image: "void mainImage(out vec4 c, in vec2 p){\n\n  c = BAD_IMG;\n}",
@@ -128,6 +128,73 @@ describe("ShaderToyRuntime.setSources : erreurs de toutes les passes", () => {
     expect(fake.activePasses).toEqual(["bufferB"]);
     const d = describeShaderError(err, "");
     expect(d.errors.map((e) => [e.pass, e.line])).toEqual([["bufferA", 2], ["image", 3]]);
+  });
+});
+
+describe("ShaderToyRuntime.setSourcesAsync : compilation parallèle", () => {
+  function fakeRuntime(polls: number) {
+    const log: string[] = [];
+    let left = polls;
+    const gl = {
+      VERTEX_SHADER: 1,
+      FRAGMENT_SHADER: 2,
+      COMPILE_STATUS: 3,
+      LINK_STATUS: 4,
+      isContextLost: () => false,
+      getExtension: (n: string) => (n === "KHR_parallel_shader_compile" ? { COMPLETION_STATUS_KHR: 99 } : null),
+      createShader: () => ({ src: "" }),
+      shaderSource: (sh: { src: string }, src: string) => { sh.src = src; },
+      compileShader: () => log.push("compile"),
+      getShaderParameter: () => { log.push("status"); return true; },
+      getShaderInfoLog: () => "",
+      deleteShader: () => {},
+      createProgram: () => ({}),
+      attachShader: () => {},
+      linkProgram: () => log.push("link"),
+      getProgramParameter: (_p: unknown, q: number) => {
+        if (q === 99) { log.push("poll"); return left-- <= 0; }
+        log.push("linked");
+        return true;
+      },
+      deleteProgram: () => {},
+      getUniformLocation: () => null,
+    };
+    const rt = Object.assign(Object.create(ShaderToyRuntime.prototype), {
+      gl,
+      programs: new Map(),
+      buffers: new Map(),
+      activePasses: [] as string[],
+      width: 0,
+      height: 0,
+      disposePrograms: () => {},
+    });
+    return { rt, log };
+  }
+  const sources: ShaderSources = {
+    common: "",
+    image: "void mainImage(out vec4 c, in vec2 p){ c = vec4(1.0); }",
+    bufferA: "",
+    bufferB: "",
+    bufferC: "",
+    bufferD: "",
+  };
+
+  it("n'interroge l'état qu'une fois la compilation terminée", async () => {
+    const { rt, log } = fakeRuntime(2);
+    await rt.setSourcesAsync(sources, new Map());
+    const firstStatus = log.indexOf("status");
+    expect(log.lastIndexOf("poll")).toBeLessThan(firstStatus);
+    expect(log.filter((l: string) => l === "poll").length).toBeGreaterThanOrEqual(3);
+    expect(rt.activePasses).toEqual(["image"]);
+  });
+
+  it("abandonnée en cours de route : rien n'est installé", async () => {
+    const { rt } = fakeRuntime(50);
+    const signal = { aborted: false };
+    const p = rt.setSourcesAsync(sources, new Map(), signal);
+    signal.aborted = true;
+    await p;
+    expect(rt.activePasses).toEqual([]);
   });
 });
 
