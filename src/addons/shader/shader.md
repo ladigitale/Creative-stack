@@ -205,6 +205,7 @@ Repli auto en `rgba8` si `EXT_color_buffer_float` est absent (`console.warn` une
 | `extractDataProvider` / `extract-data-provider` | `string` | Publisher extract (défaut = out) |
 | `aspectRatio` / `aspect-ratio` | `string` | Ratio CSS forcé ; vide : celui de `channel0` (image par URL, ou source d'images de la page `#id`) |
 | `dprMax` / `dpr-max` | `number` | Plafond DPR (défaut `2`) |
+| `maxFps` / `max-fps` | `number` | Plafond d'images par seconde (défaut `0` : chaque image de l'écran) ; aussi `maxFps` dans `params`. `30` divise par deux le travail du GPU d'un shader plein écran sur mobile |
 | `releaseOffscreen` / `release-offscreen` | `boolean` \| `"auto"` | Hors viewport : libère textures/FBO (garde le contexte). `auto` (défaut) : ne libère pas si une passe lit `self`. `dispose` + loseContext au disconnect |
 
 ## Taille de rendu et enregistrement (`render-size`, `control.save`)
@@ -239,6 +240,7 @@ Les champs `time`, `frame`, `mouseX/Y`, `hovering`, `sample*` gardent leur publi
 | `mouseMode` | `direct` \| `target` | immédiat |
 | `mouseSpeed`, `hoverSpeed` | 0..100 (1/s) | immédiat |
 | `dprMax` | 0.25..4 | redimensionne le canvas |
+| `maxFps` | 0..240 | plafond d'images par seconde (0 : aucun) |
 | `image`, `bufferA`…`bufferD`, `common` | chaîne GLSL (200 000 caractères au plus) ; `image` vide = l'attribut reste en vigueur, un buffer ou `common` vide retire la passe | **recompile** ; une rafale (saisie clavier) est regroupée sur ~120 ms ; l'erreur éventuelle arrive dans `status` / `errors` et le rendu précédent s'arrête, comme avec l'attribut |
 | `bufferFormat` | `rgba8` \| `rgba16f` \| `rgba32f` | recompile |
 | `param0`…`param3` | nombre | remplace l'uniforme `uParamN` venu de l'attribut ou du `dataProvider` ; pratique pour mêler deux sources (défilement sur `dataProvider`, pointeur sur `params`) |
