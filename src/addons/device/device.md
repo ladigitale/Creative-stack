@@ -16,6 +16,7 @@ Addon `@supersoniks/creative-stack/device` : les API « appareil » du navigateu
 | `sonic-hid` | Appareil HID : boutons, pédaliers, claviers de macros | `connect {pick}`, `close`, `sendReport`, `sendFeatureReport`, `receiveFeatureReport`, `forget` |
 | `sonic-usb` | Appareil USB à protocole maison (WebUSB) | `connect {pick}`, `open`, `close`, `transferIn`, `transferOut`, `controlTransferIn`, `controlTransferOut`, `forget` |
 | `sonic-page-state` | Visibilité, focus, connexion, taille, préférences | — |
+| `sonic-perf` | Enregistreur de performances (fps, saccades, temps des composants) | — |
 | `sonic-capabilities` | Ce que la page autorise, en un DataProvider | `refresh` |
 
 Les manettes (`sonic-controller`, addon `controller`), le MIDI (`sonic-midi`, addon `audio`), le Bluetooth (`sonic-bluetooth`, addon `bluetooth`, `allow="bluetooth"` dans une iframe) et le port série (`sonic-serial`, addon `serial`, `allow="serial"`) ont leur addon.
@@ -237,3 +238,11 @@ Un reducer écrit `carteCmd = { "transferOut": { "n": 3, "endpoint": 4, "text": 
 ### Permissions-Policy
 
 Hors iframe, la page elle-même est autorisée tant que l'en-tête ne l'interdit pas. Pour servir explicitement : `Permissions-Policy: hid=(self), usb=(self)`. Dans une iframe : `<iframe allow="hid; usb">`. Web NFC n'a pas de directive.
+
+**`sonic-perf`** — Sans permission. Toutes les `interval` secondes (10), un échantillon plat dans `<id>State.sample` et en fin de `<id>State.outbox` (`[{id, data}]`, les `keep` derniers) : `run`, `up`, `vis`, `fps`, `p95`, `fmax`, `jank`, `long`, `inp`, `heap`, `marks`, `dev`. `marks` liste les temps relevés pendant la fenêtre, du plus coûteux au moins coûteux, sous la forme `nom:total/nombre/max` en ms : `store:<id>` (réducteur), `jx<longueur de la source>` (expression JSONata), `gl:<id ou dataProvider>:cpu` (envoi des commandes d'un shader) et `gl:<…>:<passe>` (temps GPU d'une passe, seulement si le navigateur expose `EXT_disjoint_timer_query_webgl2`). Sans `sonic-perf` dans la page, rien n'est mesuré.
+
+Pour récolter une session réelle, déclarer une collection d'`intake` avec ces champs (16 au plus, textes de 200 caractères) et un sink :
+
+```json
+"sinks": { "perf": { "collection": "perf", "from": "mesureState.outbox", "merge": { "niveau": "game.depth" } } }
+```

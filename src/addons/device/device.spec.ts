@@ -1081,3 +1081,50 @@ describe("sonic-capabilities", () => {
     expect(el.getState().embedded).toBe(true);
   });
 });
+
+// ─── sonic-perf ──────────────────────────────────────────────────────────────────────────────────────────────────
+describe("sonic-perf", () => {
+  it("frameStats : fps, 95e centile, max, saccades", async () => {
+    const { frameStats } = await import("./perf");
+    const f = frameStats([16, 16, 17, 16, 80, 16, 16, 16, 16, 16], 225);
+    expect(f).toEqual({ fps: 44.4, p95: 80, fmax: 80, jank: 1 });
+    expect(frameStats([], 1000)).toEqual({ fps: 0, p95: 0, fmax: 0, jank: 0 });
+  });
+
+  it("formatMarks : du plus coûteux au moins coûteux, tronqué sans couper un relevé", async () => {
+    const { formatMarks } = await import("./perf");
+    const m = new Map([
+      ["jx100", { n: 2, sum: 3, max: 2 }],
+      ["store:game", { n: 4, sum: 120.4, max: 60.26 }],
+    ]);
+    expect(formatMarks(m)).toBe("store:game:120/4/60.3 jx100:3/2/2");
+    expect(formatMarks(m, 25)).toBe("store:game:120/4/60.3");
+  });
+
+  it("échantillon : relevés des composants, file d'envoi plafonnée, rien sans sonic-perf", async () => {
+    const { perfMark, perfActive } = await import("../../shared/perf");
+    perfMark("avant", 5);
+    expect(perfActive()).toBe(false);
+    stub(HTMLCanvasElement.prototype, "getContext", val(() => null));
+    const el = await mount<HTMLElement & { updateComplete: Promise<boolean>; sampleNow(): unknown }>(
+      `<sonic-perf id="pf1" keep="2" interval="300"></sonic-perf>`, "sonic-perf");
+    expect(perfActive()).toBe(true);
+    perfMark("store:game", 12);
+    perfMark("store:game", 30);
+    await wait(1100);
+    const s = el.sampleNow() as { marks: string; run: string; vis: number; dev: string };
+    expect(s.marks).toBe("store:game:42/2/30");
+    expect(s.vis).toBeGreaterThan(0.9);
+    expect(s.dev.startsWith("nogl|dpr")).toBe(true);
+    expect(s.dev.length).toBeLessThanOrEqual(200);
+    await wait(1100);
+    el.sampleNow();
+    await wait(1100);
+    el.sampleNow();
+    const st = get("pf1State") as { outbox: { id: string; data: { marks: string } }[] };
+    expect(st.outbox.map((o) => o.id)).toEqual([`${s.run}-2`, `${s.run}-3`]);
+    expect(st.outbox[1].data.marks).toBe("");
+    el.remove();
+    expect(perfActive()).toBe(false);
+  });
+});

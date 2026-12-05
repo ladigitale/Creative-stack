@@ -4,6 +4,7 @@ import {
   type SonicFrameSource,
 } from "../../shared/mediaRef";
 import { buildFragmentSource, FULLSCREEN_VERTEX } from "./shadertoy-prelude";
+import { perfMark } from "../../shared/perf";
 import {
   ChannelSource,
   PassChannels,
@@ -424,6 +425,11 @@ export function parseChannelSource(
 
 export class ShaderToyRuntime {
   private gl: WebGL2RenderingContext;
+  /** Nom des relevés `sonic-perf` ; vide : pas de mesure GPU. */
+  perfLabel = "";
+  /** EXT_disjoint_timer_query_webgl2 : `null` si absente (iOS, la plupart des mobiles), `undefined` tant que non cherchée. */
+  private timerExt: { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null | undefined;
+  private timerQueries: { q: WebGLQuery; name: string }[] = [];
   private canvas: HTMLCanvasElement;
   private vao: WebGLVertexArrayObject | null = null;
   private vertexShader: WebGLShader | null = null;
@@ -1104,6 +1110,7 @@ export class ShaderToyRuntime {
   render(frame: FrameUniforms) {
     const gl = this.gl;
     if (!this.vao || this.width < 1 || this.height < 1) return;
+    const timer = this.perfLabel ? this.timer() : null;
     this.updateElementTextures(this.elementResolver ?? undefined);
     gl.bindVertexArray(this.vao);
     gl.viewport(0, 0, this.width, this.height);
@@ -1121,7 +1128,7 @@ export class ShaderToyRuntime {
       gl.useProgram(gp.program);
       this.setCommonUniforms(gp.uniforms, frame);
       this.bindChannels(pass, gp.uniforms);
-      gl.drawArrays(gl.TRIANGLES, 0, 3);
+      this.timed(timer, pass, () => gl.drawArrays(gl.TRIANGLES, 0, 3));
       pp.index = writeIndex;
     }
 
@@ -1132,8 +1139,39 @@ export class ShaderToyRuntime {
     gl.useProgram(image.program);
     this.setCommonUniforms(image.uniforms, frame);
     this.bindChannels("image", image.uniforms);
-    gl.drawArrays(gl.TRIANGLES, 0, 3);
+    this.timed(timer, "image", () => gl.drawArrays(gl.TRIANGLES, 0, 3));
     gl.bindVertexArray(null);
+  }
+
+  /** Extension de chronométrage GPU, relevés terminés versés à `perfMark`. */
+  private timer(): { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null {
+    const gl = this.gl;
+    if (this.timerExt === undefined) {
+      this.timerExt = (gl.getExtension("EXT_disjoint_timer_query_webgl2") as { TIME_ELAPSED_EXT: number; GPU_DISJOINT_EXT: number } | null) ?? null;
+    }
+    const ext = this.timerExt;
+    if (!ext) return null;
+    const disjoint = gl.getParameter(ext.GPU_DISJOINT_EXT) as boolean;
+    this.timerQueries = this.timerQueries.filter(({ q, name }) => {
+      if (!gl.getQueryParameter(q, gl.QUERY_RESULT_AVAILABLE)) return true;
+      if (!disjoint) perfMark(name, (gl.getQueryParameter(q, gl.QUERY_RESULT) as number) / 1e6);
+      gl.deleteQuery(q);
+      return false;
+    });
+    return ext;
+  }
+
+  /** Chronomètre un dessin sur le GPU (au plus 32 relevés en attente). */
+  private timed(ext: { TIME_ELAPSED_EXT: number } | null, pass: string, draw: () => void) {
+    const q = ext && this.timerQueries.length < 32 ? this.gl.createQuery() : null;
+    if (!ext || !q) {
+      draw();
+      return;
+    }
+    this.gl.beginQuery(ext.TIME_ELAPSED_EXT, q);
+    draw();
+    this.gl.endQuery(ext.TIME_ELAPSED_EXT);
+    this.timerQueries.push({ q, name: `${this.perfLabel}:${pass}` });
   }
 
   /**
@@ -1239,6 +1277,8 @@ export class ShaderToyRuntime {
    *   Après lose, il faut un **nouveau** canvas (ou restoreContext) pour réutiliser.
    */
   dispose(loseContext = true) {
+    for (const { q } of this.timerQueries) this.gl.deleteQuery(q);
+    this.timerQueries = [];
     if (!this.gl.isContextLost()) {
       this.disposePrograms();
       for (const pp of this.buffers.values()) {
