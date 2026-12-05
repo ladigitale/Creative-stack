@@ -14,7 +14,7 @@ export { SonicClipboard, type ClipboardState } from "./clipboard";
 export { SonicShare, safeShareUrl, type ShareState } from "./share";
 export { SonicVibrate, parsePattern, type VibrateState } from "./vibrate";
 export { SonicPageState, type PageStateValue } from "./page-state";
-export { SonicPerf, frameStats, formatMarks, type PerfState, type PerfSample } from "./perf";
+export { SonicPerf, frameStats, formatMarks, formatContext, type PerfState, type PerfSample } from "./perf";
 export { SonicCapabilities, CAPABILITY_KEYS, type CapabilitiesState, type Capability, type CapabilityKey, type CapabilityPermission } from "./capabilities";
 export { SonicNfc, buildNfcMessage, decodeNfcRecord, safeNfcUrl, type NfcState, type NfcRecord } from "./nfc";
 export { SonicHid, decodeHidReport, parseDeviceFilters, type HidState, type HidReport } from "./hid";
