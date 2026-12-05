@@ -1101,18 +1101,26 @@ describe("sonic-perf", () => {
     expect(formatMarks(m, 25)).toBe("store:game:120/4/60.3");
   });
 
+  it("formatContext : valeurs simples seulement, sans virgule ni espace dans les valeurs", async () => {
+    const { formatContext } = await import("./perf");
+    expect(formatContext({ niveau: 3, carte: true, nom: "a, b", liste: [1], sous: { x: 1 } })).toBe("niveau=3,carte=true,nom=a_b");
+    expect(formatContext(null)).toBe("");
+  });
+
   it("échantillon : relevés des composants, file d'envoi plafonnée, rien sans sonic-perf", async () => {
     const { perfMark, perfActive } = await import("../../shared/perf");
     perfMark("avant", 5);
     expect(perfActive()).toBe(false);
     stub(HTMLCanvasElement.prototype, "getContext", val(() => null));
     const el = await mount<HTMLElement & { updateComplete: Promise<boolean>; sampleNow(): unknown }>(
-      `<sonic-perf id="pf1" keep="2" interval="300"></sonic-perf>`, "sonic-perf");
+      `<sonic-perf id="pf1" keep="2" interval="300" context="pfCtx"></sonic-perf>`, "sonic-perf");
     expect(perfActive()).toBe(true);
     perfMark("store:game", 12);
     perfMark("store:game", 30);
     await wait(1100);
-    const s = el.sampleNow() as { marks: string; run: string; vis: number; dev: string };
+    set("pfCtx", { niveau: 2 });
+    const s = el.sampleNow() as { marks: string; run: string; vis: number; dev: string; ctx: string };
+    expect(s.ctx).toBe("niveau=2");
     expect(s.marks).toBe("store:game:42/2/30");
     expect(s.vis).toBeGreaterThan(0.9);
     expect(s.dev.startsWith("nogl|dpr")).toBe(true);

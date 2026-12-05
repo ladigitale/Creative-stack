@@ -1,5 +1,6 @@
 import { customElement, property } from "lit/decorators.js";
 import { DeviceElement, type CommandMap, type DeviceBaseState } from "../../shared/device/base";
+import { get } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { perfAcquire, perfDrain, type PerfStat } from "../../shared/perf";
 
 const tagName = "sonic-perf";
@@ -29,6 +30,8 @@ export type PerfSample = {
   marks: string;
   /** Appareil : GPU|dpr|écran|cœurs|mémoire|navigateur. */
   dev: string;
+  /** Contexte au moment de l'échantillon : valeurs simples du DP `context`, `clé=valeur` séparées par des virgules. */
+  ctx: string;
 };
 
 export type PerfState = DeviceBaseState & {
@@ -51,6 +54,17 @@ export function frameStats(intervals: number[], windowMs: number): Pick<PerfSamp
     fmax: Math.round(sorted[sorted.length - 1]),
     jank: intervals.filter((d) => d > 50).length,
   };
+}
+
+/** Valeurs simples (texte, nombre, booléen) d'un objet → `clé=valeur,…`, tronqué à `max` caractères. */
+export function formatContext(value: unknown, max = MAX_TEXT): string {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return "";
+  const parts: string[] = [];
+  for (const [k, v] of Object.entries(value as Record<string, unknown>)) {
+    if (typeof v !== "string" && typeof v !== "number" && typeof v !== "boolean") continue;
+    parts.push(`${k}=${String(v).replace(/[,\s]+/g, "_")}`);
+  }
+  return parts.join(",").slice(0, max);
 }
 
 /** Relevés → `nom:total/nombre/max`, du plus coûteux au moins coûteux, tronqué à `max` caractères. */
@@ -113,6 +127,8 @@ export class SonicPerf extends DeviceElement<PerfState> {
   @property({ type: Number }) interval = 10;
   /** Échantillons gardés dans `outbox` (1…100, défaut 20). */
   @property({ type: Number }) keep = 20;
+  /** Chemin d'un DP (`hud.etat`) dont les valeurs simples sont notées dans `ctx` à chaque échantillon. */
+  @property({ type: String }) context = "";
 
   private release: (() => void) | null = null;
   private raf = 0;
@@ -221,6 +237,7 @@ export class SonicPerf extends DeviceElement<PerfState> {
       heap: mem ? Math.round(mem.usedJSHeapSize / 1048576) : -1,
       marks: formatMarks(marks),
       dev: this.dev,
+      ctx: this.context.trim() ? formatContext(get(this.context.trim())) : "",
     };
     const keep = Math.min(100, Math.max(1, this.keep || 20));
     this.patch({ sample, outbox: [...this.state.outbox, { id: `${this.runId}-${++this.seq}`, data: sample }].slice(-keep) });
