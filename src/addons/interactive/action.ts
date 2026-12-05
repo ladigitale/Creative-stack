@@ -10,7 +10,10 @@ const tagName = "sonic-action";
  * Par défaut au clic, comme un bouton Concorde : annulable en sortant du bouton avant de relâcher, et sans
  * déclenchement à l'appui d'un doigt qui fait défiler la page.
  * `trigger="pointerdown"` : dès l'appui (jeux, croix directionnelles, manettes tactiles). `hold-repeat="170,50"`
- * (répétition tant que l'appui dure) part lui aussi de l'appui, sans avoir à écrire `trigger`.
+ * (répétition tant que l'appui dure) part lui aussi de l'appui, sans avoir à écrire `trigger`. La répétition
+ * s'arrête au relâchement (même hors du bouton), quand le pointeur quitte l'enfant pressé, à l'annulation du geste
+ * par le navigateur et quand la page perd le focus ; un nouvel appui remplace le précédent. Sur une croix tactile,
+ * mettre `touch-action:none` sur les boutons : sinon un pouce qui glisse lance un défilement qui annule l'appui.
  * Tout autre nom (ex. `trigger="hide"`) : l'action part quand un ENFANT DIRECT émet cet évènement, même s'il ne
  * remonte pas (écouté en capture) — garder un store au courant de la fermeture d'un `sonic-modal` (croix, fond,
  * Échap) : `<sonic-action trigger="hide" target="ui" type="close"><sonic-modal …>`.
@@ -95,6 +98,9 @@ export class SonicAction extends LitElement {
 
   private holdTimer: number | null = null;
   private holdInterval: number | null = null;
+  /** Appui qui entretient la répétition : son pointeur et l'élément pressé (pour `pointerleave`, qui ne remonte pas). */
+  private holdPointer: number | undefined = undefined;
+  private holdEl: EventTarget | null = null;
 
   private onClick = () => {
     if (this.mode() === "click") this.emit();
@@ -103,6 +109,8 @@ export class SonicAction extends LitElement {
   private onPointerDown = (e: PointerEvent) => {
     if (this.mode() !== "pointerdown") return;
     if (e.button != null && e.button !== 0) return;
+    // Un nouvel appui (second doigt, appui manqué) remplace le précédent au lieu de laisser tourner sa répétition.
+    this.clearHold();
     this.emit();
     const parts = this.holdRepeat.split(",").map((s) => Number(s.trim()));
     if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
@@ -111,8 +119,23 @@ export class SonicAction extends LitElement {
         this.emit();
         this.holdInterval = window.setInterval(() => this.emit(), Math.max(16, interval));
       }, Math.max(0, delay));
+      // Le relâchement peut avoir lieu hors du bouton (souris glissée dehors) : il n'atteint alors pas le slot.
+      this.holdPointer = e.pointerId;
+      this.holdEl = e.composedPath().find((n) => n instanceof Element && n.parentElement === this) ?? e.target;
+      this.holdEl?.addEventListener("pointerleave", this.onPointerEnd);
+      window.addEventListener("pointerup", this.onPointerEnd, true);
+      window.addEventListener("pointercancel", this.onPointerEnd, true);
+      window.addEventListener("blur", this.onStop);
+      document.addEventListener("visibilitychange", this.onStop);
     }
   };
+
+  private onPointerEnd = (e: Event) => {
+    const id = (e as PointerEvent).pointerId;
+    if (id === undefined || this.holdPointer === undefined || id === this.holdPointer) this.clearHold();
+  };
+
+  private onStop = () => this.clearHold();
 
   private onPointerUp = () => this.clearHold();
 
@@ -121,6 +144,13 @@ export class SonicAction extends LitElement {
     if (this.holdInterval != null) clearInterval(this.holdInterval);
     this.holdTimer = null;
     this.holdInterval = null;
+    this.holdEl?.removeEventListener("pointerleave", this.onPointerEnd);
+    this.holdEl = null;
+    this.holdPointer = undefined;
+    window.removeEventListener("pointerup", this.onPointerEnd, true);
+    window.removeEventListener("pointercancel", this.onPointerEnd, true);
+    window.removeEventListener("blur", this.onStop);
+    document.removeEventListener("visibilitychange", this.onStop);
   }
 
   private emit(): void {
@@ -158,7 +188,6 @@ export class SonicAction extends LitElement {
       @pointerdown=${this.onPointerDown}
       @pointerup=${this.onPointerUp}
       @pointercancel=${this.onPointerUp}
-      @pointerleave=${this.onPointerUp}
     ></slot>`;
   }
 }
