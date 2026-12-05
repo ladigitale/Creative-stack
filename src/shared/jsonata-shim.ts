@@ -14,13 +14,30 @@
 import realJsonata from "jsonata/jsonata.js";
 import type { Expression } from "jsonata";
 import { registerCreativeJsonataHelpers } from "./jsonata-helpers";
+import { perfActive, perfMark } from "./perf";
 
 type JsonataFactory = (source: string, options?: unknown) => Expression;
 
 const factory = realJsonata as unknown as JsonataFactory;
 
 function jsonata(source: string, options?: unknown): Expression {
-  return registerCreativeJsonataHelpers(factory(source, options));
+  return timed(registerCreativeJsonataHelpers(factory(source, options)), `jx${source.length}`);
+}
+
+/** Durée de chaque évaluation, relevée pour `sonic-perf` sous `jx<longueur de la source>`. */
+function timed(expr: Expression, name: string): Expression {
+  const evaluate = expr.evaluate.bind(expr);
+  expr.evaluate = ((...args: Parameters<Expression["evaluate"]>) => {
+    if (!perfActive()) return evaluate(...args);
+    const t0 = performance.now();
+    const out = evaluate(...args);
+    void Promise.resolve(out).then(
+      () => perfMark(name, performance.now() - t0),
+      () => perfMark(name, performance.now() - t0),
+    );
+    return out;
+  }) as Expression["evaluate"];
+  return expr;
 }
 
 export default jsonata as unknown as typeof realJsonata;

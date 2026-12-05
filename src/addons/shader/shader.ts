@@ -45,6 +45,7 @@ import {
   shouldReleaseWhenOffscreen,
 } from "./types";
 import { publisherAt } from "../../shared/dp-path";
+import { perfActive, perfMark } from "../../shared/perf";
 
 const tagName = "sonic-shader";
 
@@ -1761,6 +1762,9 @@ export class SonicShader extends LitElement {
     this.advanceMouseFollow(timeDelta);
     this.advanceHover(timeDelta);
     const params = this.effectiveParams();
+    const timing = perfActive();
+    const t0 = timing ? performance.now() : 0;
+    this.runtime.perfLabel = timing ? this.perfName() : "";
     this.runtime.render({
       time,
       timeDelta,
@@ -1769,9 +1773,15 @@ export class SonicShader extends LitElement {
       params,
       colors: this.colorValues,
     });
+    if (timing) perfMark(`${this.perfName()}:cpu`, performance.now() - t0);
     this.frameSeq++;
     this.maybePublishOut(now, time, params);
     void this.maybeExtract(now, time);
+  }
+
+  /** Nom du shader dans les relevés de `sonic-perf` : id, sinon DataProvider, sinon « shader ». */
+  private perfName(): string {
+    return `gl:${(this.id || this.dataProvider || "shader").trim()}`;
   }
 
   private round3(n: number): number {

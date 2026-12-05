@@ -413,6 +413,24 @@
       }
     },
     {
+      "name": "sonic-perf",
+      "description": "Enregistreur de performances, sans permission : toutes les interval secondes un échantillon plat {run, up (s depuis l'ouverture), vis (part visible), fps, p95 et fmax (ms d'image), jank (images > 50 ms), long (ms de tâches longues, -1 inconnu), inp (plus longue interaction, ms), heap (Mo), marks (« nom:total/nombre/max » des temps relevés : store:<id> réducteurs, jx<longueur> expressions JSONata, gl:<nom>:cpu et gl:<nom>:<passe> GPU des shaders si le navigateur sait chronométrer), dev (GPU|dpr|écran|cœurs|mémoire|navigateur)}. État <id>State {status, sample, outbox:[{id, data}]} : brancher data.sinks sur <id>State.outbox pour verser chaque échantillon dans une collection. Pour mesurer une session de jeu réelle (brouillon, testeurs) ; rien n'est mesuré page cachée.",
+      "props": {
+        "out-data-provider": {
+          "type": "string",
+          "description": "DP d'état (défaut <id>State)"
+        },
+        "interval": {
+          "type": "number",
+          "description": "secondes entre deux échantillons (2…300, défaut 10)"
+        },
+        "keep": {
+          "type": "number",
+          "description": "échantillons gardés dans outbox (1…100, défaut 20)"
+        }
+      }
+    },
+    {
       "name": "sonic-capabilities",
       "description": "Ce que l'environnement autorise, en un DataProvider, sans ouvrir de demande de permission : pour fullscreen, pointerLock, wakeLock, gamepad, midi, orientation, clipboard, share, vibrate, camera, microphone, audio, screen, bluetooth, serial, nfc, hid, usb, xr, speechSynthesis, speechRecognition → {supported, allowed (Permissions Policy), permission}, plus embedded (iframe) et secureContext. À lire pour dégrader proprement. control {refresh:n} relit. État <id>State {status:\"ready\", embedded, secureContext, fullscreen:{…}, …}",
       "props": {

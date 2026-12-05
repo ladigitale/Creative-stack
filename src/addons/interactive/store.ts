@@ -4,6 +4,7 @@ import jsonata from "jsonata";
 import { PublisherManager, get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { StrictGetMode, getStrictGetMode } from "@supersoniks/concorde/utils/strictGet";
 import { registerInteractiveHelpers } from "./helpers";
+import { perfMark } from "../../shared/perf";
 import {
   dispatch as registryDispatch,
   registerStore,
@@ -249,6 +250,7 @@ export class SonicStore extends LitElement {
         env,
       });
       const elapsed = performance.now() - started;
+      perfMark(`store:${this.id || "?"}`, elapsed);
       const budget = this.evals++ < WARMUP_EVALS ? Math.max(this.budgetMs, WARMUP_BUDGET_MS) : this.budgetMs;
       if (elapsed > budget) {
         this.fail(`budget ${budget}ms dépassé (${elapsed.toFixed(1)}ms) : action « ${action.type} » ignorée, augmenter budget-ms`);
