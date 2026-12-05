@@ -65,6 +65,8 @@ export type ShaderLiveParams = Partial<Record<ShaderSourceKey, string>> & {
   mouseSpeed?: number;
   hoverSpeed?: number;
   dprMax?: number;
+  /** Plafond d'images par seconde (0 : pas de plafond). */
+  maxFps?: number;
   bufferFormat?: ShaderBufferFormat;
   /** `uParam0…3` venus d'un second DP (par ex. le pointeur quand `dataProvider` suit le défilement). */
   param0?: number;
@@ -103,7 +105,7 @@ export function readShaderParams(v: unknown): { live: ShaderLiveParams; invalid:
     if (p.mouseMode === "direct" || p.mouseMode === "target") live.mouseMode = p.mouseMode;
     else invalid.push("mouseMode");
   }
-  const ranges = { mouseSpeed: [0, 100], hoverSpeed: [0, 100], dprMax: [0.25, 4] } as const;
+  const ranges = { mouseSpeed: [0, 100], hoverSpeed: [0, 100], dprMax: [0.25, 4], maxFps: [0, 240] } as const;
   for (const k of Object.keys(ranges) as (keyof typeof ranges)[]) {
     if (!has(k)) continue;
     const n = num(p[k], ranges[k][0], ranges[k][1]);

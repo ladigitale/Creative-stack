@@ -403,6 +403,8 @@ export class SonicShader extends LitElement {
   })
   releaseOffscreen: ReleaseOffscreen = "auto";
   @property({ type: Number, attribute: "dpr-max" }) dprMax = 2;
+  /** Plafond d'images par seconde (0 : chaque image de l'écran) ; aussi `maxFps` dans `params`. */
+  @property({ type: Number, attribute: "max-fps" }) maxFps = 0;
   /**
    * Taille de rendu fixe, indépendante de l'affichage : `"2048x2048"` (16 à 8192 px de côté) ou `channel0`
    * (la taille de l'image de la source branchée sur channel0, suivie quand elle change). Le canvas reste
@@ -1691,7 +1693,15 @@ export class SonicShader extends LitElement {
     if (this.staticKeys) {
       const sig = this.frameSig(this.staticKeys);
       if (sig !== this.lastFrameSig) { this.lastFrameSig = sig; this.drawFrame(performance.now()); }
-    } else this.drawFrame(performance.now());
+    } else {
+      const now = performance.now();
+      const cap = this.live.maxFps ?? this.maxFps;
+      // Plafond : marge de 3 ms pour ne pas sauter une image de l'écran de trop (30 sur 60 Hz = une sur deux).
+      if (!(cap > 0) || now - this.lastCapDraw >= 1000 / cap - 3) {
+        this.lastCapDraw = now;
+        this.drawFrame(now);
+      }
+    }
     // play-on-hover : arrêter une fois la transition terminée
     if (this.effPlayOnHover && !this.hovering && this.hoverSettled()) {
       this.stopLoop();
@@ -1702,6 +1712,7 @@ export class SonicShader extends LitElement {
 
   /** Clés des sources d'images du shader quand il est fixe (voir `staticFrameKeys`), sinon null. */
   private staticKeys: string[] | null = null;
+  private lastCapDraw = 0;
   private lastFrameSig = "";
 
   /** Signature des entrées d'une image fixe : réglages, souris, survol, taille, images des sources vivantes. */

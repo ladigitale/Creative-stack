@@ -214,6 +214,8 @@ export type SonicShaderConfig = {
 
   aspectRatio?: string;
   dprMax?: number;
+  /** Plafond d'images par seconde (`max-fps`, 0 : chaque image de l'écran). */
+  maxFps?: number;
 
   /**
    * Format des buffers A–D : `rgba8` (défaut) \| `rgba16f` \| `rgba32f`.

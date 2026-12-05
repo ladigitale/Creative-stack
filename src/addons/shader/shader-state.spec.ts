@@ -214,6 +214,7 @@ describe("readShaderParams", () => {
       mouseSpeed: 500,
       hoverSpeed: -3,
       dprMax: 9,
+      maxFps: 500,
       bufferFormat: "half",
       image: "void mainImage(out vec4 c, in vec2 p){ c = vec4(1.0); }",
       bufferA: 42,
@@ -226,8 +227,10 @@ describe("readShaderParams", () => {
       mouseSpeed: 100,
       hoverSpeed: 0,
       dprMax: 4,
+      maxFps: 240,
       bufferFormat: "rgba16f",
     });
+    expect(readShaderParams({ maxFps: "30" }).live.maxFps).toBe(30);
     expect(live.image).toMatch(/mainImage/);
     expect(live.mouse).toBeUndefined();
     expect(invalid.sort()).toEqual(["bufferA", "common", "mouse"]);
@@ -499,5 +502,31 @@ describe("image fixe : pas de rendu inutile", async () => {
     expect(staticFrameKeys(src("x", { bufferA: "y" }), ch([none, none, none, none]))).toBeNull();
     expect(staticFrameKeys(src("x"), ch([{ kind: "url", url: "a.mp4" }, none, none, none]))).toBeNull();
     expect(staticFrameKeys(src("x"), ch([{ kind: "self" }, none, none, none]))).toBeNull();
+  });
+});
+
+describe("sonic-shader max-fps", () => {
+  it("plafonne les images dessinées par la boucle (attribut puis params en direct)", async () => {
+    const el = document.createElement("sonic-shader") as unknown as Record<string, unknown>;
+    let now = 0;
+    const spyNow = vi.spyOn(performance, "now").mockImplementation(() => now);
+    const raf = vi.spyOn(window, "requestAnimationFrame").mockImplementation(() => 0);
+    const drawn: number[] = [];
+    el.drawFrame = (t: number) => void drawn.push(t);
+    const tick = (n: number) => {
+      for (let i = 0; i < n; i++) {
+        now += 1000 / 60;
+        (el.loop as () => void)();
+      }
+    };
+    el.maxFps = 30;
+    tick(60);
+    expect(drawn.length).toBe(30);
+    drawn.length = 0;
+    el.live = { maxFps: 0 };
+    tick(60);
+    expect(drawn.length).toBe(60);
+    spyNow.mockRestore();
+    raf.mockRestore();
   });
 });

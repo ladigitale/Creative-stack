@@ -81,6 +81,10 @@
           "type": "number",
           "description": "Plafond du devicePixelRatio (défaut 2)"
         },
+        "max-fps": {
+          "type": "number",
+          "description": "Plafond d'images par seconde (défaut 0 : chaque image de l'écran) ; aussi maxFps dans params. 30 divise par deux le travail du GPU d'un shader plein écran"
+        },
         "dataProvider": {
           "type": "string",
           "description": "DP d'entrée (param0…3, canaux) et de sortie par défaut"
