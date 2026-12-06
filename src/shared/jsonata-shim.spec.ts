@@ -35,4 +35,33 @@ describe("jsonata-shim : chemins rapides", () => {
     expect(code).toBeTruthy();
     await expect(shim(`$substring(1, 2)`).evaluate({})).rejects.toMatchObject({ code });
   });
+
+  it("une fonction asynchrone fait passer l'expression à la vraie lib", async () => {
+    const e = jsonata(`$map([1, 2, 3], function($v){ $twice($v) }) ~> $sum()`);
+    let calls = 0;
+    e.registerFunction("twice", async (v: number) => (calls++, v * 2));
+    expect(await e.evaluate({})).toBe(12);
+    expect(calls).toBe(4); // 1 appel sur la voie synchrone abandonnée, puis 3
+    expect(await e.evaluate({})).toBe(12);
+    expect(calls).toBe(7);
+    const f = jsonata(`$sort([3, 1, 2], $cmp)`);
+    f.registerFunction("cmp", async (a: number, b: number) => a > b);
+    expect(await f.evaluate({})).toEqual([1, 2, 3]);
+  });
+
+  it("une récursion trop profonde pour la pile passe à la vraie lib", async () => {
+    const src = `($f := function($n){ $n = 0 ? 0 : 1 + $f($n - 1) }; $f(n))`;
+    expect(await shim(src).evaluate({ n: 20000 })).toBe(await real(src).evaluate({ n: 20000 }));
+  });
+
+  it("assign, callback et erreurs de syntaxe", async () => {
+    const e = jsonata(`$k * 2`);
+    e.assign("k", 21);
+    expect(await e.evaluate({})).toBe(42);
+    let got: unknown;
+    await e.evaluate({}, undefined, (_err: unknown, r: unknown) => (got = r));
+    expect(got).toBe(42);
+    expect(() => jsonata(`1 +`)).toThrow();
+  });
 });
+

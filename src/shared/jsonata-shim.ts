@@ -15,13 +15,70 @@ import realJsonata from "jsonata/jsonata.js";
 import type { Expression } from "jsonata";
 import { registerCreativeJsonataHelpers } from "./jsonata-helpers";
 import { perfActive, perfMark } from "./perf";
+import syncJsonata, { SyncBail, type SyncExpression } from "./vendor/jsonata-sync.js";
 
 type JsonataFactory = (source: string, options?: unknown) => Expression;
 
 const factory = realJsonata as unknown as JsonataFactory;
 
 function jsonata(source: string, options?: unknown): Expression {
-  return timed(registerCreativeJsonataHelpers(fast(factory(source, options))), `jx${source.length}`);
+  return timed(registerCreativeJsonataHelpers(dual(source, options)), `jx${source.length}`);
+}
+
+/*
+ * jsonata 2.x évalue chaque nœud dans une fonction async : une promesse et un tour de
+ * microtâche par nœud, environ 40 % du temps d'un gros réducteur, même quand aucune fonction
+ * n'est asynchrone. On évalue d'abord avec une copie synchrone (`vendor/jsonata-sync.js`,
+ * générée depuis la lib installée). Si une fonction rend une promesse, ou si la récursion
+ * dépasse la pile JS (la voie async la vide à chaque `await`), l'expression passe pour de bon
+ * à la vraie lib : cette évaluation est refaite, et la fonction asynchrone a pu être appelée
+ * une fois de plus (sa première promesse est ignorée).
+ */
+function dual(source: string, options?: unknown): Expression {
+  const sync: SyncExpression = syncJsonata(source, options);
+  sync.registerFunction("substring", substring as never, "<s-nn?:s>");
+  const setup: ((e: Expression) => void)[] = [];
+  let real: Expression | null = null;
+  let asyncOnly = false;
+  const toReal = (): Expression => {
+    if (!real) {
+      real = fast(factory(source, options));
+      for (const apply of setup) apply(real);
+    }
+    return real;
+  };
+  const both = (apply: (e: Expression) => void) => {
+    setup.push(apply);
+    if (real) apply(real);
+  };
+  const expr = {
+    evaluate(input: unknown, bindings?: Record<string, unknown>, callback?: (err: unknown, resp: unknown) => void) {
+      if (!asyncOnly) {
+        try {
+          return Promise.resolve(sync.evaluate(input, bindings, callback));
+        } catch (err) {
+          if (!(err instanceof SyncBail) && !isStackOverflow(err)) return Promise.reject(err);
+          asyncOnly = true;
+        }
+      }
+      return toReal().evaluate(input, bindings, callback as never);
+    },
+    assign(name: string, value: unknown) {
+      sync.assign(name, value);
+      both((e) => e.assign(name, value));
+    },
+    registerFunction(name: string, implementation: (...args: never[]) => unknown, signature?: string) {
+      sync.registerFunction(name, implementation, signature);
+      both((e) => e.registerFunction(name, implementation as never, signature));
+    },
+    ast: () => sync.ast(),
+  };
+  return expr as unknown as Expression;
+}
+
+function isStackOverflow(err: unknown): boolean {
+  const e = err as { name?: string; message?: string } | null;
+  return !!e && ((e.name === "RangeError" && /call stack/i.test(e.message ?? "")) || e.name === "InternalError");
 }
 
 /*
