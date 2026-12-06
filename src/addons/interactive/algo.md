@@ -33,6 +33,8 @@ Grids are parsed once and cached (by content + options): calling several functio
 | `$gridSet(grid, cell or [cells], value)` | a new grid (same shape) with those cells changed |
 | `$gridFind(grid, value)` | every cell holding that value: `[[x, y], …]` (e.g. find `"@"`) |
 
+A grid packed into one string (e.g. 3 hex digits per cell for a `sonic-shader` texture) is updated with `$overwrite(text, [{"at": index, "text": "f00"}, …])`: each text is written over the string at that character index, in the given order, and the length never changes. Build the list with a path (`$monsters.{"at": (y * 16 + x) * 3, "text": "a00"}`) instead of a `$reduce` that rebuilds the whole string with `$substring` for each cell.
+
 ### Paths
 
 | function | returns |
