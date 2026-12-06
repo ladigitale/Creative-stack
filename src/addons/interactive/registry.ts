@@ -8,6 +8,8 @@ export type SonicActionMessage = {
   payload?: unknown;
   t?: number;
   dt?: number;
+  /** Émise par la répétition d'un appui maintenu (sonic-action `hold-repeat`, `repeat` de sonic-keyboard / sonic-controller). */
+  repeat?: boolean;
 };
 
 export type StoreHandle = {

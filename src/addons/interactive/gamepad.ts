@@ -331,8 +331,8 @@ export class SonicGamepad extends LitElement {
     const [delay, interval] = rep;
     const entry: { timer?: number; interval?: number } = {};
     entry.timer = window.setTimeout(() => {
-      this.fire(mapped);
-      entry.interval = window.setInterval(() => this.fire(mapped), Math.max(16, interval));
+      this.fire(mapped, true);
+      entry.interval = window.setInterval(() => this.fire(mapped, true), Math.max(16, interval));
     }, Math.max(0, delay));
     this.heldTimers.set(name, entry);
   }
@@ -349,9 +349,10 @@ export class SonicGamepad extends LitElement {
     for (const name of [...this.heldTimers.keys()]) this.stopRepeat(name);
   }
 
-  private fire(mapped: string | { type: string; payload?: unknown }): void {
+  private fire(mapped: string | { type: string; payload?: unknown }, repeat = false): void {
     const action: SonicActionMessage =
       typeof mapped === "string" ? { type: mapped } : { type: mapped.type, payload: mapped.payload };
+    if (repeat) action.repeat = true;
     if (this.target) dispatch(this.target, action);
     if (this.dispatchEventFlag) {
       this.dispatchEvent(

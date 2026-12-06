@@ -33,4 +33,12 @@ describe("sonic-store : réducteur pur", () => {
     expect([...s.list].sort()).toEqual([1, 2, 3, 4]);
     expect(s.seed).not.toBe(5);
   });
+
+  it("$action.repeat : true pour une répétition d'appui maintenu, false sinon", async () => {
+    await mount("rep1", "$merge([$state, {'seen': $exists($state.seen) ? $append($state.seen, $string($action.repeat)) : [$string($action.repeat)]}])");
+    dispatch("rep1", { type: "go" });
+    dispatch("rep1", { type: "go", repeat: true });
+    await wait(50);
+    expect((get("rep1") as { seen: string[] }).seen).toEqual(["false", "true"]);
+  });
 });

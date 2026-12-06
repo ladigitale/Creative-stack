@@ -1,4 +1,4 @@
-import { afterEach, describe, expect, it } from "vitest";
+import { afterEach, describe, expect, it, vi } from "vitest";
 import { dp, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { SonicKeyboard, readKeyboardParams, readKeymap, readRepeat } from "./keyboard";
 
@@ -79,5 +79,20 @@ describe("sonic-keyboard", () => {
     set("kb3p", { keymap: "{oups" });
     expect((dp("kb3").get() as any)).toMatchObject({ status: "error" });
     expect((dp("kb3").get() as any).error).toContain("params.keymap");
+  });
+});
+
+describe("répétition", () => {
+  it("les actions répétées d'une touche tenue portent repeat: true", async () => {
+    vi.useFakeTimers();
+    try {
+      const { got } = await mount({ keymap: '{"ArrowLeft":"left"}', repeat: '{"left":[100,50]}' });
+      key("keydown", "ArrowLeft");
+      await vi.advanceTimersByTimeAsync(160);
+      key("keyup", "ArrowLeft");
+      expect(got.map((a) => (a as { repeat?: boolean }).repeat === true)).toEqual([false, true, true]);
+    } finally {
+      vi.useRealTimers();
+    }
   });
 });

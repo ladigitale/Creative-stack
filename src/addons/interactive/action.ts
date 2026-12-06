@@ -116,8 +116,8 @@ export class SonicAction extends LitElement {
     if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
       const [delay, interval] = parts;
       this.holdTimer = window.setTimeout(() => {
-        this.emit();
-        this.holdInterval = window.setInterval(() => this.emit(), Math.max(16, interval));
+        this.emit(true);
+        this.holdInterval = window.setInterval(() => this.emit(true), Math.max(16, interval));
       }, Math.max(0, delay));
       // Le relâchement peut avoir lieu hors du bouton (souris glissée dehors) : il n'atteint alors pas le slot.
       this.holdPointer = e.pointerId;
@@ -153,9 +153,11 @@ export class SonicAction extends LitElement {
     document.removeEventListener("visibilitychange", this.onStop);
   }
 
-  private emit(): void {
+  /** `repeat` : émise par la répétition d'un appui maintenu (`$action.repeat` dans le réducteur). */
+  private emit(repeat = false): void {
     if (!this.type) return;
     const action: SonicActionMessage = { type: this.type, payload: this.mergedPayload() };
+    if (repeat) action.repeat = true;
     if (this.target) dispatch(this.target, action);
     if (this.dispatchEventFlag) {
       this.dispatchEvent(
