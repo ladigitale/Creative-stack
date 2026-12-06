@@ -468,6 +468,32 @@ export function rollDice(notation: unknown, seed: unknown) {
 
 const hex = (p: unknown, what: string): Hex => needCell(p, what);
 
+// ——— texte à largeur fixe ———
+
+/**
+ * Écrit chaque `{at, text}` par-dessus `s`, dans l'ordre donné, sans changer sa longueur (ce qui dépasse
+ * est ignoré) : une passe au lieu d'une copie de toute la chaîne par case modifiée
+ * (`$reduce` + `$substring`). Positions en caractères, comme `$substring`.
+ */
+export function overwrite(s: unknown, edits: unknown): unknown {
+  if (typeof s !== "string") return s;
+  const list = Array.isArray(edits) ? edits : edits && typeof edits === "object" ? [edits] : [];
+  if (!list.length) return s;
+  const split = (t: string) => (/[\uD800-\uDFFF]/.test(t) ? Array.from(t) : t.split(""));
+  const chars = split(s);
+  for (const e of list) {
+    if (!e || typeof e !== "object") continue;
+    const { at, text } = e as { at?: unknown; text?: unknown };
+    const q = Math.floor(Number(at));
+    if (!Number.isFinite(q) || text === undefined || text === null) continue;
+    const t = split(String(text));
+    const from = Math.max(0, -q);
+    const to = Math.min(t.length, chars.length - q);
+    for (let k = from; k < to; k++) chars[q + k] = t[k];
+  }
+  return chars.join("");
+}
+
 export function registerAlgoHelpers(e: Expression): void {
   const r = (name: string, fn: (...a: never[]) => unknown) => e.registerFunction(name, fn as never);
   // grilles
@@ -488,6 +514,7 @@ export function registerAlgoHelpers(e: Expression): void {
   r("gridFall", gridFall);
   r("gridLife", gridLife);
   r("gridContours", gridContours);
+  r("overwrite", overwrite);
   // génération
   r("genMaze", genMaze);
   r("genCave", genCave);

@@ -40,6 +40,20 @@ describe("grille", () => {
     expect(r[0]).toBe(MAP[0]);
     expect(await run(`$gridFind(g, "X")`, { g: MAP })).toEqual([[8, 3]]);
   });
+
+  it("$overwrite écrit par-dessus sans changer la longueur", async () => {
+    expect(await run(`$overwrite("000000", [{"at": 3, "text": "ab"}, {"at": 0, "text": "x"}])`)).toBe("x00ab0");
+    expect(await run(`$overwrite("0000", [{"at": 3, "text": "abc"}, {"at": -1, "text": "yz"}])`)).toBe("z00a");
+    expect(await run(`$overwrite("000", {"at": 1, "text": 7})`)).toBe("070");
+    expect(await run(`$overwrite("000", [{"at": 1, "text": "a"}, {"at": 1, "text": "b"}])`)).toBe("0b0");
+    expect(await run(`$overwrite("éé😀é", [{"at": 2, "text": "x"}])`)).toBe("ééxé");
+    expect(await run(`$overwrite("abc", [])`)).toBe("abc");
+    const same = await run(
+      `($s := "000000000"; $e := [{"at": 6, "text": "f"}, {"at": 0, "text": "12"}];
+        [$overwrite($s, $e), $reduce($e, function($a, $o){ $substring($a, 0, $o.at) & $o.text & $substring($a, $o.at + $length($o.text)) }, $s)])`,
+    );
+    expect((same as string[])[0]).toBe((same as string[])[1]);
+  });
 });
 
 describe("chemins", () => {
