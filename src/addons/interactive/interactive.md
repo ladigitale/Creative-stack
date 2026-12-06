@@ -198,6 +198,7 @@ $action.type = 'pinch' ? $merge([$state, {'zoom': $clamp($state.zoom * $action.p
 ## Reducer purity
 
 Injected: `$rand`, `$randInt`, `$clamp`, `$range`, `$set`, `$matrix`, `$rotate`, and the game algorithms of [algo.md](algo.md) (grids, A*, flow fields, field of view, flood fill, mazes, caves, dungeons, noise, seeded shuffle / pick / bag / dice, easing, state machines, hex grids, graphs).  
+`$action.repeat` is `true` when the action comes from a held press repeating (sonic-action `hold-repeat`, `repeat` of sonic-keyboard / sonic-controller), `false` for a fresh press: a reducer can ignore repeats while a card or dialog is open, so the player has to release and press again.  
 `$random`, `$now` and `$shuffle` throw — use `$rand(seed)` (or `$shuffled(list, seed)`) and `$action.t`. `$rand(seed)` returns `{value, seed}`: keep `seed` in the state for the next draw (mulberry32, period 2^32, same sequence as `$shuffled` / `$pick` / `$bag` / `$roll`).
 
 ## CDN

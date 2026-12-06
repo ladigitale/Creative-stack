@@ -238,6 +238,7 @@ export class SonicStore extends LitElement {
         payload: action.payload ?? null,
         t: action.t ?? started,
         dt: action.dt ?? null,
+        repeat: action.repeat === true,
       },
       env,
     };

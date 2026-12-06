@@ -275,9 +275,9 @@ export class SonicKeyboard extends LitElement {
         type: action.type,
         payload: action.payload,
         timer: window.setTimeout(() => {
-          this.emit({ type: action.type, payload: action.payload }, code, "repeat");
+          this.emit({ type: action.type, payload: action.payload, repeat: true }, code, "repeat");
           entry.interval = window.setInterval(() => {
-            this.emit({ type: action.type, payload: action.payload }, code, "repeat");
+            this.emit({ type: action.type, payload: action.payload, repeat: true }, code, "repeat");
           }, Math.max(16, interval));
         }, Math.max(0, delay)),
       };

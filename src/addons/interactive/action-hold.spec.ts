@@ -42,6 +42,15 @@ describe("sonic-action : hold-repeat", () => {
     t.done();
   });
 
+  it("marque les répétitions (repeat: true), pas le premier appui", async () => {
+    const t = await mount("holdR");
+    t.icon.dispatchEvent(t.ev("pointerdown"));
+    await vi.advanceTimersByTimeAsync(160);
+    expect(t.got.map((a) => a.repeat === true)).toEqual([false, true, true]);
+    t.icon.dispatchEvent(t.ev("pointerup"));
+    t.done();
+  });
+
   it("s'arrête quand on relâche hors du bouton", async () => {
     const t = await mount("holdB");
     t.icon.dispatchEvent(t.ev("pointerdown"));
