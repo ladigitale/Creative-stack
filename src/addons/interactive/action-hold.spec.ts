@@ -107,4 +107,16 @@ describe("sonic-action : hold-repeat", () => {
     expect(t.got).toHaveLength(m);
     unregisterStore("holdE");
   });
+  it("annule le touchstart en mode appui (loupe et sélection d'iOS), pas en mode clic", async () => {
+    const t = await mount("holdT");
+    const ts = new Event("touchstart", { bubbles: true, composed: true, cancelable: true });
+    t.icon.dispatchEvent(ts);
+    expect(ts.defaultPrevented).toBe(true);
+    t.act.removeAttribute("hold-repeat");
+    await (t.act as unknown as { updateComplete: Promise<unknown> }).updateComplete;
+    const ts2 = new Event("touchstart", { bubbles: true, composed: true, cancelable: true });
+    t.icon.dispatchEvent(ts2);
+    expect(ts2.defaultPrevented).toBe(false);
+    t.done();
+  });
 });
