@@ -9,6 +9,7 @@
  * `tIn`), `uCss` (taille de l'écran en px CSS), `uPx` (texels de `tIn` par px CSS), `uTime`, `uDepthK` (profondeur
  * relative : 1 = distance du point visé).
  */
+import { GLYPH_ASPECT } from "./glyphs";
 import { POST_FX, type PlanPass } from "./post";
 
 export const HELPERS = /* glsl */ `
@@ -693,6 +694,42 @@ vec3 fx_kaleido(vec2 uv, vec3 c, vec4 P[2]) {
   u = 1.0 - abs(1.0 - mod(u, 2.0));
   return tapIn(u);
 }`,
+  ascii: /* glsl */ `
+// Niveau d'une position (px de grille), 0 = case vide : lumière recentrée (contraste), inversion, puis proximité
+// (depth : le proche s'épaissit, le lointain s'amincit) et ciel (sky : vide par défaut). P0 = (ligne, contraste, depth, sky).
+float asciiLevel(vec2 p, vec4 P0, float inv) {
+  vec2 u = pxUv(p);
+  float l = clamp((tone(luma(tapIn(u))) - 0.5) * P0.y + 0.5, 0.0, 1.0);
+  if (inv > 0.5) l = 1.0 - l;
+  vec4 d = dataAt(u);
+  if (isBg(d)) return l * P0.w;
+  float near = clamp(1.6 - d.z * uDepthK * 0.8, 0.0, 1.0);
+  return l * mix(1.0, 0.25 + near, P0.z);
+}
+// G : atlas des caractères (glyphs.ts), rangés du moins au plus encré, P[3] = (nombre, colonnes, lignes).
+vec3 fx_ascii(vec2 uv, vec3 c0, vec4 P[4], sampler2D G) {
+  vec2 cs = vec2(max(2.0, floor(P[0].x * ${GLYPH_ASPECT.toFixed(4)} + 0.5)), P[0].x);
+  vec2 q = gpx(uv) / cs;
+  vec2 id = floor(q);
+  vec2 f = q - id;
+  vec2 ctr = (id + 0.5) * cs;
+  vec2 o = 0.25 * cs;
+  vec2 a = ctr - o, b = ctr + o, e = ctr + vec2(o.x, -o.y), g = ctr + vec2(-o.x, o.y);
+  float inv = P[2].w;
+  float l = 0.25 * (asciiLevel(a, P[0], inv) + asciiLevel(b, P[0], inv) + asciiLevel(e, P[0], inv) + asciiLevel(g, P[0], inv));
+  vec3 src = 0.25 * (tapIn(pxUv(a)) + tapIn(pxUv(b)) + tapIn(pxUv(e)) + tapIn(pxUv(g)));
+  float N = P[3].x, cols = P[3].y, rows = P[3].z;
+  float gi = min(floor(l * N), N - 1.0);
+  float cx = mod(gi, cols), cy = floor(gi / cols);
+  // atlas : ligne 0 en haut de l'image (v = 1) ; dérivées prises sur la grille continue (pas de saut de mip aux bords)
+  vec2 sc = vec2(1.0 / cols, 1.0 / rows);
+  vec2 at = vec2((cx + f.x) * sc.x, 1.0 - (cy + 1.0 - f.y) * sc.y);
+  float k = textureGrad(G, at, dFdx(q) * sc, dFdy(q) * sc).a;
+  // couleur de l'image : teinte de la case portée à pleine lumière (la densité dit déjà la lumière)
+  vec3 img = src / max(max(src.r, max(src.g, src.b)), 0.2);
+  vec3 ink = P[1].w > 0.5 ? (inv > 0.5 ? src * 0.75 : img) : P[1].rgb;
+  return mix(P[2].rgb, ink, k);
+}`,
   pixel: /* glsl */ `
 vec3 fx_pixel(vec2 uv, vec3 c, vec4 P[1]) {
   float s = P[0].x;
@@ -758,7 +795,9 @@ export function passFragment(pass: Pick<PlanPass, "stages" | "aux">): string {
     const def = POST_FX[s.fx];
     uni.push(`uniform vec4 uF${k}[${def.slots}];`, `uniform vec4 uM${k}[2];`);
     const withAux = pass.aux && k === 0;
-    body.push(`  { float m = fxMask(uv, uM${k}[0], uM${k}[1]); if (m > 0.0) c = mix(c, ${fnName(s.fx)}(uv, c, uF${k}${withAux ? ", tAux" : ""}), m); }`);
+    if (def.glyphs) uni.push(`uniform sampler2D tG${k};`);
+    const extra = withAux ? ", tAux" : def.glyphs ? `, tG${k}` : "";
+    body.push(`  { float m = fxMask(uv, uM${k}[0], uM${k}[1]); if (m > 0.0) c = mix(c, ${fnName(s.fx)}(uv, c, uF${k}${extra}), m); }`);
   });
   if (pass.aux) uni.push("uniform sampler2D tAux;");
   return [

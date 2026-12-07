@@ -818,6 +818,7 @@ Identifiants courts (`fx`), nom français, réglages : défaut et bornes. ⚙ : 
 | `crt` | **Écran cathodique** — Courbure du verre, lignes de balayage, grille de luminophores RVB, bavure lumineuse, coins sombres. | `curvature` courbure (0.35 ; 0–1) ; `scanlines` balayage (0.5 ; 0–1) ; `grille` grille RVB (0.35 ; 0–1) ; `bleed` bavure (0.4 ; 0–1) ; `flicker` scintillement (0 ; 0–1) |
 | `decoupe` | **Papier découpé** — Postérisation en couches de papier superposées, chaque couche portant son ombre sur la suivante. | `layers` couches (5 ; 2–10) ; `shadow` ombre (px) (4 ; 0–16) ; `angle` direction de l'ombre (°) (135 ; 0–360) ; `texture` fibres du papier (0.5 ; 0–1) ; `saturation` saturation (1.1 ; 0.3–2) |
 | `kaleido` | **Kaléidoscope** — Symétrie en miroirs autour du centre. | `segments` branches (6 ; 2–16) ; `rotation` rotation (°) (0 ; 0–360) ; `zoom` zoom (1 ; 0.3–3) ; `x` centre x (0.5 ; 0–1) ; `y` centre y (0.5 ; 0–1) |
+| `ascii` | **Caractères ASCII** — L'image redessinée en vrais caractères ASCII (police monospace du système) sur une grille de terminal, accrochée au monde en vue orthographique : chaque case prend le caractère dont l'encrage mesuré suit la lumière. `glyphs` : `standard` (« .:-=+*#%@ »), `complet` (les 95 caractères imprimables), `lettres`, `capitales`, `chiffres`, `binaire` (0 et 1), `code` (ponctuation) ; `font` : `mono`, `mono-gras`, `machine` (machine à écrire). `color: image` colore les caractères de la couleur de la scène ; `depth` épaissit les caractères des objets proches et amincit le lointain ; `sky` garde des caractères dans le ciel (vide par défaut) ; `invert` pour une encre sombre sur papier clair. | `cell` hauteur d'une ligne de caractères (px) (14 ; 6–48) ; `glyphs` jeu de caractères (standard\|complet\|lettres\|capitales\|chiffres\|binaire\|code) ; `font` police (mono\|mono-gras\|machine) ; `color` couleur des caractères (encre\|image) ; `ink` encre (#4dff88) ; `paper` fond (#07100a) ; `contrast` contraste (1.2 ; 0.3–3) ; `depth` densité selon la profondeur (0 ; 0–1) ; `sky` caractères dans le ciel (0 = ciel vide) (0 ; 0–1) ; `invert` inverser (encre sombre sur fond clair) (false) |
 
 **Base**
 
@@ -855,6 +856,7 @@ Identifiants courts (`fx`), nom français, réglages : défaut et bornes. ⚙ : 
 | `trichromie` | Trichromie bleu, rose, jaune, plaques tramées (trichromie) |
 | `pointillisme` | Pointillisme à la Seurat (pointillisme) |
 | `decoupe` | Papier découpé en couches avec ombres portées (decoupe) |
+| `terminal` | Terminal à phosphore vert : la scène en caractères ASCII sur écran cathodique (couleur → ascii → bloom → crt) |
 | `coucher` | Carte de dégradé coucher de soleil, halo (degrade → halo) |
 
 
