@@ -14,6 +14,8 @@ const tagName = "sonic-action";
  * s'arrête au relâchement (même hors du bouton), quand le pointeur quitte l'enfant pressé, à l'annulation du geste
  * par le navigateur et quand la page perd le focus ; un nouvel appui remplace le précédent. Sur une croix tactile,
  * mettre `touch-action:none` sur les boutons : sinon un pouce qui glisse lance un défilement qui annule l'appui.
+ * En mode appui, le `touchstart` est annulé : sur iOS, sans cela, un appui long ouvre la loupe ou la sélection
+ * de texte et les appuis suivants sont avalés par ce geste tant qu'il n'est pas retombé.
  * Tout autre nom (ex. `trigger="hide"`) : l'action part quand un ENFANT DIRECT émet cet évènement, même s'il ne
  * remonte pas (écouté en capture) — garder un store au courant de la fermeture d'un `sonic-modal` (croix, fond,
  * Échap) : `<sonic-action trigger="hide" target="ui" type="close"><sonic-modal …>`.
@@ -58,7 +60,7 @@ export class SonicAction extends LitElement {
     const t = (this.trigger || "").trim();
     if (t === "click" || t === "pointerdown") return t;
     if (t) return "";
-    return this.holdRepeat.trim() ? "pointerdown" : "click";
+    return (this.holdRepeat || "").trim() ? "pointerdown" : "click";
   }
 
   private customTrigger = "";
@@ -112,7 +114,7 @@ export class SonicAction extends LitElement {
     // Un nouvel appui (second doigt, appui manqué) remplace le précédent au lieu de laisser tourner sa répétition.
     this.clearHold();
     this.emit();
-    const parts = this.holdRepeat.split(",").map((s) => Number(s.trim()));
+    const parts = (this.holdRepeat || "").split(",").map((s) => Number(s.trim()));
     if (parts.length === 2 && parts.every((n) => Number.isFinite(n))) {
       const [delay, interval] = parts;
       this.holdTimer = window.setTimeout(() => {
@@ -128,6 +130,17 @@ export class SonicAction extends LitElement {
       window.addEventListener("blur", this.onStop);
       document.addEventListener("visibilitychange", this.onStop);
     }
+  };
+
+  /**
+   * Non passif : `preventDefault` coupe la loupe, la sélection et le double-tap d'iOS. Les évènements pointer
+   * partent quand même ; seul le `click` de compatibilité disparaît, inutile en mode appui.
+   */
+  private onTouchStart = {
+    handleEvent: (e: TouchEvent) => {
+      if (this.mode() === "pointerdown" && e.cancelable) e.preventDefault();
+    },
+    passive: false,
   };
 
   private onPointerEnd = (e: Event) => {
@@ -188,6 +201,7 @@ export class SonicAction extends LitElement {
     return html`<slot
       @click=${this.onClick}
       @pointerdown=${this.onPointerDown}
+      @touchstart=${this.onTouchStart}
       @pointerup=${this.onPointerUp}
       @pointercancel=${this.onPointerUp}
     ></slot>`;
