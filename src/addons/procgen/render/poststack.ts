@@ -6,10 +6,12 @@
  * l'autre (réallouées seulement quand la taille change). Passes annexes : tenseur de structure lissé (Kuwahara
  * anisotrope) et image floutée au quart de la résolution (bloom, halo, miniature). Shaders mis en cache par suite
  * d'effets : changer un réglage ne touche que des uniformes, changer la liste compose (ou retrouve) les shaders.
+ * Atlas de caractères (effet `ascii`) : une texture par jeu et police, construite à la première demande.
  */
 import * as THREE from "three";
 import { type PlanPass, type PostFx, POST_FX, packFx, planPasses, postAnimated } from "./post";
 import { AUX_BLUR, AUX_EXTRACT, AUX_TENSOR, COPY, POST_STACK_VERTEX, passFragment } from "./postglsl";
+import { buildGlyphAtlas } from "./glyphs";
 
 type Frame = {
   /** Texture de l'image de base (sRGB). */
@@ -37,6 +39,7 @@ export class PostStack {
   private packed: { F: THREE.Vector4[]; M: THREE.Vector4[] }[] = [];
   private cache = new Map<string, THREE.ShaderMaterial>();
   private targets = new Map<string, THREE.WebGLRenderTarget>();
+  private atlases = new Map<string, THREE.Texture | null>();
   private scene = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private quad: THREE.Mesh;
@@ -106,11 +109,31 @@ export class PostStack {
     p.stages.forEach((s, k) => {
       uniforms[`uF${k}`] = { value: Array.from({ length: POST_FX[s.fx].slots }, () => new THREE.Vector4()) };
       uniforms[`uM${k}`] = { value: [new THREE.Vector4(), new THREE.Vector4()] };
+      if (POST_FX[s.fx].glyphs) uniforms[`tG${k}`] = { value: null };
     });
     if (p.aux) uniforms.tAux = { value: null };
     m = new THREE.ShaderMaterial({ glslVersion: THREE.GLSL3, vertexShader: POST_STACK_VERTEX, fragmentShader: passFragment(p), uniforms, depthTest: false, depthWrite: false });
     this.cache.set(p.key, m);
     return m;
+  }
+
+  /** Atlas de caractères (blanc sur transparent, mipmaps) ; `null` sans Canvas 2D : l'effet rend alors le fond. */
+  private atlas(set: string, font: string): THREE.Texture | null {
+    const key = `${set}|${font}`;
+    if (!this.atlases.has(key)) {
+      const a = buildGlyphAtlas(set, font);
+      let t: THREE.Texture | null = null;
+      if (a) {
+        t = new THREE.CanvasTexture(a.canvas as HTMLCanvasElement);
+        t.generateMipmaps = true;
+        t.minFilter = THREE.LinearMipmapLinearFilter;
+        t.magFilter = THREE.LinearFilter;
+        t.anisotropy = 4;
+        t.needsUpdate = true;
+      }
+      this.atlases.set(key, t);
+    }
+    return this.atlases.get(key) ?? null;
   }
 
   /** Cible réutilisée (réallouée si la taille change). */
@@ -208,6 +231,10 @@ export class PostStack {
         const pk = this.packed[s.index];
         (u[`uF${k}`].value as THREE.Vector4[]).forEach((v, j) => v.copy(pk.F[j]));
         (u[`uM${k}`].value as THREE.Vector4[]).forEach((v, j) => v.copy(pk.M[j]));
+        if (POST_FX[s.fx].glyphs) {
+          const fp = this.list[s.index].params;
+          u[`tG${k}`].value = this.atlas(String(fp.glyphs), String(fp.font));
+        }
       });
       const ow = f.w * p.scale, oh = f.h * p.scale;
       const to = last && p.scale === 1 ? null : this.target(`pp${i % 2}@${p.scale}`, ow, oh);
@@ -234,6 +261,8 @@ export class PostStack {
     for (const m of this.cache.values()) m.dispose();
     this.cache.clear();
     for (const m of Object.values(this.aux)) m.dispose();
+    for (const t of this.atlases.values()) t?.dispose();
+    this.atlases.clear();
     this.quad.geometry.dispose();
   }
 }

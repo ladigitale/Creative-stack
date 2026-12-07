@@ -3,6 +3,7 @@ import { Issues } from "../core/schema";
 import { resolveStyle } from "../style/style";
 import { MAX_POST, POST_FX, POST_FX_IDS, POST_PALETTES, POST_PRESETS, inkSeparation, invert, packFx, planPasses, postAnimated, resolvePost } from "./post";
 import { FX_GLSL, HELPERS, passFragment } from "./postglsl";
+import { GLYPH_SETS, GLYPH_SET_IDS, atlasGrid, glyphChars, orderByInk } from "./glyphs";
 import manifest from "../manifest.json";
 
 const fnName = (id: string) => "fx_" + id.replace(/-/g, "_");
@@ -30,11 +31,39 @@ describe("procgen : pile de post-traitement — validation", () => {
       expect(M.length).toBe(8);
       const src = FX_GLSL[id];
       expect(src, id).toBeTruthy();
-      const aux = POST_FX[id].aux ? ", sampler2D A)" : ")";
+      const aux = POST_FX[id].aux ? ", sampler2D A)" : POST_FX[id].glyphs ? ", sampler2D G)" : ")";
       expect(src).toContain(`vec3 ${fnName(id)}(vec2 uv, vec3 `);
       expect(src).toContain(`vec4 P[${POST_FX[id].slots}]${aux}`);
       expect(src).not.toMatch(/iChannel|mainImage/);
     }
+  });
+
+  it("ascii : vrais caractères ASCII imprimables, espace en tête, rangés par encrage", () => {
+    for (const id of GLYPH_SET_IDS) {
+      const cs = glyphChars(id);
+      expect(cs[0], id).toBe(" ");
+      expect(new Set(cs).size, id).toBe(cs.length);
+      for (const c of cs) expect(c.charCodeAt(0), `${id} « ${c} »`).toBeGreaterThanOrEqual(32), expect(c.charCodeAt(0)).toBeLessThanOrEqual(126);
+    }
+    expect(glyphChars("complet").length).toBe(95);
+    expect(GLYPH_SETS.binaire).toBe(" 01");
+    expect(orderByInk([" ", "@", ".", ":"], [0, 0.4, 0.05, 0.1])).toEqual([" ", ".", ":", "@"]);
+    expect(orderByInk([" ", "a", "b"], [9, 0.2, 0.2])).toEqual([" ", "a", "b"]);
+    expect(atlasGrid(95)).toEqual({ cols: 16, rows: 6 });
+    expect(atlasGrid(3)).toEqual({ cols: 3, rows: 1 });
+    const [a, b] = resolvePost([{ fx: "ascii", glyphs: "complet", color: "image", invert: true }, "terminal"]);
+    const F = packFx(a).F;
+    expect(F.length).toBe(16);
+    expect(F[7]).toBe(1);
+    expect(F[11]).toBe(1);
+    expect(F.slice(12, 15)).toEqual([95, 16, 6]);
+    expect(b.fx).toBe("couleur");
+    const src = passFragment({ stages: [{ index: 0, fx: "couleur" }, { index: 1, fx: "ascii" }] });
+    expect(src).toContain("uniform sampler2D tG1;");
+    expect(src).toContain("fx_ascii(uv, c, uF1, tG1)");
+    const is = new Issues();
+    resolvePost([{ fx: "ascii", glyphs: "braille" }], is);
+    expect(is.list[0]?.path).toBe("style.post.0.glyphs");
   });
 
   it("réglages bornés, inconnus et types signalés", () => {

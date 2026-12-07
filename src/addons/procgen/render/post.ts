@@ -12,6 +12,7 @@
  */
 import { type Issues, suggest } from "../core/schema";
 import { hexToRgb, rgbToOklch } from "../style/color";
+import { GLYPH_FONT_IDS, GLYPH_SET_IDS, atlasGrid, glyphChars } from "./glyphs";
 
 /* ---------------- réglages ---------------- */
 
@@ -46,6 +47,8 @@ export type FxDef = {
   doc: string;
   kind: FxKind;
   aux?: AuxKind;
+  /** Lit un atlas de caractères (`glyphs.ts`, réglages `glyphs` et `font`) en plus de son entrée. */
+  glyphs?: boolean;
   /** Passe coûteuse : à demi-résolution en qualité basse. */
   heavy?: boolean;
   params: Record<string, PostParam>;
@@ -146,6 +149,7 @@ const pad = (a: number[], len: number) => (a.length >= len ? a.slice(0, len) : [
 /* ---------------- effets ---------------- */
 
 const PAT = ["bayer", "bruit-bleu"] as const;
+
 const pat = (p: PostParams, k = "pattern") => (p[k] === "bruit-bleu" ? 1 : 0);
 
 export const POST_FX: Record<string, FxDef> = {
@@ -423,6 +427,28 @@ export const POST_FX: Record<string, FxDef> = {
     slots: 2,
     pack: (p) => [n(p, "segments"), n(p, "rotation") * D, n(p, "zoom"), 0, n(p, "x"), n(p, "y"), 0, 0],
   },
+  ascii: {
+    label: "Caractères ASCII", family: "excentrique", kind: "source", glyphs: true,
+    doc: "L'image redessinée en vrais caractères ASCII (police monospace du système) sur une grille de terminal, accrochée au monde en vue orthographique : chaque case prend le caractère dont l'encrage mesuré suit la lumière. `glyphs` : `standard` (« .:-=+*#%@ »), `complet` (les 95 caractères imprimables), `lettres`, `capitales`, `chiffres`, `binaire` (0 et 1), `code` (ponctuation) ; `font` : `mono`, `mono-gras`, `machine` (machine à écrire). `color: image` colore les caractères de la couleur de la scène ; `depth` épaissit les caractères des objets proches et amincit le lointain ; `sky` garde des caractères dans le ciel (vide par défaut) ; `invert` pour une encre sombre sur papier clair.",
+    params: {
+      cell: num(14, 6, 48, "hauteur d'une ligne de caractères (px)"),
+      glyphs: { t: "enum", def: "standard", options: GLYPH_SET_IDS, doc: "jeu de caractères" },
+      font: { t: "enum", def: "mono-gras", options: GLYPH_FONT_IDS, doc: "police" },
+      color: { t: "enum", def: "encre", options: ["encre", "image"], doc: "couleur des caractères" },
+      ink: col("#4dff88", "encre"),
+      paper: col("#07100a", "fond"),
+      contrast: num(1.2, 0.3, 3, "contraste"),
+      depth: num(0, 0, 1, "densité selon la profondeur"),
+      sky: num(0, 0, 1, "caractères dans le ciel (0 = ciel vide)"),
+      invert: { t: "bool", def: false, doc: "inverser (encre sombre sur fond clair)" },
+    },
+    slots: 4,
+    pack: (p) => {
+      const count = glyphChars(String(p.glyphs)).length;
+      const { cols, rows } = atlasGrid(count);
+      return flat(n(p, "cell"), n(p, "contrast"), n(p, "depth"), n(p, "sky"), rgb(p.ink), p.color === "image" ? 1 : 0, rgb(p.paper), p.invert ? 1 : 0, count, cols, rows, 0);
+    },
+  },
   pixel: {
     label: "Pixels", family: "base", kind: "source",
     doc: "Gros pixels (après le rendu, contrairement au jeton `pixel` qui rend la scène en basse résolution).",
@@ -485,6 +511,7 @@ export const POST_PRESETS: Record<string, { doc: string; fx: RawFx[] }> = {
   trichromie: { doc: "Trichromie bleu, rose, jaune, plaques tramées", fx: [{ fx: "trichromie", levels: 3 }] },
   pointillisme: { doc: "Pointillisme à la Seurat", fx: [{ fx: "pointillisme" }] },
   decoupe: { doc: "Papier découpé en couches avec ombres portées", fx: [{ fx: "decoupe" }] },
+  terminal: { doc: "Terminal à phosphore vert : la scène en caractères ASCII sur écran cathodique", fx: [{ fx: "couleur", contrast: 1.1 }, { fx: "ascii", cell: 13 }, { fx: "bloom", intensity: 0.6, threshold: 0.45, tint: "#c8ffd8" }, { fx: "crt", curvature: 0.2, grille: 0.2 }] },
   coucher: { doc: "Carte de dégradé coucher de soleil, halo", fx: [{ fx: "degrade", stops: "coucher" }, { fx: "halo", intensity: 0.25 }] },
 };
 
