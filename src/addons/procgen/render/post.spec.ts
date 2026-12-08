@@ -2,7 +2,7 @@ import { describe, expect, it } from "vitest";
 import { Issues } from "../core/schema";
 import { resolveStyle } from "../style/style";
 import { MAX_POST, POST_FX, POST_FX_IDS, POST_PALETTES, POST_PRESETS, inkSeparation, invert, packFx, planPasses, postAnimated, resolvePost } from "./post";
-import { FX_GLSL, HELPERS, passFragment } from "./postglsl";
+import { FX_GLSL, HELPERS, cellsFragment, passFragment } from "./postglsl";
 import { GLYPH_SETS, GLYPH_SET_IDS, atlasGrid, glyphChars, orderByInk } from "./glyphs";
 import manifest from "../manifest.json";
 
@@ -31,7 +31,7 @@ describe("procgen : pile de post-traitement — validation", () => {
       expect(M.length).toBe(8);
       const src = FX_GLSL[id];
       expect(src, id).toBeTruthy();
-      const aux = POST_FX[id].aux ? ", sampler2D A)" : POST_FX[id].glyphs ? ", sampler2D G)" : ")";
+      const aux = (POST_FX[id].glyphs ? ", sampler2D G" : "") + (POST_FX[id].aux ? (POST_FX[id].glyphs ? ", sampler2D S" : ", sampler2D A") : "") + ")";
       expect(src).toContain(`vec3 ${fnName(id)}(vec2 uv, vec3 `);
       expect(src).toContain(`vec4 P[${POST_FX[id].slots}]${aux}`);
       expect(src).not.toMatch(/iChannel|mainImage/);
@@ -61,9 +61,12 @@ describe("procgen : pile de post-traitement — validation", () => {
     // défaut : couleur de la scène ; le préréglage terminal garde une encre verte
     expect(packFx(resolvePost([{ fx: "ascii" }])[0]).F[7]).toBe(1);
     expect(packFx(resolvePost("terminal")[1]).F[7]).toBe(0);
-    const src = passFragment({ stages: [{ index: 0, fx: "couleur" }, { index: 1, fx: "ascii" }] });
-    expect(src).toContain("uniform sampler2D tG1;");
-    expect(src).toContain("fx_ascii(uv, c, uF1, tG1)");
+    const plan = planPasses(resolvePost([{ fx: "couleur" }, { fx: "ascii" }]), false);
+    expect(plan.map((p) => p.key)).toEqual(["couleur", "ascii|cells@0"]);
+    const src = passFragment(plan[1]);
+    expect(src).toContain("uniform sampler2D tG0;");
+    expect(src).toContain("fx_ascii(uv, c, uF0, tG0, tAux)");
+    expect(cellsFragment()).toContain("asciiCellLevel");
     const is = new Issues();
     resolvePost([{ fx: "ascii", glyphs: "braille" }], is);
     expect(is.list[0]?.path).toBe("style.post.0.glyphs");

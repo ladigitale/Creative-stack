@@ -37,8 +37,9 @@ export const MAX_POST = 8;
 
 /** Structure d'une passe : `point` (couleur d'un pixel seul, fusionnable), `source` (lit le voisinage ou déplace l'image). */
 export type FxKind = "point" | "source";
-/** Passes annexes : tenseur de structure lissé (Kuwahara anisotrope), image floutée basse résolution (bloom, halo, miniature). */
-export type AuxKind = "tensor" | "blur";
+/** Passes annexes : tenseur de structure lissé (Kuwahara anisotrope), image floutée basse résolution (bloom, halo,
+ * miniature), table d'état des cases (ascii : caractère stable d'une image à l'autre). */
+export type AuxKind = "tensor" | "blur" | "cells";
 
 export type FxDef = {
   /** Nom français (documentation). */
@@ -428,7 +429,7 @@ export const POST_FX: Record<string, FxDef> = {
     pack: (p) => [n(p, "segments"), n(p, "rotation") * D, n(p, "zoom"), 0, n(p, "x"), n(p, "y"), 0, 0],
   },
   ascii: {
-    label: "Caractères ASCII", family: "excentrique", kind: "source", glyphs: true,
+    label: "Caractères ASCII", family: "excentrique", kind: "source", aux: "cells", glyphs: true,
     doc: "L'image redessinée en vrais caractères ASCII (police monospace du système) sur une grille de terminal, accrochée au monde en vue orthographique : chaque case prend le caractère dont l'encrage mesuré suit la lumière. `glyphs` : `standard` (« .:-=+*#%@ »), `complet` (les 95 caractères imprimables), `lettres`, `capitales`, `chiffres`, `binaire` (0 et 1), `code` (ponctuation) ; `font` : `mono`, `mono-gras`, `machine` (machine à écrire). les caractères prennent la couleur de la scène (`color: image`, défaut) ou une seule encre (`color: encre`, `ink`) ; `depth` épaissit les caractères des objets proches et amincit le lointain ; `sky` garde des caractères dans le ciel (vide par défaut) ; `invert` pour une encre sombre sur papier clair.",
     params: {
       cell: num(14, 6, 48, "hauteur d'une ligne de caractères (px)"),
