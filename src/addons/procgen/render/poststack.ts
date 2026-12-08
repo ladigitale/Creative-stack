@@ -40,7 +40,7 @@ export class PostStack {
   private packed: { F: THREE.Vector4[]; M: THREE.Vector4[] }[] = [];
   private cache = new Map<string, THREE.ShaderMaterial>();
   private targets = new Map<string, THREE.WebGLRenderTarget>();
-  private atlases = new Map<string, THREE.Texture | null>();
+  private atlases = new Map<string, { tex: THREE.Texture; inkMax: number } | null>();
   private scene = new THREE.Scene();
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private quad: THREE.Mesh;
@@ -123,19 +123,20 @@ export class PostStack {
     return m;
   }
 
-  /** Atlas de caractères (blanc sur transparent, mipmaps) ; `null` sans Canvas 2D : l'effet rend alors le fond. */
-  private atlas(set: string, font: string): THREE.Texture | null {
+  /** Atlas de caractères (blanc sur transparent, mipmaps) et encrage du plus encré ; `null` sans Canvas 2D : l'effet rend alors le fond. */
+  private atlas(set: string, font: string): { tex: THREE.Texture; inkMax: number } | null {
     const key = `${set}|${font}`;
     if (!this.atlases.has(key)) {
       const a = buildGlyphAtlas(set, font);
-      let t: THREE.Texture | null = null;
+      let t: { tex: THREE.Texture; inkMax: number } | null = null;
       if (a) {
-        t = new THREE.CanvasTexture(a.canvas as HTMLCanvasElement);
-        t.generateMipmaps = true;
-        t.minFilter = THREE.LinearMipmapLinearFilter;
-        t.magFilter = THREE.LinearFilter;
-        t.anisotropy = 4;
-        t.needsUpdate = true;
+        const tex = new THREE.CanvasTexture(a.canvas as HTMLCanvasElement);
+        tex.generateMipmaps = true;
+        tex.minFilter = THREE.LinearMipmapLinearFilter;
+        tex.magFilter = THREE.LinearFilter;
+        tex.anisotropy = 8;
+        tex.needsUpdate = true;
+        t = { tex, inkMax: a.inkMax };
       }
       this.atlases.set(key, t);
     }
@@ -275,7 +276,10 @@ export class PostStack {
         (u[`uM${k}`].value as THREE.Vector4[]).forEach((v, j) => v.copy(pk.M[j]));
         if (POST_FX[s.fx].glyphs) {
           const fp = this.list[s.index].params;
-          u[`tG${k}`].value = this.atlas(String(fp.glyphs), String(fp.font));
+          const a = this.atlas(String(fp.glyphs), String(fp.font));
+          u[`tG${k}`].value = a?.tex ?? null;
+          // encrage du caractère le plus encré : la correction de couleur selon le fond en dépend (F[4].y)
+          (u[`uF${k}`].value as THREE.Vector4[])[4]?.setY(a?.inkMax ?? 0);
         }
       });
       const ow = f.w * p.scale, oh = f.h * p.scale;
@@ -305,7 +309,7 @@ export class PostStack {
     this.cache.clear();
     for (const m of Object.values(this.aux)) m.dispose();
     this.cellsMat?.dispose();
-    for (const t of this.atlases.values()) t?.dispose();
+    for (const t of this.atlases.values()) t?.tex.dispose();
     this.atlases.clear();
     this.quad.geometry.dispose();
   }

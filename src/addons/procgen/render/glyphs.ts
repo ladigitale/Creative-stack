@@ -60,9 +60,9 @@ function canvas(w: number, h: number): Canvas2D {
 
 /**
  * Atlas (blanc sur transparent) des caractères du jeu dans la police donnée, rangés par encrage croissant, en
- * grille de `ATLAS_COLS` colonnes, ligne 0 en haut. Renvoie aussi l'ordre retenu.
+ * grille de `ATLAS_COLS` colonnes, ligne 0 en haut. Renvoie aussi l'ordre retenu et l'encrage du plus encré.
  */
-export function buildGlyphAtlas(set: string, font: string): { canvas: Canvas2D; chars: string[]; cols: number; rows: number } | null {
+export function buildGlyphAtlas(set: string, font: string): { canvas: Canvas2D; chars: string[]; cols: number; rows: number; inkMax: number } | null {
   const { w, h, size } = ATLAS_CELL;
   const css = (GLYPH_FONTS[font] ?? GLYPH_FONTS.mono).replace("FSIZE", `${size}px`);
   const draw = (ctx: Ctx2D, c: string, x: number, y: number) => {
@@ -91,5 +91,5 @@ export function buildGlyphAtlas(set: string, font: string): { canvas: Canvas2D; 
   const ctx = out.getContext("2d") as Ctx2D | null;
   if (!ctx) return null;
   ordered.forEach((c, i) => draw(ctx, c, (i % cols) * w, Math.floor(i / cols) * h));
-  return { canvas: out, chars: ordered, cols, rows };
+  return { canvas: out, chars: ordered, cols, rows, inkMax: Math.max(0, ...ink) };
 }

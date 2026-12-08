@@ -53,10 +53,12 @@ describe("procgen : pile de post-traitement — validation", () => {
     expect(atlasGrid(3)).toEqual({ cols: 3, rows: 1 });
     const [a, b] = resolvePost([{ fx: "ascii", glyphs: "complet", color: "image", invert: true }, "terminal"]);
     const F = packFx(a).F;
-    expect(F.length).toBe(16);
+    expect(F.length).toBe(20);
     expect(F[7]).toBe(1);
     expect(F[11]).toBe(1);
     expect(F.slice(12, 15)).toEqual([95, 16, 6]);
+    // lueur du fond (défaut 0,3) ; l'encrage du plus encré (F[17]) est posé au rendu, d'après l'atlas
+    expect(F[16]).toBeCloseTo(0.3);
     expect(b.fx).toBe("couleur");
     // défaut : couleur de la scène ; le préréglage terminal garde une encre verte
     expect(packFx(resolvePost([{ fx: "ascii" }])[0]).F[7]).toBe(1);

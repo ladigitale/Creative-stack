@@ -430,7 +430,7 @@ export const POST_FX: Record<string, FxDef> = {
   },
   ascii: {
     label: "Caractères ASCII", family: "excentrique", kind: "source", aux: "cells", glyphs: true,
-    doc: "L'image redessinée en vrais caractères ASCII (police monospace du système) sur une grille de terminal, accrochée au monde en vue orthographique : chaque case prend le caractère dont l'encrage mesuré suit la lumière. `glyphs` : `standard` (« .:-=+*#%@ »), `complet` (les 95 caractères imprimables), `lettres`, `capitales`, `chiffres`, `binaire` (0 et 1), `code` (ponctuation) ; `font` : `mono`, `mono-gras`, `machine` (machine à écrire). les caractères prennent la couleur de la scène (`color: image`, défaut) ou une seule encre (`color: encre`, `ink`) ; `depth` épaissit les caractères des objets proches et amincit le lointain ; `sky` garde des caractères dans le ciel (vide par défaut) ; `invert` pour une encre sombre sur papier clair.",
+    doc: "L'image redessinée en vrais caractères ASCII (police monospace du système) sur une grille de terminal, accrochée au monde en vue orthographique : chaque case prend le caractère dont l'encrage mesuré suit la lumière. `glyphs` : `standard` (« .:-=+*#%@ »), `complet` (les 95 caractères imprimables), `lettres`, `capitales`, `chiffres`, `binaire` (0 et 1), `code` (ponctuation) ; `font` : `mono`, `mono-gras`, `machine` (machine à écrire). les caractères prennent la couleur de la scène (`color: image`, défaut) ou une seule encre (`color: encre`, `ink`) ; `depth` épaissit les caractères des objets proches et amincit le lointain ; `sky` garde des caractères dans le ciel (vide par défaut) ; `invert` pour une encre sombre (automatique sur un fond clair). En couleur de la scène, l'encre est corrigée selon le fond (plus claire sur fond sombre, plus sombre sur fond clair) pour garder la lumière et la couleur d'ensemble ; `glow` laisse transparaître une part de la scène, lissée, dans le fond.",
     params: {
       cell: num(14, 6, 48, "hauteur d'une ligne de caractères (px)"),
       glyphs: { t: "enum", def: "standard", options: GLYPH_SET_IDS, doc: "jeu de caractères" },
@@ -441,13 +441,14 @@ export const POST_FX: Record<string, FxDef> = {
       contrast: num(1.2, 0.3, 3, "contraste"),
       depth: num(0, 0, 1, "densité selon la profondeur"),
       sky: num(0, 0, 1, "caractères dans le ciel (0 = ciel vide)"),
-      invert: { t: "bool", def: false, doc: "inverser (encre sombre sur fond clair)" },
+      invert: { t: "bool", def: false, doc: "inverser (encre sombre ; automatique sur un fond clair)" },
+      glow: num(0.3, 0, 1, "lueur de la scène dans le fond (couleur de la scène)"),
     },
-    slots: 4,
+    slots: 5,
     pack: (p) => {
       const count = glyphChars(String(p.glyphs)).length;
       const { cols, rows } = atlasGrid(count);
-      return flat(n(p, "cell"), n(p, "contrast"), n(p, "depth"), n(p, "sky"), rgb(p.ink), p.color === "image" ? 1 : 0, rgb(p.paper), p.invert ? 1 : 0, count, cols, rows, 0);
+      return flat(n(p, "cell"), n(p, "contrast"), n(p, "depth"), n(p, "sky"), rgb(p.ink), p.color === "image" ? 1 : 0, rgb(p.paper), p.invert ? 1 : 0, count, cols, rows, 0, n(p, "glow"), 0, 0, 0);
     },
   },
   pixel: {
