@@ -1712,9 +1712,37 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
       this.invalidate();
       return;
     }
+    // Trait d'empreintes à passes (pinceau doux ou texturé, avec fusion ou opacité partielle) : une empreinte par
+    // passe, comme pour un trait trop coûteux à aplatir, pour que les recouvrements restent cumulés au rendu
+    // suivant (zoom, annulation, rechargement) comme à l'écran pendant le geste — en une étape d'annulation.
+    if (cuts.length && multiPass(st.brush)) {
+      const ztol = tol > 0 ? Math.max(tol, 0.35) / this.layerView.zoom : 0, ptol = st.brush.pressure ? 0.06 : Infinity;
+      const passes = splitPasses(rawPts, rawCuts).map((part, k): Stroke => {
+        const id = k ? this.doc.nextId++ : st.id;
+        const fit = ztol > 0 && part.length >= 12 ? fitCurvePoints(part, ztol, ptol) : null;
+        const curve = !!fit && fit.length < part.length;
+        const pts = curve ? fit! : part;
+        const s: Stroke = { id, brush: st.brush, pts, seed: st.seed + k, bbox: strokeBBox(pts, strokeMargin(st.brush)) };
+        if (curve) {
+          s.curve = true;
+          s.bbox = strokeBBox(strokePath(s), strokeMargin(st.brush));
+        }
+        return s;
+      });
+      if (this.doc.addMany(passes)) {
+        this.error = null;
+        this.lastCompaction = { before: raw, after: passes.reduce((n, s) => n + s.pts.length / 3, 0) };
+        // Les passes précédentes sont déjà posées sur la couche (à chaque coupe) ; reste la dernière.
+        if (live) { const s = this.layerSurface(); if (s) blitBlend(s, live.ctx.canvas, st.brush.blend, st.brush.opacity); }
+        this.compose();
+        return;
+      }
+      this.error = "limite de traits ou de points atteinte";
+      this.invalidate();
+      return;
+    }
     // Trait d'empreintes d'une seule passe : gardé en points de passage d'une courbe (bien moins de points qu'une
     // ligne brisée de même précision, et lisse à tous les zooms au lieu de montrer ses facettes de près).
-    // Passes (le trait revient sur lui-même) : chacune ajustée à part, leurs jonctions restent des points.
     if (tol > 0 && rawPts.length >= 12) {
       const ztol = Math.max(tol, 0.35) / this.layerView.zoom, ptol = st.brush.pressure ? 0.06 : Infinity;
       const fitted: number[] = [];
