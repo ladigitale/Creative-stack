@@ -6,12 +6,13 @@
  * l'autre (réallouées seulement quand la taille change). Passes annexes : tenseur de structure lissé (Kuwahara
  * anisotrope) et image floutée au quart de la résolution (bloom, halo, miniature). Shaders mis en cache par suite
  * d'effets : changer un réglage ne touche que des uniformes, changer la liste compose (ou retrouve) les shaders.
- * Atlas de caractères (effet `ascii`) : une texture par jeu et police, construite à la première demande.
+ * Atlas de caractères (effet `ascii`) : une texture par jeu et police, construite à la première demande ; table d'état
+ * des cases (une case = un texel, en ping-pong d'une image à l'autre) pour un caractère stable aux transitions.
  */
 import * as THREE from "three";
 import { type PlanPass, type PostFx, POST_FX, packFx, planPasses, postAnimated } from "./post";
-import { AUX_BLUR, AUX_EXTRACT, AUX_TENSOR, COPY, POST_STACK_VERTEX, passFragment } from "./postglsl";
-import { buildGlyphAtlas } from "./glyphs";
+import { AUX_BLUR, AUX_EXTRACT, AUX_TENSOR, COPY, POST_STACK_VERTEX, cellsFragment, passFragment } from "./postglsl";
+import { GLYPH_ASPECT, buildGlyphAtlas } from "./glyphs";
 
 type Frame = {
   /** Texture de l'image de base (sRGB). */
@@ -44,6 +45,9 @@ export class PostStack {
   private cam = new THREE.OrthographicCamera(-1, 1, 1, -1, 0, 1);
   private quad: THREE.Mesh;
   private aux: Record<"tensor" | "blur" | "extract" | "copy", THREE.ShaderMaterial>;
+  private cellsMat: THREE.ShaderMaterial | null = null;
+  /** Table d'état de chaque effet ascii (par rang dans la pile) : cible courante, origine de la grille, validité. */
+  private cells = new Map<number, { flip: boolean; grid: [number, number]; ok: boolean }>();
   private low = false;
   /** Shader refusé par le pilote : la pile est désactivée (image de base seule). */
   failed = false;
@@ -79,6 +83,8 @@ export class PostStack {
     const same = sig(list) === sig(this.list) && low === this.low;
     this.list = list;
     this.low = low;
+    // nouvelle pile ou nouveaux réglages : la table d'état des cases repart de zéro
+    this.cells.clear();
     if (!same) {
       this.plan = planPasses(list, low);
       this.failed = false;
@@ -167,6 +173,41 @@ export class PostStack {
     }
   }
 
+  /** Table d'état des cases de l'effet ascii n° `index` (voir `cellsFragment`). */
+  private runCells(index: number, tex: THREE.Texture, f: Frame): THREE.Texture {
+    const cell = Number(this.list[index].params.cell);
+    const cw = Math.max(2, Math.floor(cell * GLYPH_ASPECT + 0.5));
+    const w = Math.ceil(f.cssW / cw) + 3, h = Math.ceil(f.cssH / cell) + 3;
+    const st = this.cells.get(index) ?? { flip: false, grid: [0, 0] as [number, number], ok: false };
+    const cur = this.target(`cells${index}_${st.flip ? 1 : 0}`, w, h, true);
+    const prev = this.targets.get(`cells${index}_${st.flip ? 0 : 1}`);
+    if (!this.cellsMat) {
+      this.cellsMat = new THREE.ShaderMaterial({
+        glslVersion: THREE.GLSL3, vertexShader: POST_STACK_VERTEX, fragmentShader: cellsFragment(), depthTest: false, depthWrite: false,
+        uniforms: {
+          tIn: { value: null }, tData: { value: null }, uTexel: { value: new THREE.Vector2() }, uCss: { value: new THREE.Vector2() }, uPx: { value: 1 }, uTime: { value: 0 }, uDepthK: { value: 1 },
+          uGrid: { value: new THREE.Vector2() }, uDataXf: { value: new THREE.Vector4(1, 1, 0, 0) },
+          uF0: { value: Array.from({ length: POST_FX.ascii.slots }, () => new THREE.Vector4()) }, tPrev: { value: null }, uPrevGrid: { value: new THREE.Vector2() }, uPrevOk: { value: 0 },
+        },
+      });
+    }
+    const u = this.cellsMat.uniforms;
+    u.tIn.value = tex;
+    u.tData.value = f.data;
+    (u.uCss.value as THREE.Vector2).set(f.cssW, f.cssH);
+    (u.uGrid.value as THREE.Vector2).set(f.grid[0], f.grid[1]);
+    (u.uDataXf.value as THREE.Vector4).set(...f.dataXf);
+    u.uDepthK.value = f.depthK;
+    u.uTime.value = f.time;
+    (u.uF0.value as THREE.Vector4[]).forEach((v, j) => v.copy(this.packed[index].F[j]));
+    u.tPrev.value = prev?.texture ?? null;
+    (u.uPrevGrid.value as THREE.Vector2).set(st.grid[0], st.grid[1]);
+    u.uPrevOk.value = st.ok && prev ? 1 : 0;
+    this.draw(this.cellsMat, cur);
+    this.cells.set(index, { flip: !st.flip, grid: [f.grid[0], f.grid[1]], ok: true });
+    return cur.texture;
+  }
+
   private runAux(p: PlanPass, src: THREE.WebGLRenderTarget | THREE.Texture, f: Frame): THREE.Texture {
     const tex = (src as THREE.WebGLRenderTarget).isRenderTarget ? (src as THREE.WebGLRenderTarget).texture : (src as THREE.Texture);
     const sw = (tex.image as { width: number }).width, sh = (tex.image as { height: number }).height;
@@ -174,6 +215,7 @@ export class PostStack {
     const def = POST_FX[fx.fx];
     const ap = def.auxPack?.(fx.params) ?? { threshold: 0, radius: 1 };
     const A = this.aux;
+    if (p.aux!.kind === "cells") return this.runCells(p.aux!.index, tex, f);
     if (p.aux!.kind === "tensor") {
       // tenseur à la résolution de la passe, lissé d'un σ ≈ rayon / 3 (en texels de cette résolution)
       const w = f.w * p.scale, h = f.h * p.scale;
@@ -254,6 +296,7 @@ export class PostStack {
   private releaseTargets() {
     for (const t of this.targets.values()) t.dispose();
     this.targets.clear();
+    this.cells.clear();
   }
 
   dispose() {
@@ -261,6 +304,7 @@ export class PostStack {
     for (const m of this.cache.values()) m.dispose();
     this.cache.clear();
     for (const m of Object.values(this.aux)) m.dispose();
+    this.cellsMat?.dispose();
     for (const t of this.atlases.values()) t?.dispose();
     this.atlases.clear();
     this.quad.geometry.dispose();

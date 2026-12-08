@@ -37,8 +37,9 @@ export const MAX_POST = 8;
 
 /** Structure d'une passe : `point` (couleur d'un pixel seul, fusionnable), `source` (lit le voisinage ou déplace l'image). */
 export type FxKind = "point" | "source";
-/** Passes annexes : tenseur de structure lissé (Kuwahara anisotrope), image floutée basse résolution (bloom, halo, miniature). */
-export type AuxKind = "tensor" | "blur";
+/** Passes annexes : tenseur de structure lissé (Kuwahara anisotrope), image floutée basse résolution (bloom, halo,
+ * miniature), table d'état des cases (ascii : caractère stable d'une image à l'autre). */
+export type AuxKind = "tensor" | "blur" | "cells";
 
 export type FxDef = {
   /** Nom français (documentation). */
@@ -428,15 +429,15 @@ export const POST_FX: Record<string, FxDef> = {
     pack: (p) => [n(p, "segments"), n(p, "rotation") * D, n(p, "zoom"), 0, n(p, "x"), n(p, "y"), 0, 0],
   },
   ascii: {
-    label: "Caractères ASCII", family: "excentrique", kind: "source", glyphs: true,
-    doc: "L'image redessinée en vrais caractères ASCII (police monospace du système) sur une grille de terminal, accrochée au monde en vue orthographique : chaque case prend le caractère dont l'encrage mesuré suit la lumière. `glyphs` : `standard` (« .:-=+*#%@ »), `complet` (les 95 caractères imprimables), `lettres`, `capitales`, `chiffres`, `binaire` (0 et 1), `code` (ponctuation) ; `font` : `mono`, `mono-gras`, `machine` (machine à écrire). `color: image` colore les caractères de la couleur de la scène ; `depth` épaissit les caractères des objets proches et amincit le lointain ; `sky` garde des caractères dans le ciel (vide par défaut) ; `invert` pour une encre sombre sur papier clair.",
+    label: "Caractères ASCII", family: "excentrique", kind: "source", aux: "cells", glyphs: true,
+    doc: "L'image redessinée en vrais caractères ASCII (police monospace du système) sur une grille de terminal, accrochée au monde en vue orthographique : chaque case prend le caractère dont l'encrage mesuré suit la lumière. `glyphs` : `standard` (« .:-=+*#%@ »), `complet` (les 95 caractères imprimables), `lettres`, `capitales`, `chiffres`, `binaire` (0 et 1), `code` (ponctuation) ; `font` : `mono`, `mono-gras`, `machine` (machine à écrire). les caractères prennent la couleur de la scène (`color: image`, défaut) ou une seule encre (`color: encre`, `ink`) ; `depth` épaissit les caractères des objets proches et amincit le lointain ; `sky` garde des caractères dans le ciel (vide par défaut) ; `invert` pour une encre sombre sur papier clair.",
     params: {
       cell: num(14, 6, 48, "hauteur d'une ligne de caractères (px)"),
       glyphs: { t: "enum", def: "standard", options: GLYPH_SET_IDS, doc: "jeu de caractères" },
       font: { t: "enum", def: "mono-gras", options: GLYPH_FONT_IDS, doc: "police" },
-      color: { t: "enum", def: "encre", options: ["encre", "image"], doc: "couleur des caractères" },
+      color: { t: "enum", def: "image", options: ["image", "encre"], doc: "couleur des caractères : celle de la scène, ou une encre" },
       ink: col("#4dff88", "encre"),
-      paper: col("#07100a", "fond"),
+      paper: col("#0a0a0c", "fond"),
       contrast: num(1.2, 0.3, 3, "contraste"),
       depth: num(0, 0, 1, "densité selon la profondeur"),
       sky: num(0, 0, 1, "caractères dans le ciel (0 = ciel vide)"),
@@ -511,7 +512,7 @@ export const POST_PRESETS: Record<string, { doc: string; fx: RawFx[] }> = {
   trichromie: { doc: "Trichromie bleu, rose, jaune, plaques tramées", fx: [{ fx: "trichromie", levels: 3 }] },
   pointillisme: { doc: "Pointillisme à la Seurat", fx: [{ fx: "pointillisme" }] },
   decoupe: { doc: "Papier découpé en couches avec ombres portées", fx: [{ fx: "decoupe" }] },
-  terminal: { doc: "Terminal à phosphore vert : la scène en caractères ASCII sur écran cathodique", fx: [{ fx: "couleur", contrast: 1.1 }, { fx: "ascii", cell: 13 }, { fx: "bloom", intensity: 0.6, threshold: 0.45, tint: "#c8ffd8" }, { fx: "crt", curvature: 0.2, grille: 0.2 }] },
+  terminal: { doc: "Terminal à phosphore vert : la scène en caractères ASCII sur écran cathodique", fx: [{ fx: "couleur", contrast: 1.1 }, { fx: "ascii", cell: 13, color: "encre", ink: "#4dff88", paper: "#07100a" }, { fx: "bloom", intensity: 0.6, threshold: 0.45, tint: "#c8ffd8" }, { fx: "crt", curvature: 0.2, grille: 0.2 }] },
   coucher: { doc: "Carte de dégradé coucher de soleil, halo", fx: [{ fx: "degrade", stops: "coucher" }, { fx: "halo", intensity: 0.25 }] },
 };
 

@@ -108,6 +108,28 @@ vec3 kaTap(vec2 uv, vec4 Q) {
   float t = dth(floor(gpx(uv) / max(Q.w, 1.0)), Q.z) - 0.5;
   return clamp(floor(c * lv + 0.5 + t * Q.x) / lv, 0.0, 1.0);
 }`,
+  asciiCell: /* glsl */ `
+// Niveau d'une position (px de grille), 0 = case vide : lumière recentrée (contraste), inversion, puis proximité
+// (depth : le proche s'épaissit, le lointain s'amincit) et ciel (sky : vide par défaut). P0 = (ligne, contraste, depth, sky).
+float asciiLevel(vec2 p, vec4 P0, float inv) {
+  vec2 u = pxUv(p);
+  float l = clamp((tone(luma(tapIn(u))) - 0.5) * P0.y + 0.5, 0.0, 1.0);
+  if (inv > 0.5) l = 1.0 - l;
+  vec4 d = dataAt(u);
+  if (isBg(d)) return l * P0.w;
+  float near = clamp(1.6 - d.z * uDepthK * 0.8, 0.0, 1.0);
+  return l * mix(1.0, 0.25 + near, P0.z);
+}
+// Grille de l'effet ascii : taille d'une case (px de grille) et première case de la table d'état (une case de marge).
+vec2 asciiCs(vec4 P0) { return vec2(max(2.0, floor(P0.x * ${GLYPH_ASPECT.toFixed(4)} + 0.5)), P0.x); }
+vec2 asciiOrigin(vec2 grid, vec2 cs) { return floor(grid / cs) - 1.0; }
+// Niveau moyen d'une case : 3 × 3 prises réparties (un détail fin ne fait plus basculer la case à lui seul).
+float asciiCellLevel(vec2 id, vec2 cs, vec4 P0, float inv) {
+  float s = 0.0;
+  for (int i = 0; i < 3; i++)
+    for (int j = 0; j < 3; j++) s += asciiLevel((id + (vec2(float(i), float(j)) + 0.5) / 3.0) * cs, P0, inv);
+  return s / 9.0;
+}`,
   iron: /* glsl */ `
 vec3 iron(float t) {
   t = clamp(t, 0.0, 1.0) * 5.0;
@@ -121,7 +143,7 @@ vec3 iron(float t) {
 };
 
 /** Fonctions partagées requises par effet. */
-const NEEDS: Record<string, string[]> = { "kuwahara-aniso": ["kaTap"], trichromie: ["sep"], riso: ["sep"], neon: ["geoEdge"], vitrail: ["geoEdge"], thermique: ["iron"] };
+const NEEDS: Record<string, string[]> = { "kuwahara-aniso": ["kaTap"], trichromie: ["sep"], riso: ["sep"], neon: ["geoEdge"], vitrail: ["geoEdge"], thermique: ["iron"], ascii: ["asciiCell"] };
 
 export const FX_GLSL: Record<string, string> = {
   "kuwahara-aniso": /* glsl */ `
@@ -695,20 +717,10 @@ vec3 fx_kaleido(vec2 uv, vec3 c, vec4 P[2]) {
   return tapIn(u);
 }`,
   ascii: /* glsl */ `
-// Niveau d'une position (px de grille), 0 = case vide : lumière recentrée (contraste), inversion, puis proximité
-// (depth : le proche s'épaissit, le lointain s'amincit) et ciel (sky : vide par défaut). P0 = (ligne, contraste, depth, sky).
-float asciiLevel(vec2 p, vec4 P0, float inv) {
-  vec2 u = pxUv(p);
-  float l = clamp((tone(luma(tapIn(u))) - 0.5) * P0.y + 0.5, 0.0, 1.0);
-  if (inv > 0.5) l = 1.0 - l;
-  vec4 d = dataAt(u);
-  if (isBg(d)) return l * P0.w;
-  float near = clamp(1.6 - d.z * uDepthK * 0.8, 0.0, 1.0);
-  return l * mix(1.0, 0.25 + near, P0.z);
-}
-// G : atlas des caractères (glyphs.ts), rangés du moins au plus encré, P[3] = (nombre, colonnes, lignes).
-vec3 fx_ascii(vec2 uv, vec3 c0, vec4 P[4], sampler2D G) {
-  vec2 cs = vec2(max(2.0, floor(P[0].x * ${GLYPH_ASPECT.toFixed(4)} + 0.5)), P[0].x);
+// G : atlas des caractères (glyphs.ts), rangés du moins au plus encré, P[3] = (nombre, colonnes, lignes) ;
+// S : table d'état (une case = un texel : caractère retenu, niveau).
+vec3 fx_ascii(vec2 uv, vec3 c0, vec4 P[4], sampler2D G, sampler2D S) {
+  vec2 cs = asciiCs(P[0]);
   vec2 q = gpx(uv) / cs;
   vec2 id = floor(q);
   vec2 f = q - id;
@@ -716,10 +728,10 @@ vec3 fx_ascii(vec2 uv, vec3 c0, vec4 P[4], sampler2D G) {
   vec2 o = 0.25 * cs;
   vec2 a = ctr - o, b = ctr + o, e = ctr + vec2(o.x, -o.y), g = ctr + vec2(-o.x, o.y);
   float inv = P[2].w;
-  float l = 0.25 * (asciiLevel(a, P[0], inv) + asciiLevel(b, P[0], inv) + asciiLevel(e, P[0], inv) + asciiLevel(g, P[0], inv));
   vec3 src = 0.25 * (tapIn(pxUv(a)) + tapIn(pxUv(b)) + tapIn(pxUv(e)) + tapIn(pxUv(g)));
   float N = P[3].x, cols = P[3].y, rows = P[3].z;
-  float gi = min(floor(l * N), N - 1.0);
+  // caractère de la case : table d'état (passe annexe « cells », stable d'une image à l'autre)
+  float gi = clamp(texelFetch(S, ivec2(id - asciiOrigin(uGrid, cs)), 0).r, 0.0, N - 1.0);
   float cx = mod(gi, cols), cy = floor(gi / cols);
   // atlas : ligne 0 en haut de l'image (v = 1) ; dérivées prises sur la grille continue (pas de saut de mip aux bords)
   vec2 sc = vec2(1.0 / cols, 1.0 / rows);
@@ -727,6 +739,7 @@ vec3 fx_ascii(vec2 uv, vec3 c0, vec4 P[4], sampler2D G) {
   float k = textureGrad(G, at, dFdx(q) * sc, dFdy(q) * sc).a;
   // couleur de l'image : teinte de la case portée à pleine lumière (la densité dit déjà la lumière)
   vec3 img = src / max(max(src.r, max(src.g, src.b)), 0.2);
+  img = clamp(mix(vec3(luma(img)), img, 1.35), 0.0, 1.0); // traits fins : couleur un peu relevée pour rester lisible
   vec3 ink = P[1].w > 0.5 ? (inv > 0.5 ? src * 0.75 : img) : P[1].rgb;
   return mix(P[2].rgb, ink, k);
 }`,
@@ -796,7 +809,7 @@ export function passFragment(pass: Pick<PlanPass, "stages" | "aux">): string {
     uni.push(`uniform vec4 uF${k}[${def.slots}];`, `uniform vec4 uM${k}[2];`);
     const withAux = pass.aux && k === 0;
     if (def.glyphs) uni.push(`uniform sampler2D tG${k};`);
-    const extra = withAux ? ", tAux" : def.glyphs ? `, tG${k}` : "";
+    const extra = (def.glyphs ? `, tG${k}` : "") + (withAux ? ", tAux" : "");
     body.push(`  { float m = fxMask(uv, uM${k}[0], uM${k}[1]); if (m > 0.0) c = mix(c, ${fnName(s.fx)}(uv, c, uF${k}${extra}), m); }`);
   });
   if (pass.aux) uni.push("uniform sampler2D tAux;");
@@ -812,6 +825,36 @@ export function passFragment(pass: Pick<PlanPass, "stages" | "aux">): string {
     ...body,
     "  outColor = vec4(clamp(c, 0.0, 1.0), 1.0);",
     "}",
+  ].join("\n");
+}
+
+/**
+ * Passe annexe « cells » de l'effet ascii : une case de la grille = un texel. Caractère de la case d'après son niveau
+ * moyen, avec hystérésis : la case garde le caractère de l'image précédente tant que le niveau reste à moins d'un
+ * tiers de cran de sa plage (fini le scintillement aux transitions, au vent ou pendant l'affinage du rendu).
+ * Sortie : r = caractère (rang dans l'atlas), g = niveau.
+ */
+export function cellsFragment(): string {
+  return [
+    PASS_HEAD,
+    "uniform vec4 uF0[4];\nuniform sampler2D tPrev;\nuniform vec2 uPrevGrid;\nuniform float uPrevOk;",
+    HELPERS,
+    SHARED.asciiCell,
+    `void main() {
+  vec2 cs = asciiCs(uF0[0]);
+  vec2 id = asciiOrigin(uGrid, cs) + floor(gl_FragCoord.xy);
+  float N = uF0[3].x;
+  float x = asciiCellLevel(id, cs, uF0[0], uF0[2].w) * N;
+  float gi = min(floor(x), N - 1.0);
+  if (uPrevOk > 0.5) {
+    vec2 pt = id - asciiOrigin(uPrevGrid, cs);
+    if (all(greaterThanEqual(pt, vec2(0.0))) && all(lessThan(pt, vec2(textureSize(tPrev, 0))))) {
+      float g0 = texelFetch(tPrev, ivec2(pt), 0).r;
+      if (g0 <= N - 1.0 && x > g0 - 0.35 && x < g0 + 1.35) gi = g0;
+    }
+  }
+  outColor = vec4(gi, x / N, 0.0, 1.0);
+}`,
   ].join("\n");
 }
 
