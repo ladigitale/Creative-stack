@@ -58,6 +58,9 @@ describe("procgen : pile de post-traitement — validation", () => {
     expect(F[11]).toBe(1);
     expect(F.slice(12, 15)).toEqual([95, 16, 6]);
     expect(b.fx).toBe("couleur");
+    // défaut : couleur de la scène ; le préréglage terminal garde une encre verte
+    expect(packFx(resolvePost([{ fx: "ascii" }])[0]).F[7]).toBe(1);
+    expect(packFx(resolvePost("terminal")[1]).F[7]).toBe(0);
     const src = passFragment({ stages: [{ index: 0, fx: "couleur" }, { index: 1, fx: "ascii" }] });
     expect(src).toContain("uniform sampler2D tG1;");
     expect(src).toContain("fx_ascii(uv, c, uF1, tG1)");

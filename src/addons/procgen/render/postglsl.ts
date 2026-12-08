@@ -727,6 +727,7 @@ vec3 fx_ascii(vec2 uv, vec3 c0, vec4 P[4], sampler2D G) {
   float k = textureGrad(G, at, dFdx(q) * sc, dFdy(q) * sc).a;
   // couleur de l'image : teinte de la case portée à pleine lumière (la densité dit déjà la lumière)
   vec3 img = src / max(max(src.r, max(src.g, src.b)), 0.2);
+  img = clamp(mix(vec3(luma(img)), img, 1.35), 0.0, 1.0); // traits fins : couleur un peu relevée pour rester lisible
   vec3 ink = P[1].w > 0.5 ? (inv > 0.5 ? src * 0.75 : img) : P[1].rgb;
   return mix(P[2].rgb, ink, k);
 }`,
