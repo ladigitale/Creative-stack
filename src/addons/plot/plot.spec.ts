@@ -88,6 +88,15 @@ describe("normalizeSpec", () => {
 });
 
 describe("buildChart", () => {
+  it("barres horizontales : les libellés de l'axe des valeurs ne se chevauchent pas", () => {
+    const pts = Array.from({ length: 15 }, (_, i) => ({ s: `S${i}`, r: (i + 1) / 15 }));
+    const m = buildChart(normalizeSpec({ type: "barh", x: "s", y: "r", format: { y: "percent" } }).spec, pts, 1300, 400);
+    const ticks = m.xAxis!.ticks;
+    const ecart = ticks[1].pos - ticks[0].pos;
+    expect(ticks.length).toBeLessThanOrEqual(12);
+    expect(ecart).toBeGreaterThan(Math.max(...ticks.map((t) => t.label.length)) * 6.5);
+  });
+
   it("ligne : séries multiples, axes, légende, survol au plus proche", () => {
     const m = buildChart(normalizeSpec({ type: "line", x: "m", y: ["ca", "marge"] }).spec, rows, 400, 200);
     expect(m.legend.map((l) => l.name)).toEqual(["ca", "marge"]);

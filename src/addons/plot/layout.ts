@@ -1,4 +1,4 @@
-import { arcPath, band, linePath, linear, makeFormatter, niceTicks, parseDate, ticksIn, timeTicks, type Formatter } from "./scales";
+import { arcPath, band, fitTickCount, linePath, linear, makeFormatter, niceTicks, parseDate, ticksIn, timeTicks, type Formatter } from "./scales";
 import { field, type PlotSpec } from "./spec";
 
 export type Row = Record<string, unknown>;
@@ -214,10 +214,11 @@ export function buildChart(specIn: PlotSpec, rowsIn: unknown, width: number, hei
   if (zeroBased) { vmin = Math.min(vmin, 0); vmax = Math.max(vmax, 0); }
   if (spec.yMin !== undefined) vmin = spec.yMin;
   if (spec.yMax !== undefined) vmax = spec.yMax;
-  const vt = niceTicks(vmin, vmax, Math.max(2, Math.round((horizontal ? W : H) / 55)));
+  const fy = makeFormatter(spec.format?.y, locale);
+  // Barres horizontales : les valeurs sont sur l'axe du bas, leurs libellés se suivent sur une ligne.
+  const vt = niceTicks(vmin, vmax, horizontal ? fitTickCount(vmin, vmax, W, fy, 80) : Math.max(2, Math.round(H / 55)));
   const vdom: [number, number] = [spec.yMin ?? vt.domain[0], spec.yMax ?? vt.domain[1]];
   const vticks = vt.ticks.filter((t) => t >= vdom[0] - 1e-9 && t <= vdom[1] + 1e-9);
-  const fy = makeFormatter(spec.format?.y, locale);
 
   /* ---- marges ---- */
   const labelPx = (labels: string[]) => Math.max(0, ...labels.map((l) => l.length)) * 6.3 + 10;
@@ -265,9 +266,10 @@ export function buildChart(specIn: PlotSpec, rowsIn: unknown, width: number, hei
       ticks = timeTicks(lo, hi, Math.max(2, Math.round(iw / 90)));
       xFmt = makeFormatter(spec.format?.x ?? "auto-date", locale, ticks.length > 1 ? ticks[1] - ticks[0] : hi - lo);
     } else {
-      const nt = niceTicks(lo, hi, Math.max(2, Math.round(iw / 70)));
+      const n = fitTickCount(lo, hi, iw, xFmt, 70);
+      const nt = niceTicks(lo, hi, n);
       dom = spec.type === "scatter" ? nt.domain : [lo, hi];
-      ticks = ticksIn(dom[0], dom[1], Math.max(2, Math.round(iw / 70)));
+      ticks = ticksIn(dom[0], dom[1], n);
     }
     const xs2 = linear(dom, cRange);
     cScale = (p) => xs2(xNum(kind, p.xv));

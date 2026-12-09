@@ -39,6 +39,21 @@ export function niceTicks(min: number, max: number, count = 5): { domain: [numbe
   return { domain: [ticks[0], ticks[ticks.length - 1]], ticks };
 }
 
+/**
+ * Nombre de graduations pour un axe horizontal : chaque libellé, posé côte à côte, garde sa largeur
+ * (estimée à 7 px par caractère en 11 px, plus 24 px d'écart), et jamais moins de `perTick` px entre deux graduations.
+ */
+export function fitTickCount(min: number, max: number, length: number, label: (v: number) => string, perTick = 55): number {
+  let count = Math.max(2, Math.round(length / perTick));
+  while (count > 2) {
+    const { ticks } = niceTicks(min, max, count);
+    const widest = Math.max(...ticks.map((v) => label(v).length)) * 7 + 24;
+    if (Math.max(widest, perTick) * (ticks.length - 1) <= length) break;
+    count--;
+  }
+  return count;
+}
+
 /** Graduations dans un domaine fixe (sans l'élargir). */
 export function ticksIn(min: number, max: number, count = 5): number[] {
   const step = niceStep(max - min, count);
