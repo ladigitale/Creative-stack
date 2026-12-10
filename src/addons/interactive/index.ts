@@ -22,6 +22,8 @@ export { SonicMatrix } from "./matrix";
 export { SonicNotify, toMessages, escapeText, type NotifyMessage } from "./notify";
 export { SonicCssVars, isSafeVar } from "./css-vars";
 export { SonicSlider } from "./slider";
+export { SonicDrag, SonicDrop } from "./drag";
+export { pickDropZone, dropStateFor, dropMessage, type DropZoneInfo, type DropState } from "./drag-core";
 
 /** `sonic-if` (mode attributs) et `sonic-value` (`format`) sur Concorde classique. */
 import "../../shared/concorde-compat";
@@ -37,3 +39,4 @@ import "./matrix";
 import "./notify";
 import "./css-vars";
 import "./slider";
+import "./drag";

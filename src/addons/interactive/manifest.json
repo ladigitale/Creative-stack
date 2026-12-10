@@ -500,6 +500,79 @@
           "description": "valeur montrée tant que le DP n'en a pas (défaut d'un paramètre jamais réglé)"
         }
       }
+    },
+    {
+      "name": "sonic-drag",
+      "description": "Rend son contenu déplaçable vers un sonic-drop du même group (agenda, tri, tableau kanban). Au dépôt sur une zone libre, envoie {type, payload: {from: drag-id, to: drop-id}} au store target. Souris : glisser au-delà de 5 px (sinon le clic passe) ; tactile : appui long puis glisser. Pendant le glisser : l'origine reste en place estompée, une étiquette suit le pointeur avec label et la destination (« → Jeudi · 14 h ») ou le refus ; zones disponibles en pointillé, zone survolée en accent, zone refusée en rouge ; Échap ou relâcher ailleurs annule ; défilement automatique près des bords. Le clic qui suit un glisser est absorbé.",
+      "props": {
+        "drag-id": {
+          "type": "string",
+          "description": "identifiant envoyé dans payload.from (lier par ::drag-id dans une liste)"
+        },
+        "group": {
+          "type": "string",
+          "description": "seules les sonic-drop du même group acceptent l'élément"
+        },
+        "label": {
+          "type": "string",
+          "description": "texte de l'étiquette qui suit le pointeur"
+        },
+        "origin": {
+          "type": "string",
+          "description": "drop-id de la zone qui contient l'élément (affiche « Position d'origine » au survol)"
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "non déplaçable (ex. créneau d'un autre)"
+        },
+        "target": {
+          "type": "string",
+          "description": "store qui reçoit l'action au dépôt"
+        },
+        "type": {
+          "type": "string",
+          "description": "type de l'action (défaut drop)"
+        },
+        "hold-delay": {
+          "type": "number",
+          "description": "appui long tactile avant le glisser, en ms (défaut 250)"
+        },
+        "hint": {
+          "type": "string",
+          "description": "message hors zone (défaut « Glisse sur un créneau libre »)"
+        },
+        "origin-label": {
+          "type": "string"
+        },
+        "blocked-label": {
+          "type": "string",
+          "description": "message sur une zone refusée (défaut « Impossible ici »)"
+        }
+      }
+    },
+    {
+      "name": "sonic-drop",
+      "description": "Zone de dépôt d'un sonic-drag du même group : drop-id envoyé dans payload.to, label affiché dans l'étiquette du glisser, disabled refuse le dépôt en le montrant (rouge, disabled-label). Apparence gérée pendant le glisser (pointillé, accent, refus), rien à styler.",
+      "props": {
+        "drop-id": {
+          "type": "string"
+        },
+        "group": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "ex. « Jeudi · 14 h »"
+        },
+        "disabled": {
+          "type": "boolean",
+          "description": "zone pleine ou interdite"
+        },
+        "disabled-label": {
+          "type": "string",
+          "description": "raison du refus (« Créneau de Paul »)"
+        }
+      }
     }
   ]
 }

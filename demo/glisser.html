@@ -1,0 +1,25 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Glisser-déposer : sonic-drag / sonic-drop</title>
+  <script type="module" src="./glisser.ts"></script>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; font-size: 14px; }
+    main { padding: 16px; }
+    .grid { display: grid; grid-template-columns: repeat(3, 180px); gap: 6px; }
+    sonic-drop { height: 64px; border: 1px solid #ddd; border-radius: 6px; padding: 4px; box-sizing: border-box; }
+    .card { height: 100%; border-radius: 4px; background: #1f2a44; color: #fff; padding: 6px 8px; box-sizing: border-box; cursor: grab; }
+    .full { background: #888; }
+  </style>
+</head>
+<body>
+  <sonic-theme>
+    <main>
+      <p id="log">Glisse la carte bleue vers une case libre.</p>
+      <div class="grid" id="grid"></div>
+    </main>
+  </sonic-theme>
+</body>
+</html>
