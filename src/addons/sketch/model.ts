@@ -347,6 +347,12 @@ export function strokePath(s: Stroke): number[] {
   return path;
 }
 
+/** Même tracé pour un trait copié (mêmes points, autre pinceau) : la courbe n'est pas recalculée. */
+export function sharePath(from: Stroke, to: Stroke): void {
+  const hit = pathCache.get(from);
+  if (hit && from.pts === to.pts && from.curve === to.curve && from.brush.size === to.brush.size) pathCache.set(to, hit);
+}
+
 /**
  * Catmull-Rom centripète (alpha 0,5 : ni boucle ni pointe parasite) par les points `pts` (`[x, y, p, …]`), un
  * point tous les `step` environ ; pression interpolée de même. Les extrémités sont prolongées en miroir.

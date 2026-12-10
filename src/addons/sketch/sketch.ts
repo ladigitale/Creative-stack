@@ -13,7 +13,7 @@ import {
   Doc, MAX_POINTS_PER_STROKE, MAX_ZOOM, MIN_ZOOM, compactStroke, contentBBox, fitCurvePoints, strokePath, fitView, makeBrush, sanitizeView, strokeBBox, strokeHit, strokeMargin,
   toScreen, toWorld, visibleRect, sanitizeBlend, DEFAULT_VIEW, type BlendMode, type Stroke, type StrokeBrush, type View,
 } from "./model";
-import { blitBlend, clearDisc, compositeOf, fillDisc, drawStamp, drawStroke, drawStrokes, punch, scratchFor, type Surface } from "./render";
+import { blitBlend, clearDisc, compositeOf, fillDisc, drawStamp, drawStroke, drawStrokes, punch, scratchFor, shareStamps, type Surface } from "./render";
 import { intersects } from "../vector/geometry";
 import { LayerWorker, sameView, type LayerResult } from "./layer-worker";
 import { StrokeStamper } from "./stamps";
@@ -22,6 +22,9 @@ import { ROTATE_STEP, ViewGestures, invert, multiply, viewMatrix } from "../../s
 import { isSolid, shapeHit, solidRadius, strokeOutline } from "./merge";
 import { FLAT_EDITS, MAX_FLAT_VERTICES, deleteFlat, editFlat, recolorManyFlat, eraseFlat, fadeFlat, flatBBox, flatVertices, paintFlat, recolorFlat, safeBoolean, type Backdrop, type FlatEdit, type Region } from "./flat";
 import { allRegions, regionAt, selectionInfo, similarRegions, type SelectionInfo } from "./select";
+import {
+  PAPER_TOLERANCE, coverage, coverageOutline, inkWeight, isPainted, isPaper, paintedAt, recolorStrokes, referenceStroke, similarStrokes, strokeColor, visibleCells,
+} from "./paint-select";
 import { PassDetector, splitPasses } from "./turns";
 import { HEAVY_VERTICES, PIECE_BUDGET_MS, StrokeFlattener, capDisc, type Joint, type Target } from "./flatten-inc";
 import { deriveColor, parseColor, toCss, type Rgba } from "./flat-color";
@@ -35,7 +38,7 @@ import {
 import { ViewSync } from "../../shared/view-sync";
 import { pickColorAt, readCanvasPixel, type Pixel } from "../../shared/pick";
 import { safeMediaUrl } from "../../shared/media/urls";
-import { centerline, multiArea, multiBBox, pathToMulti, simplifyMulti, type Multi, type Pt } from "../vector";
+import { centerline, multiArea, multiBBox, pathToMulti, simplifyMulti, type BBox, type Multi, type Pt, unionBBox } from "../vector";
 import { applyAffine } from "../../shared/frame-geometry";
 
 /** Exports dont l’URL `blob:` reste valide (`last` et les précédents). */
@@ -68,10 +71,15 @@ const isColorEdit = (op: SketchEdit): op is "palette" | "levels" | "gradient" =>
  * `latencyMs` délai entre la demande et l'arrivée de l'image (transferts et attente compris), `applyMs` temps
  * pour la poser sur la page, `stamps` empreintes dessinées.
  */
+/** Partie visible des traits peints sélectionnés : aire visible par trait (cases), contour, couleurs dominantes. */
+type PaintedSelection = { cells: Map<number, number>; cellArea: number; bbox: BBox; outline: [number, number][][]; colors: string[] };
+
 export type SketchRenderState = {
   mode: RenderMode; live: boolean; engine: string; ms: number;
   batches?: number; switches?: number; msaa?: boolean;
   jsMs?: number; gpuMs?: number | null; latencyMs?: number; applyMs?: number; stamps?: number;
+  /** Dernier redessin partiel (recoloration, annulation) : durée (ms) et traits redessinés dans la zone. */
+  patch?: { ms: number; strokes: number };
 };
 /** `auto` : worker + carte graphique (2D si indisponible) ; `gpu` : idem ; `cpu` : worker en 2D ; `direct` : fil principal. */
 export type RenderMode = "auto" | "gpu" | "cpu" | "direct";
@@ -149,8 +157,10 @@ export type SketchState = {
  * ce que sait faire `sonic-paint` (pointes personnalisées par `tip` / `tip-from`, angle, dispersion…).
  * `tool="pick"` (ou Alt + clic) est une pipette : la couleur vue sous le point, même née d'une fusion, devient
  * celle du pinceau (écrite aussi dans `brush-from`). `tool="select"` sélectionne la région d'aplat sous le point (Maj :
- * ajouter / retirer), `tool="select-color"` toutes les régions de cette couleur (`tolerance`, `contiguous`) ;
- * une couleur choisie ensuite (`brush-from.color`) recolore la sélection, Suppr la retire, Échap la vide.
+ * ajouter / retirer), `tool="select-color"` toutes les régions de cette couleur (`tolerance`, `contiguous`) ; sur un
+ * dessin peint, les traits de la couleur vue (reliés au point avec `select`, voir paint-select.ts) ; une couleur
+ * choisie ensuite (`brush-from.color`) recolore la sélection (relativement pour les traits peints : le modelé
+ * reste), Suppr la retire, Échap la vide.
  * `tool="erase"` est une gomme au pinceau courant (trou exact ou estompé dans les aplats, masque sur les traits non aplatis ; en empreintes pour une pointe ou un bord doux). Commandes par `control` (compteurs) : `undo`, `redo`, `clear`,
  * `save` (SVG), `savePng`, `fit`, `reset`, `zoomIn`, `zoomOut`, `rotateLeft`, `rotateRight`, `straighten`.
  * Vue pilotée par `view-from` ({x, y, zoom, rotation}).
@@ -311,8 +321,8 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
   /** Tremblement du tracé 0..1 (contours vivants ; voir `BrushSettings.tremble`). Aussi en direct dans `brush-from`. */
   @property({ type: Number }) tremble = 0;
   /**
-   * `paint`, `erase` (gomme au pinceau courant), `pick` (pipette), `select` (régions d'aplat au clic), `select-color` (régions
-   * d'une couleur) ou `hand` (déplacer la vue).
+   * `paint`, `erase` (gomme au pinceau courant), `pick` (pipette), `select` (région d'aplat au clic, ou traits peints
+   * reliés de la couleur vue), `select-color` (régions ou traits peints d'une couleur) ou `hand` (déplacer la vue).
    */
   @property({ type: String }) tool = "paint";
   /** Sélection par couleur : écart de couleur accepté (OKLab ×100 ; 0 = couleur exacte, ~2 à peine visible). */
@@ -492,6 +502,12 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
   private dismissDown: { p: { x: number; y: number }; e: PointerEvent; pen: ReturnType<typeof readPen>; barrel: boolean } | null = null;
   /** Régions d'aplat sélectionnées (par référence : une région remplacée sort de la sélection). */
   private selected = new Set<Region>();
+  /** Traits peints sélectionnés (par identifiant : un trait recoloré ou rétabli par l'annulation y reste). */
+  private selectedStrokes = new Set<number>();
+  private selCache: { key: string; value: PaintedSelection | null } | null = null;
+  /** Mesures : dernière recoloration (calcul, ms) et dernier redessin partiel. */
+  lastRecolorMs = 0;
+  private lastPatch: { ms: number; strokes: number } | null = null;
   private selectStart: { x: number; y: number } | null = null;
   /** Dernière couleur prélevée à la pipette (#rrggbb). */
   private picked: string | null = null;
@@ -711,7 +727,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
       this.layer = null; this.layerDirty = true; this.compose(); this.publish();
     }
     if (c.has("background") || c.has("checker") || c.has("checkerSize")) this.compose();
-    if (c.has("tool") && c.get("tool") !== undefined && this.tool !== "select" && this.tool !== "select-color" && this.selected.size) { this.selected.clear(); this.drawOverlay(); }
+    if (c.has("tool") && c.get("tool") !== undefined && this.tool !== "select" && this.tool !== "select-color" && this.hasSelection()) { this.clearSelection(); this.drawOverlay(); }
     if (c.has("tool") || c.has("color") || c.has("size")) this.publish();
     if (c.has("persist")) void this.openLibrary();
   }
@@ -740,11 +756,11 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
       this.live = { ...(v && typeof v === "object" ? (v as Record<string, unknown>) : {}), ...(this.live.tip !== undefined && this.tipFrom ? { tip: this.live.tip } : {}) };
       // Outil de sélection : une couleur choisie (palette, nuancier) recolore la sélection.
       const tool = this.currentTool();
-      if ((tool === "select" || tool === "select-color") && this.selected.size && typeof this.live.color === "string" && this.live.color !== before) {
+      if ((tool === "select" || tool === "select-color") && this.hasSelection() && typeof this.live.color === "string" && this.live.color !== before) {
         this.recolor(this.live.color);
         return;
       }
-      if (tool !== "select" && tool !== "select-color" && this.selected.size) { this.selected.clear(); this.drawOverlay(); }
+      if (tool !== "select" && tool !== "select-color" && this.hasSelection()) { this.clearSelection(); this.drawOverlay(); }
       this.publish();
     }));
     if (this.renderFrom) this.unsubs.push(listenDp(this.renderFrom, (v) => {
@@ -1052,6 +1068,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     const st = this.lastLayerStats;
     return {
       mode: this.effMode(), live: this.effLive(), engine: this.lastLayerEngine, ms: Math.round(this.lastLayerMs),
+      ...(this.lastPatch ? { patch: this.lastPatch } : {}),
       ...(st && this.lastLayerEngine === "gl" ? {
         batches: st.batches, switches: st.switches, msaa: st.msaa, stamps: st.stamps,
         ...(st.jsMs !== undefined ? { jsMs: Math.round(st.jsMs) } : {}),
@@ -1178,17 +1195,19 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     const shown = this.pending ? this.pending.fresh : this.selected;
     ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
     this.drawBrushCursor(ctx);
-    if (!shown.size) return;
+    // Traits peints : contour de leur partie visible (calculé une fois par sélection et contenu).
+    const painted = this.paintedSelectionView();
+    if (!shown.size && !painted) return;
     const path = new Path2D();
-    for (const r of shown) {
-      for (const poly of r.shape) for (const ring of poly) {
-        ring.forEach(([x, y], i) => {
-          const [sx, sy] = toScreen(this.view, x, y, w, h);
-          if (i === 0) path.moveTo(sx, sy); else path.lineTo(sx, sy);
-        });
-        path.closePath();
-      }
-    }
+    const ring = (pts: Pt[]) => {
+      pts.forEach(([x, y], i) => {
+        const [sx, sy] = toScreen(this.view, x, y, w, h);
+        if (i === 0) path.moveTo(sx, sy); else path.lineTo(sx, sy);
+      });
+      path.closePath();
+    };
+    for (const r of shown) for (const poly of r.shape) for (const rg of poly) ring(rg);
+    if (painted) for (const loop of painted.outline) ring(loop);
     ctx.lineJoin = "round";
     ctx.lineWidth = 3;
     ctx.strokeStyle = "rgba(255,255,255,0.9)";
@@ -1296,6 +1315,95 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     this.publish();
   }
 
+  /**
+   * Après un changement du dessin dont l'état d'avant est `before` : si la couche montre exactement cet état pour
+   * la vue courante (rendu 2D), seule la zone des traits changés est redessinée ; sinon toute la couche.
+   */
+  private invalidateChanged(before: Stroke[]): void {
+    if (this.pending && (this.pending.base !== this.doc.strokes || this.pending.len !== this.doc.strokes.length)) this.pending = null;
+    if (!this.redrawChanged(before)) { this.invalidate(); return; }
+    this.pruneSelection();
+    this.compose();
+    this.publish();
+    this.publishRender();
+  }
+
+  /**
+   * Redessin partiel : la zone (pixels de l'appareil) des traits ajoutés, retirés ou remplacés est vidée, son fond
+   * reposé, puis les traits qui la touchent y sont redessinés dans l'ordre, au pixel près comme un rendu complet.
+   * Faux si la couche ne s'y prête pas (en retard, rendue par la carte graphique, aperçu, geste en cours, ordre des
+   * traits changé, zone presque aussi grande que la toile).
+   */
+  private redrawChanged(before: Stroke[]): boolean {
+    const after = this.doc.strokes;
+    if (before === after) return !this.layerDirty;
+    const layer = this.layer;
+    if (!layer || this.layerDirty || this.pending || this.prog || this.stroke || this.deferRender || this.readyLayer || this.layerWorker.wanted) return false;
+    if (!sameView(this.layerView, this.view) || (this.lastLayerEngine !== "direct" && this.lastLayerEngine !== "2d")) return false;
+    const t0 = performance.now();
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    const grow = (st: Stroke) => {
+      const pad = (st.brush.size || 0) * (0.25 + 0.5 * (st.brush.sizeJitter || 0));
+      x0 = Math.min(x0, st.bbox.x - pad); y0 = Math.min(y0, st.bbox.y - pad);
+      x1 = Math.max(x1, st.bbox.x + st.bbox.w + pad); y1 = Math.max(y1, st.bbox.y + st.bbox.h + pad);
+    };
+    if (before.length === after.length) {
+      for (let i = 0; i < after.length; i++) if (before[i] !== after[i]) { grow(before[i]); grow(after[i]); }
+    } else {
+      // Ajouts et retraits seulement : les traits communs gardent leur ordre.
+      const inA = new Set(after), inB = new Set(before);
+      let j = 0;
+      for (const st of before) {
+        if (!inA.has(st)) { grow(st); continue; }
+        while (j < after.length && !inB.has(after[j])) grow(after[j++]);
+        if (after[j++] !== st) return false;
+      }
+      while (j < after.length) { if (inB.has(after[j])) return false; grow(after[j++]); }
+    }
+    if (!Number.isFinite(x0)) return true;
+    const { w, h, dpr } = this.dims();
+    const view = this.layerView;
+    let sx0 = Infinity, sy0 = Infinity, sx1 = -Infinity, sy1 = -Infinity;
+    for (const [wx, wy] of [[x0, y0], [x1, y0], [x0, y1], [x1, y1]]) {
+      const [sx, sy] = toScreen(view, wx, wy, w, h);
+      sx0 = Math.min(sx0, sx); sy0 = Math.min(sy0, sy); sx1 = Math.max(sx1, sx); sy1 = Math.max(sy1, sy);
+    }
+    const W = layer.width, H = layer.height;
+    const rx = Math.max(0, Math.floor(sx0 * dpr - 2)), ry = Math.max(0, Math.floor(sy0 * dpr - 2));
+    const rw = Math.min(W, Math.ceil(sx1 * dpr + 2)) - rx, rh = Math.min(H, Math.ceil(sy1 * dpr + 2)) - ry;
+    if (rw <= 0 || rh <= 0) return true;
+    if (rw * rh > 0.6 * W * H) return false;
+    let patch = this.patchCanvas;
+    if (!patch) patch = this.patchCanvas = document.createElement("canvas");
+    if (patch.width < rw || patch.height < rh) { patch.width = Math.max(patch.width, rw); patch.height = Math.max(patch.height, rh); }
+    const pctx = patch.getContext("2d");
+    const lctx = layer.getContext("2d");
+    if (!pctx || !lctx) return false;
+    pctx.setTransform(1, 0, 0, 1, 0, 0);
+    pctx.globalAlpha = 1;
+    pctx.globalCompositeOperation = "source-over";
+    pctx.clearRect(0, 0, rw, rh);
+    const bg = this.backgroundColor();
+    if (bg) { pctx.fillStyle = bg; pctx.fillRect(0, 0, rw, rh); }
+    // Mêmes coordonnées que la couche, décalées d'un nombre entier de pixels : le même rendu, au pixel près.
+    pctx.setTransform(dpr, 0, 0, dpr, -rx, -ry);
+    const [ax, ay] = toWorld(view, rx / dpr, ry / dpr, w, h), [bx, by] = toWorld(view, (rx + rw) / dpr, ry / dpr, w, h);
+    const [cx, cy] = toWorld(view, rx / dpr, (ry + rh) / dpr, w, h), [ex, ey] = toWorld(view, (rx + rw) / dpr, (ry + rh) / dpr, w, h);
+    const area = { x: Math.min(ax, bx, cx, ex), y: Math.min(ay, by, cy, ey), w: 0, h: 0 };
+    area.w = Math.max(ax, bx, cx, ex) - area.x; area.h = Math.max(ay, by, cy, ey) - area.y;
+    const n = drawStrokes({ ctx: pctx, w, h, view }, after, area);
+    lctx.save();
+    lctx.setTransform(1, 0, 0, 1, 0, 0);
+    lctx.globalAlpha = 1;
+    lctx.globalCompositeOperation = "source-over";
+    lctx.clearRect(rx, ry, rw, rh);
+    lctx.drawImage(patch, 0, 0, rw, rh, rx, ry, rw, rh);
+    lctx.restore();
+    this.lastPatch = { ms: Math.round(performance.now() - t0), strokes: n };
+    return true;
+  }
+  private patchCanvas: HTMLCanvasElement | null = null;
+
   private invalidate(): void {
     // Le dessin a changé sous l'aperçu (trait, annulation…) : l'aperçu ne vaut plus.
     if (this.pending && (this.pending.base !== this.doc.strokes || this.pending.len !== this.doc.strokes.length)) this.pending = null;
@@ -1346,9 +1454,9 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     if (this.nav.key(e)) { /* vue */ }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "z") { e.preventDefault(); e.shiftKey ? this.redo() : this.undo(); }
     else if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === "a") this.selectAll();
-    else if ((e.key === "Delete" || e.key === "Backspace") && this.selected.size && !this.readonly) this.deleteSelection();
+    else if ((e.key === "Delete" || e.key === "Backspace") && this.hasSelection() && !this.readonly) this.deleteSelection();
     else if (e.key === "Escape" && this.pending) this.cancelEdit();
-    else if (e.key === "Escape" && this.selected.size) this.deselect();
+    else if (e.key === "Escape" && this.hasSelection()) this.deselect();
     else return;
     e.preventDefault();
   };
@@ -1893,7 +2001,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
       const item: Stroke = { id, brush, pts: [], seed: 1, flat: regions, bbox: flatBBox(regions) };
       this.doc.replace([...strokes.slice(0, index), ...(regions.length ? [item] : []), ...strokes.slice(index + (top ? 1 : 0))]);
       this.importMark = { serial: this.doc.serial, rev: this.doc.rev };
-      if (replace && this.selected.size) { this.selected.clear(); this.drawOverlay(); }
+      if (replace && this.hasSelection()) { this.clearSelection(); this.drawOverlay(); }
       this.imported = { layers: layers.length, regions: regions.length, ms: Math.round(performance.now() - t0) };
       this.invalidate();
       this.dispatchEvent(new CustomEvent("sketch-import", { detail: this.imported, bubbles: true, composed: true }));
@@ -2230,8 +2338,10 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
 
 
   /**
-   * Clic de sélection (un glissé de plus de 6 px est ignoré) : la région sous le point, ou toutes celles de sa
-   * couleur ; Maj ajoute (ou retire, si tout y est déjà). Un clic dans le vide sans Maj vide la sélection.
+   * Clic de sélection (un glissé de plus de 6 px est ignoré) : la région d'aplat sous le point, ou toutes celles
+   * de sa couleur ; sans région sous le point, les traits peints de la couleur vue (voir paint-select.ts) : reliés
+   * au point avec `select`, dans tout le dessin avec `select-color` (sauf `contiguous`). Maj ajoute (ou retire, si
+   * tout y est déjà). Un clic dans le vide sans Maj vide la sélection.
    */
   private selectAt(p: { x: number; y: number }, additive: boolean): void {
     const start = this.selectStart;
@@ -2239,21 +2349,72 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     if (start && Math.hypot(p.x - start.x, p.y - start.y) > 6) return;
     const { w, h } = this.dims();
     const [x, y] = toWorld(this.view, p.x, p.y, w, h);
-    const hit = regionAt(this.doc.strokes, x, y, 3 / this.view.zoom);
-    const picked = !hit ? [] : this.currentTool() === "select-color"
+    const tol = 3 / this.view.zoom;
+    const byColor = this.currentTool() === "select-color";
+    const hit = regionAt(this.doc.strokes, x, y, tol);
+    const picked = !hit ? [] : byColor
       ? similarRegions(this.doc.strokes, hit, { tolerance: this.selectionTolerance(), contiguous: this.selectionContiguous() })
       : [hit];
-    if (!additive) this.selected = new Set(picked);
-    else if (picked.length && picked.every((r) => this.selected.has(r))) for (const r of picked) this.selected.delete(r);
-    else for (const r of picked) this.selected.add(r);
+    let painted: number[] = [];
+    if (!hit) {
+      const hits = paintedAt(this.doc.strokes, x, y, tol);
+      const ref = referenceStroke(hits, this.layerColorAt(p.x, p.y));
+      const c = ref && strokeColor(ref);
+      if (c) {
+        painted = similarStrokes(this.doc.strokes, c, hits, {
+          tolerance: this.selectionTolerance(),
+          contiguous: byColor ? this.selectionContiguous() : true,
+          paper: this.paperRgba(),
+          gap: 2 / this.view.zoom,
+        }).map((s) => s.id);
+      }
+    }
+    if (!additive) { this.selected = new Set(picked); this.selectedStrokes = new Set(painted); }
+    else if ((picked.length || painted.length) && picked.every((r) => this.selected.has(r)) && painted.every((id) => this.selectedStrokes.has(id))) {
+      for (const r of picked) this.selected.delete(r);
+      for (const id of painted) this.selectedStrokes.delete(id);
+    } else {
+      for (const r of picked) this.selected.add(r);
+      for (const id of painted) this.selectedStrokes.add(id);
+    }
     this.selectionChanged();
   }
 
-  /** Retire de la sélection les régions qui n'existent plus (remplacées par un trait, une gomme, annulées). */
+  /** Couleur affichée sous un point de l'écran (px CSS), lue dans la couche ; `null` si elle n'est pas à jour. */
+  private layerColorAt(sx: number, sy: number): Rgba | null {
+    const layer = this.layer;
+    if (!layer || this.layerDirty || !sameView(this.layerView, this.view)) return null;
+    const { dpr } = this.dims();
+    const px = readCanvasPixel(layer, sx * dpr, sy * dpr);
+    return px && px[3] > 0 ? [px[0] / 255, px[1] / 255, px[2] / 255, 1] : null;
+  }
+
+  /** Couleur du papier (fond), ou `null` (fond transparent). */
+  private paperRgba(): Rgba | null {
+    const bg = this.rgbaOf(this.backgroundColor());
+    return bg && bg[3] > 0 ? bg : null;
+  }
+
+  private hasSelection(): boolean {
+    return this.selected.size > 0 || this.selectedStrokes.size > 0;
+  }
+
+  private clearSelection(): void {
+    this.selected.clear();
+    this.selectedStrokes.clear();
+  }
+
+  /** Retire de la sélection les régions et les traits qui n'existent plus (remplacés, gommés, annulés). */
   private pruneSelection(): void {
-    if (!this.selected.size) return;
-    const present = new Set(allRegions(this.doc.strokes));
-    for (const r of [...this.selected]) if (!present.has(r)) this.selected.delete(r);
+    if (this.selected.size) {
+      const present = new Set(allRegions(this.doc.strokes));
+      for (const r of [...this.selected]) if (!present.has(r)) this.selected.delete(r);
+    }
+    if (this.selectedStrokes.size) {
+      const present = new Set<number>();
+      for (const s of this.doc.strokes) if (isPainted(s)) present.add(s.id);
+      for (const id of [...this.selectedStrokes]) if (!present.has(id)) this.selectedStrokes.delete(id);
+    }
   }
 
   private selectionChanged(): void {
@@ -2261,63 +2422,126 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     this.queueEdit();
     this.drawOverlay();
     this.publish();
-    this.dispatchEvent(new CustomEvent("sketch-select", { detail: selectionInfo(this.selected), bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent("sketch-select", { detail: this.selectionState(), bubbles: true, composed: true }));
   }
 
-  /** Sélectionne toutes les régions d'aplat. */
+  /** Traits peints sélectionnés (dans l'ordre du dessin). */
+  private selectedPainted(): Stroke[] {
+    return this.selectedStrokes.size ? this.doc.strokes.filter((s) => this.selectedStrokes.has(s.id) && isPainted(s)) : [];
+  }
+
+  /**
+   * Partie visible des traits sélectionnés (mise en cache par contenu et sélection) : couverture sur leur boîte,
+   * aire visible de chaque trait, contour (monde) pour les pointillés.
+   */
+  private paintedSelectionView(): PaintedSelection | null {
+    const sel = this.selectedPainted();
+    if (!sel.length) { this.selCache = null; return null; }
+    const key = `${this.doc.serial}|${this.doc.rev}|${this.selVersion}|${sel.length}|${sel[0].id}|${sel[sel.length - 1].id}`;
+    if (this.selCache?.key === key) return this.selCache.value;
+    let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
+    for (const s of sel) { x0 = Math.min(x0, s.bbox.x); y0 = Math.min(y0, s.bbox.y); x1 = Math.max(x1, s.bbox.x + s.bbox.w); y1 = Math.max(y1, s.bbox.y + s.bbox.h); }
+    const bbox = { x: x0, y: y0, w: x1 - x0, h: y1 - y0 };
+    const cov = coverage(this.doc.strokes, bbox, 320);
+    const all = visibleCells(cov);
+    const ids = new Set<number>();
+    const cells = new Map<number, number>();
+    this.doc.strokes.forEach((s, i) => { if (this.selectedStrokes.has(s.id)) { ids.add(i); cells.set(s.id, all.get(i) ?? 0); } });
+    const outline = coverageOutline(cov, (i) => ids.has(i), 3);
+    const colors = samplePalette(sel.map((s) => ({ rgba: strokeColor(s) ?? [0, 0, 0, 1], weight: (cells.get(s.id) ?? 0) + 1e-6 * inkWeight(s) })), 6).map((c) => toCss([c[0], c[1], c[2], 1]));
+    const value = { cells, cellArea: cov.cell * cov.cell, bbox, outline, colors };
+    this.selCache = { key, value };
+    return value;
+  }
+
+  /** État de la sélection : régions d'aplat et traits peints (nombre, couleurs dominantes, boîte, aire visible). */
+  private selectionState(): SelectionInfo {
+    const flat = selectionInfo(this.selected);
+    const painted = this.paintedSelectionView();
+    if (!painted) return flat;
+    let visible = 0;
+    for (const n of painted.cells.values()) visible += n;
+    const b = flat.bbox;
+    const pb = painted.bbox;
+    const bbox = b ? { x: Math.min(b.x, pb.x), y: Math.min(b.y, pb.y), w: Math.max(b.x + b.w, pb.x + pb.w) - Math.min(b.x, pb.x), h: Math.max(b.y + b.h, pb.y + pb.h) - Math.min(b.y, pb.y) } : pb;
+    return {
+      count: flat.count + painted.cells.size,
+      colors: [...new Set([...flat.colors, ...painted.colors])],
+      bbox,
+      area: flat.area + visible * painted.cellArea,
+      strokes: painted.cells.size,
+    };
+  }
+
+  /** Sélectionne toutes les régions d'aplat et tous les traits peints (sauf ceux du papier). */
   selectAll(): void {
     this.selected = new Set(allRegions(this.doc.strokes));
+    const paper = this.paperRgba();
+    this.selectedStrokes = new Set(this.doc.strokes.filter((s) => isPainted(s) && !isPaper(strokeColor(s) ?? [0, 0, 0, 0], paper)).map((s) => s.id));
     this.selectionChanged();
   }
 
   deselect(): void {
-    if (!this.selected.size) return;
-    this.selected.clear();
+    if (!this.hasSelection()) return;
+    this.clearSelection();
     this.selectionChanged();
   }
 
   /**
    * Recolore la sélection (une étape d'annulation) : chaque région prend la vraie couleur donnée et se ressoude
-   * à ses voisines de même couleur ; la sélection suit les régions obtenues.
+   * à ses voisines de même couleur ; les traits peints sont recolorés relativement (la couleur dominante devient
+   * la couleur donnée, chacun garde son écart de clarté, de chroma et de teinte : le modelé reste). La sélection
+   * suit. Seule la zone des traits changés est redessinée.
    */
   recolor(color: string): boolean {
-    if (!this.selected.size || this.readonly) return false;
+    if (!this.hasSelection() || this.readonly) return false;
     const rgba = this.rgbaOf(color);
     if (!rgba) { this.error = `couleur illisible : ${color}`; this.publish(); return false; }
+    const before = this.doc.strokes;
+    const t0 = performance.now();
     try {
       const next = new Set<Region>();
-      const after = this.doc.strokes.map((s) => {
+      let after = this.selected.size ? before.map((s) => {
         if (!s.flat || !s.flat.some((r) => this.selected.has(r))) return s;
         const { regions, fresh } = recolorFlat(s.flat, this.selected, rgba);
         for (const r of fresh) next.add(r);
         return { ...s, flat: regions, bbox: flatBBox(regions) };
-      });
-      this.doc.replace(after);
+      }) : before;
+      if (this.selectedStrokes.size) {
+        const view = this.paintedSelectionView();
+        after = recolorStrokes(after, this.selectedStrokes, rgba, { weights: view?.cells }).strokes;
+      }
+      if (after !== before && after.some((s, i) => s !== before[i])) {
+        for (let i = 0; i < after.length; i++) if (after[i] !== before[i] && !after[i].flat) shareStamps(before[i], after[i]);
+        this.doc.replace(after);
+      }
       this.selected = next;
       this.error = null;
     } catch {
       this.error = "recoloration impossible";
     }
-    this.invalidate();
-    this.dispatchEvent(new CustomEvent("sketch-select", { detail: selectionInfo(this.selected), bubbles: true, composed: true }));
+    this.lastRecolorMs = performance.now() - t0;
+    this.invalidateChanged(before);
+    this.dispatchEvent(new CustomEvent("sketch-select", { detail: this.selectionState(), bubbles: true, composed: true }));
     return !this.error;
   }
 
-  /** Supprime les régions sélectionnées (une étape d'annulation). */
+  /** Supprime les régions et les traits sélectionnés (une étape d'annulation). */
   deleteSelection(): void {
-    if (!this.selected.size || this.readonly) return;
+    if (!this.hasSelection() || this.readonly) return;
+    const before = this.doc.strokes;
     const after: Stroke[] = [];
-    for (const s of this.doc.strokes) {
+    for (const s of before) {
+      if (this.selectedStrokes.has(s.id) && isPainted(s)) continue;
       if (!s.flat || !s.flat.some((r) => this.selected.has(r))) { after.push(s); continue; }
       const regions = deleteFlat(s.flat, this.selected);
       if (regions.length) after.push({ ...s, flat: regions, bbox: flatBBox(regions) });
     }
     this.doc.replace(after);
-    this.selected.clear();
-    this.invalidate();
-    this.dispatchEvent(new CustomEvent("sketch-select", { detail: selectionInfo(this.selected), bubbles: true, composed: true }));
+    this.clearSelection();
+    this.invalidateChanged(before);
+    this.dispatchEvent(new CustomEvent("sketch-select", { detail: this.selectionState(), bubbles: true, composed: true }));
   }
-
 
   /* ------------------------------------------------------------ retouches de la sélection */
 
@@ -2328,7 +2552,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
 
   /** Régions visées : la sélection, ou tout le dessin quand rien n'est sélectionné. */
   private editTargets(): Set<Region> {
-    return this.selected.size ? this.selected : new Set(allRegions(this.doc.strokes));
+    return this.hasSelection() ? this.selected : new Set(allRegions(this.doc.strokes));
   }
 
   /** Relance l'aperçu quand l'opération, ses réglages ou la sélection changent (regroupé sur ~40 ms). */
@@ -2364,8 +2588,8 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     this.pending = null;
     this.editError = null;
     const targets = this.editTargets();
-    const global = !this.selected.size;
-    if (!targets.size && !(isColorEdit(op) && this.doc.strokes.some((s) => !s.flat && !s.mask && !s.erase))) {
+    const global = !this.hasSelection();
+    if (!targets.size && !(isColorEdit(op) && this.doc.strokes.some((s) => isPainted(s) && (global || this.selectedStrokes.has(s.id))))) {
       this.layerDirty = true; this.compose(); this.publish();
       return false;
     }
@@ -2447,8 +2671,8 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
   }
 
   /**
-   * Convertit les couleurs (régions visées ; tout le dessin : aussi la couleur des traits non aplatis) vers la
-   * palette : `nearest`, `levels` ou `gradient` (voir colormap.ts), `amount` 0..1 = force du mélange.
+   * Convertit les couleurs (régions visées et traits peints sélectionnés ; tout le dessin : aussi la couleur des
+   * traits non aplatis) vers la palette : `nearest`, `levels` ou `gradient` (voir colormap.ts), `amount` 0..1 = force du mélange.
    */
   private mapColors(base: Stroke[], targets: Set<Region>, mode: ColorMapMode, amount: number, global: boolean, fresh: Set<Region>): Stroke[] {
     const palette = this.conversionPalette();
@@ -2456,7 +2680,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     const colors: Rgba[] = [];
     for (const s of base) {
       if (s.flat) { for (const r of s.flat) if (targets.has(r)) colors.push(r.rgba); }
-      else if (global && !s.mask && !s.erase) { const c = parseColor(s.brush.color); if (c) colors.push(c); }
+      else if ((global || this.selectedStrokes.has(s.id)) && !s.mask && !s.erase) { const c = parseColor(s.brush.color); if (c) colors.push(c); }
     }
     const table = colorMap(colors, palette, mode, amount);
     return base.map((s) => {
@@ -2468,7 +2692,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
         for (const r of res.fresh) fresh.add(r);
         return { ...s, flat: res.regions, bbox: flatBBox(res.regions) };
       }
-      if (!global || s.mask || s.erase) return s;
+      if (!(global || this.selectedStrokes.has(s.id)) || s.mask || s.erase) return s;
       const c = parseColor(s.brush.color);
       const to = c ? table.get(c.join(",")) : undefined;
       return to ? { ...s, brush: { ...s.brush, color: toCss([to[0], to[1], to[2], 1]) } } : s;
@@ -2483,7 +2707,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     this.doc.replace(p.strokes);
     this.selected = p.global ? new Set() : new Set(p.fresh);
     this.invalidate();
-    this.dispatchEvent(new CustomEvent("sketch-select", { detail: selectionInfo(this.selected), bubbles: true, composed: true }));
+    this.dispatchEvent(new CustomEvent("sketch-select", { detail: this.selectionState(), bubbles: true, composed: true }));
     return true;
   }
 
@@ -2569,7 +2793,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     const list = cap > 0 ? strokes.slice(0, cap) : strokes;
     this.cancelStroke();
     this.pending = null;
-    this.selected.clear();
+    this.clearSelection();
     this.doc = new Doc();
     this.doc.strokes = list;
     this.doc.nextId = list.length + 1;
@@ -2586,7 +2810,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     const strokes = readStrokes(rec.data) ?? [];
     this.cancelStroke();
     this.pending = null;
-    this.selected.clear();
+    this.clearSelection();
     this.doc = new Doc();
     this.doc.strokes = strokes;
     this.doc.nextId = strokes.length + 1;
@@ -2790,7 +3014,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     if (!this.manual() && (this.saveTimer || this.dirty())) { clearTimeout(this.saveTimer); this.saveTimer = 0; await this.saveNow(true); }
     this.cancelStroke();
     this.pending = null;
-    this.selected.clear();
+    this.clearSelection();
     this.doc = new Doc();
     this.drawingId = null;
     this.drawingName = this.defaultName();
@@ -2860,25 +3084,35 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
   }
 
   /**
-   * Couleurs dominantes du dessin (ou de la sélection), pondérées par leur surface, sans le fond : voir
-   * `sample-to`. Retourne les couleurs (#rrggbb), du plus présent au moins présent.
+   * Couleurs dominantes du dessin (ou de la sélection), pondérées par leur aire visible (aplats : leur surface ;
+   * traits peints : les cases où ils sont le trait du dessus), sans le papier (couleurs à `PAPER_TOLERANCE` du
+   * fond) : voir `sample-to`. Retourne les couleurs (#rrggbb), du plus présent au moins présent.
    */
   samplePalette(n = 6): string[] {
     const entries: { rgba: Rgba; weight: number }[] = [];
-    const from: "selection" | "drawing" = this.selected.size ? "selection" : "drawing";
-    if (this.selected.size) {
+    const sel = this.hasSelection();
+    const from: "selection" | "drawing" = sel ? "selection" : "drawing";
+    const push = (s: Stroke, weight: number) => {
+      const c = strokeColor(s);
+      if (c && weight > 0) entries.push({ rgba: [c[0], c[1], c[2], s.brush.opacity], weight });
+    };
+    if (sel) {
       for (const r of this.selected) entries.push({ rgba: r.rgba, weight: multiArea(r.shape) });
+      const view = this.paintedSelectionView();
+      if (view) for (const s of this.selectedPainted()) push(s, (view.cells.get(s.id) ?? 0) * view.cellArea);
     } else {
-      for (const s of this.doc.strokes) {
-        if (s.flat) { for (const r of s.flat) entries.push({ rgba: r.rgba, weight: multiArea(r.shape) }); continue; }
-        if (s.mask || s.erase) continue;
-        const c = parseColor(s.brush.color);
-        // Trait en empreintes : son encre, à peu près sa longueur × son épaisseur.
-        if (c) entries.push({ rgba: [c[0], c[1], c[2], s.brush.opacity], weight: (s.pts.length / 3) * s.brush.size * s.brush.size * 0.5 });
+      const strokes = this.doc.strokes;
+      for (const s of strokes) if (s.flat) for (const r of s.flat) entries.push({ rgba: r.rgba, weight: multiArea(r.shape) });
+      let box: BBox | null = null;
+      for (const s of strokes) if (isPainted(s)) box = box ? unionBBox(box, s.bbox) : s.bbox;
+      if (box) {
+        const cov = coverage(strokes, box, 384);
+        const area = cov.cell * cov.cell;
+        for (const [i, k] of visibleCells(cov)) push(strokes[i], k * area);
       }
     }
-    const bg = this.rgbaOf(this.backgroundColor());
-    const colors = samplePalette(entries, n, bg && bg[3] > 0 ? [bg] : []).map((c) => toCss([c[0], c[1], c[2], 1]));
+    const paper = this.paperRgba();
+    const colors = samplePalette(entries, n, paper ? [paper] : [], PAPER_TOLERANCE).map((c) => toCss([c[0], c[1], c[2], 1]));
     this.sampled = { colors, from };
     if (this.sampleTo && colors.length) dispatch(this.sampleTo, { type: this.sampleAction || "sampled", payload: { colors, from } });
     this.publish();
@@ -3008,8 +3242,8 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
 
   /* ------------------------------------------------------------ commandes */
 
-  undo(): void { if (this.doc.undo()) this.invalidate(); }
-  redo(): void { if (this.doc.redo()) this.invalidate(); }
+  undo(): void { const before = this.doc.strokes; if (this.doc.undo()) this.invalidateChanged(before); }
+  redo(): void { const before = this.doc.strokes; if (this.doc.redo()) this.invalidateChanged(before); }
   clear(): void { this.doc.clear(); this.invalidate(); }
 
   fit(): void {
@@ -3168,8 +3402,8 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
       status: this.error ? "error" : "ready", error: this.error, zoom: this.view.zoom, x: this.view.x, y: this.view.y, rotation: this.view.rotation,
       strokes: this.doc.strokes.length, maxStrokes: this.strokeCap(), full: this.isFull(), points: this.doc.totalPoints, lastStroke: { ...this.lastCompaction }, ...this.flatStats(), drawing: this.mode === "draw", canUndo: this.doc.canUndo, canRedo: this.doc.canRedo,
       modified: this.doc.rev > (this.importMark.serial === this.doc.serial ? this.importMark.rev : 0),
-      tool: this.currentTool(), color: b.color, picked: this.picked, sampled: this.sampled, imported: this.imported, opened: this.opened, gestures: this.gestureState, selection: selectionInfo(this.selected), size: b.size, blend: this.currentBlend(), bbox: contentBBox(this.doc.strokes), last: this.last,
-      edit: { op: this.editOp(), preview: !!this.pending, error: this.editError, scope: this.selected.size ? "selection" : "all" },
+      tool: this.currentTool(), color: b.color, picked: this.picked, sampled: this.sampled, imported: this.imported, opened: this.opened, gestures: this.gestureState, selection: this.selectionState(), size: b.size, blend: this.currentBlend(), bbox: contentBBox(this.doc.strokes), last: this.last,
+      edit: { op: this.editOp(), preview: !!this.pending, error: this.editError, scope: this.hasSelection() ? "selection" : "all" },
       render: this.renderState(),
       library: {
         enabled: !!this.persist, status: this.libStatus, id: this.drawingId, name: this.drawingName,

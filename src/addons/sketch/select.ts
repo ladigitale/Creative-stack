@@ -106,8 +106,10 @@ export type SelectionInfo = {
   /** Couleurs distinctes de la sélection (#rrggbb ou #rrggbbaa). */
   colors: string[];
   bbox: BBox | null;
-  /** Aire totale (unités du monde au carré). */
+  /** Aire totale (unités du monde au carré) ; pour les traits peints, leur aire visible. */
   area: number;
+  /** Traits peints sélectionnés (compris dans `count`), quand il y en a. */
+  strokes?: number;
 };
 
 export function selectionInfo(regions: Iterable<Region>): SelectionInfo {
