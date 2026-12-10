@@ -14,12 +14,19 @@ const COLOR = new RegExp(
   "i",
 );
 
-/** Vrai pour un nom de variable `--sc-*` et une valeur de couleur sans url(), sans dégradé, sans ; ni {}. */
+const ROUNDED = /^--sc-([a-z]{1,12}-)?rounded(-[a-z0-9]{1,8})?$/;
+const LENGTH = new RegExp(`^(0|[0-9]{1,3}(\\.[0-9]{1,3})?(px|rem|em|%)|${REF})$`);
+
+/**
+ * Vrai pour un nom de variable `--sc-*` et une valeur de couleur sans url(), sans dégradé, sans ; ni {} ;
+ * les arrondis (`--sc-rounded`, `--sc-rounded-md`, `--sc-btn-rounded`…) prennent une longueur simple.
+ */
 export function isSafeVar(name: string, value: unknown): value is string | number {
   if (name === "color-scheme") return value === "light" || value === "dark" || value === "light dark";
   if (!NAME.test(name)) return false;
   if (typeof value === "number") return Number.isFinite(value);
-  return typeof value === "string" && value.length <= 120 && COLOR.test(value.trim());
+  if (typeof value !== "string" || value.length > 120) return false;
+  return ROUNDED.test(name) ? LENGTH.test(value.trim()) : COLOR.test(value.trim());
 }
 
 /**
@@ -32,6 +39,8 @@ export function isSafeVar(name: string, value: unknown): value is string | numbe
  *   sont appliqués ; le reste est ignoré : jamais de style libre ni d'URL.
  *
  * Le composant est transparent (`display: contents`), le thème se transmet aux enfants par héritage CSS.
+ * Avec `global`, les variables sont aussi posées sur le `sonic-theme` de la page : les éléments que Concorde
+ * affiche hors de l'artefact (toasts) suivent alors le thème.
  */
 @customElement(tagName)
 export class SonicCssVars extends LitElement {
@@ -42,6 +51,7 @@ export class SonicCssVars extends LitElement {
   `;
 
   @property({ type: String }) source = "";
+  @property({ type: Boolean }) global = false;
 
   private off: (() => void) | null = null;
   private applied = new Set<string>();
@@ -78,21 +88,28 @@ export class SonicCssVars extends LitElement {
     }
   }
 
+  /** Éléments qui reçoivent les variables : le composant, et le `sonic-theme` de la page avec `global`. */
+  private targets(): HTMLElement[] {
+    const theme = this.global ? (this.closest("sonic-theme") ?? document.querySelector("sonic-theme")) : null;
+    return theme instanceof HTMLElement ? [this, theme] : [this];
+  }
+
   private clear(): void {
-    for (const n of this.applied) this.style.removeProperty(n);
+    for (const t of this.targets()) for (const n of this.applied) t.style.removeProperty(n);
     this.applied.clear();
   }
 
   private apply(v: unknown): void {
     const next = new Set<string>();
+    const targets = this.targets();
     if (v && typeof v === "object" && !Array.isArray(v)) {
       for (const [k, val] of Object.entries(v as Record<string, unknown>)) {
         if (!isSafeVar(k, val)) continue;
-        this.style.setProperty(k, typeof val === "string" ? val.trim() : String(val));
+        for (const t of targets) t.style.setProperty(k, typeof val === "string" ? val.trim() : String(val));
         next.add(k);
       }
     }
-    for (const n of this.applied) if (!next.has(n)) this.style.removeProperty(n);
+    for (const n of this.applied) if (!next.has(n)) for (const t of targets) t.style.removeProperty(n);
     this.applied = next;
   }
 

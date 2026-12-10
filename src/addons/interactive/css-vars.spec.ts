@@ -24,4 +24,17 @@ describe("sonic-css-vars : valeurs acceptées", () => {
     expect(isSafeVar("color-scheme", "dark; x")).toBe(false);
     expect(isSafeVar("--sc-base", NaN)).toBe(false);
   });
+
+  it("arrondis : longueurs simples seulement", () => {
+    expect(isSafeVar("--sc-rounded", "0")).toBe(true);
+    expect(isSafeVar("--sc-rounded", "4px")).toBe(true);
+    expect(isSafeVar("--sc-rounded-md", ".5rem")).toBe(false);
+    expect(isSafeVar("--sc-rounded-md", "0.5rem")).toBe(true);
+    expect(isSafeVar("--sc-btn-rounded", "var(--sc-rounded)")).toBe(true);
+    expect(isSafeVar("--sc-toast-rounded", "6px")).toBe(true);
+    expect(isSafeVar("--sc-rounded", "red")).toBe(false);
+    expect(isSafeVar("--sc-rounded", "calc(100vw)")).toBe(false);
+    expect(isSafeVar("--sc-rounded", "4px; display:none")).toBe(false);
+    expect(isSafeVar("--sc-base", "4px")).toBe(false);
+  });
 });
