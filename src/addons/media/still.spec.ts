@@ -119,6 +119,19 @@ describe("sonic-still", () => {
     expect(el.getState().status).toBe("ready");
   });
 
+  it("garde l'URL publiée dans ref-provider après son retrait de la page", async () => {
+    stubImage();
+    URL.createObjectURL = vi.fn(() => "blob:test/still");
+    const revoke = vi.fn();
+    URL.revokeObjectURL = revoke;
+    const el = document.createElement("sonic-still") as SonicStill;
+    el.refProvider = "stillRefKeep";
+    document.body.append(el);
+    expect(await el.loadFile(new Blob(["x"], { type: "image/png" }))).toBe(true);
+    el.remove();
+    expect(revoke).not.toHaveBeenCalledWith("blob:test/still");
+  });
+
   it("refuse un fichier qui n'est pas une image", async () => {
     stubImage();
     const el = document.createElement("sonic-still") as SonicStill;
@@ -167,6 +180,32 @@ describe("sonic-file-open", () => {
     expect(await el.openFile(new File(["xy"], "m.txt", { type: "text/plain" }))).toBe(false);
     expect(got).toHaveLength(1);
     unregisterStore("foStore");
+  });
+
+  it("garde l'URL publiée dans ref-provider quand le bouton quitte la page (écran suivant)", async () => {
+    stubImage();
+    URL.createObjectURL = vi.fn(() => "blob:test/3");
+    const revoke = vi.fn();
+    URL.revokeObjectURL = revoke;
+    const el = document.createElement("sonic-file-open") as SonicFileOpen;
+    el.refProvider = "fileRefKeep";
+    document.body.append(el);
+    expect(await el.openFile(new File(["x"], "p.png", { type: "image/png" }))).toBe(true);
+    el.remove();
+    expect(revoke).not.toHaveBeenCalledWith("blob:test/3");
+    expect((dp("fileRefKeep").get() as { url: string }).url).toBe("blob:test/3");
+  });
+
+  it("sans ref-provider, révoque son URL en quittant la page", async () => {
+    stubImage();
+    URL.createObjectURL = vi.fn(() => "blob:test/4");
+    const revoke = vi.fn();
+    URL.revokeObjectURL = revoke;
+    const el = document.createElement("sonic-file-open") as SonicFileOpen;
+    document.body.append(el);
+    expect(await el.openFile(new File(["x"], "p.png", { type: "image/png" }))).toBe(true);
+    el.remove();
+    expect(revoke).toHaveBeenCalledWith("blob:test/4");
   });
 
   it("refuse un fichier trop gros", async () => {

@@ -112,7 +112,9 @@ export class SonicFileOpen extends LitElement {
     this.removeEventListener("dragover", this.onDragOver);
     this.removeEventListener("dragleave", this.onDragLeave);
     this.removeEventListener("drop", this.onDrop);
-    revokeMediaUrls([this.ref?.url ?? ""]);
+    // Une URL publiée dans `ref-provider` appartient désormais à la page : l'écran suivant (aperçu, réglages…) la lit
+    // souvent après que ce bouton a quitté le DOM. La révoquer ici rendait l'image illisible (ERR_FILE_NOT_FOUND).
+    if (!this.refProvider) revokeMediaUrls([this.ref?.url ?? ""]);
     this.ref = null;
     super.disconnectedCallback();
   }

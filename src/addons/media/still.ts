@@ -149,7 +149,9 @@ export class SonicStill extends LitElement implements SonicFrameSource, SonicFra
     this.removeEventListener("dragover", this.onDragOver);
     this.removeEventListener("dragleave", this.onDragLeave);
     this.removeEventListener("drop", this.onDrop);
-    this.releaseOwned();
+    // Même règle que sonic-file-open : l'URL publiée dans `ref-provider` survit au composant.
+    if (this.refProvider && this.ownedUrl && this.current?.url === this.ownedUrl) this.ownedUrl = null;
+    else this.releaseOwned();
     super.disconnectedCallback();
   }
 
