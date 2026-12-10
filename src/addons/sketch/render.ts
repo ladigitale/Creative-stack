@@ -3,7 +3,7 @@ import { drawTip, tipGeometry } from "../paint/tip";
 import { intersects, type Multi } from "../vector/geometry";
 import { stampsOf, type Stamp } from "./stamps";
 import { clipToView } from "../vector/cull";
-import { sanitizeBlend, strokePath, toScreen, visibleRect, type Stroke, type StrokeBrush, type View } from "./model";
+import { sanitizeBlend, sharePath, strokePath, toScreen, visibleRect, type Stroke, type StrokeBrush, type View } from "./model";
 
 /** Surface de dessin : contexte en pixels logiques (la mise à l'échelle écran est déjà dans le contexte). */
 export type Surface = { ctx: CanvasRenderingContext2D; w: number; h: number; view: View };
@@ -102,13 +102,27 @@ export function strokeStamps(st: Stroke): Stamp[] {
   return v;
 }
 
+/**
+ * Un trait recoloré (mêmes points, même graine, même pinceau à la couleur près) reprend le tracé et les
+ * empreintes déjà calculés de l'original : recolorer des milliers de traits ne les régénère pas.
+ */
+export function shareStamps(from: Stroke, to: Stroke): void {
+  if (from.pts !== to.pts || from.seed !== to.seed || from.curve !== to.curve) return;
+  const a = from.brush as Record<string, unknown>, b = to.brush as Record<string, unknown>;
+  for (const k of Object.keys(a)) if (k !== "color" && a[k] !== b[k]) return;
+  sharePath(from, to);
+  const v = stampCache.get(from);
+  if (v) stampCache.set(to, v);
+}
+
 /** Opération canvas d'un mode de fusion (`normal` → `source-over`). */
 export function compositeOf(blend: string | undefined): GlobalCompositeOperation {
   return blendOp(sanitizeBlend(blend));
 }
 
 const scratchByCanvas = new WeakMap<object, AnyCanvas>();
-const STROKE_SCRATCH = {};
+/** Tampons des traits, par classe de taille (puissances de deux) : voir `rectScratch`. */
+const rectScratches = new Map<number, AnyCanvas>();
 
 /** Tampon de même taille que la surface, vidé, avec la même transformation (empreintes d'un trait à fusionner). */
 /** Rectangle en pixels du canvas : x, y, largeur, hauteur. */
@@ -184,6 +198,46 @@ export function blitBlend(s: Surface, buf: CanvasImageSource, blend: string | un
 }
 
 /**
+ * Tampon à la taille d'un rectangle de la surface (dimensions arrondies à la puissance de deux supérieure) :
+ * mêmes coordonnées que la surface, décalées de l'origine du rectangle (un nombre entier de pixels, donc le même
+ * rendu). Un tampon de la taille de la toile coûterait sa taille entière à chaque trait : le navigateur recopie
+ * l'image d'un canvas qu'on vient de poser dès qu'on le redessine.
+ */
+function rectScratch(s: Surface, rect: PxRect): Surface | null {
+  const cw = 2 ** Math.ceil(Math.log2(Math.max(16, rect[2]))), ch = 2 ** Math.ceil(Math.log2(Math.max(16, rect[3])));
+  // Les grands tampons (plus de 2 Mpx) partagent une seule place : la mémoire reste bornée.
+  const big = cw * ch > 1 << 21;
+  const key = big ? -1 : cw * 65536 + ch;
+  let c = rectScratches.get(key);
+  if (!c || c.width !== cw || c.height !== ch) {
+    if (!c && rectScratches.size > 24) rectScratches.clear();
+    if (!c) rectScratches.set(key, (c = makeCanvas()));
+    c.width = cw;
+    c.height = ch;
+  }
+  const ctx = ctx2d(c);
+  if (!ctx) return null;
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = 1;
+  ctx.globalCompositeOperation = "source-over";
+  ctx.clearRect(0, 0, rect[2], rect[3]);
+  const m = s.ctx.getTransform();
+  ctx.setTransform(m.a, m.b, m.c, m.d, m.e - rect[0], m.f - rect[1]);
+  return { ctx, w: s.w, h: s.h, view: s.view };
+}
+
+/** Pose un tampon de `rectScratch` à sa place (`erase` : l'ôte), avec l'opacité et le mode donnés. */
+function blitRect(s: Surface, buf: CanvasImageSource, rect: PxRect, alpha: number, blend: string | undefined, erase: boolean): void {
+  const { ctx } = s;
+  ctx.save();
+  ctx.setTransform(1, 0, 0, 1, 0, 0);
+  ctx.globalAlpha = Math.max(0, Math.min(1, alpha));
+  ctx.globalCompositeOperation = erase ? "destination-out" : compositeOf(blend);
+  ctx.drawImage(buf, 0, 0, rect[2], rect[3], rect[0], rect[1], rect[2], rect[3]);
+  ctx.restore();
+}
+
+/**
  * Rectangle (pixels du canvas) couvert par un trait : sa boîte du monde passée à l'écran (rotation comprise),
  * élargie de 2 px et bornée à la toile. `null` : hors de la toile.
  */
@@ -228,12 +282,10 @@ export function drawStroke(s: Surface, st: Stroke): void {
   // Tampon limité à la zone du trait (la vider et la poser coûte sa taille, pas celle de la toile).
   const rect = strokeRect(s, st);
   if (!rect) return;
-  // Un seul tampon pour toutes les toiles de même taille (couche, couche de rechange, export…).
-  const buf = scratchFor(s, STROKE_SCRATCH, rect);
+  const buf = rectScratch(s, rect);
   if (!buf) return;
   paintStroke(buf, { ...st, brush: { ...st.brush, opacity: 1 } });
-  if (plan.erase) punch(s, buf.ctx.canvas, plan.alpha, rect);
-  else blitBlend(s, buf.ctx.canvas, plan.blend, plan.alpha, rect);
+  blitRect(s, buf.ctx.canvas, rect, plan.alpha, plan.blend, plan.erase);
 }
 
 function paintStroke(s: Surface, st: Stroke): void {
