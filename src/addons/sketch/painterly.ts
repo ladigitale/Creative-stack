@@ -102,7 +102,7 @@ export function toFloat(src: PaintSource, maxSide: number): Img {
   return { w, h, r, g, b };
 }
 
-function blur1(src: Float32Array, w: number, h: number, sigma: number): Float32Array {
+function blur1(src: Float32Array, w: number, h: number, sigma: number, tick?: (f: number) => void): Float32Array {
   if (sigma < 0.3) return src.slice();
   const rad = Math.ceil(sigma * 2.5);
   const k: number[] = [];
@@ -111,11 +111,13 @@ function blur1(src: Float32Array, w: number, h: number, sigma: number): Float32A
   for (let i = 0; i < k.length; i++) k[i] /= sum;
   const tmp = new Float32Array(w * h), out = new Float32Array(w * h);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (tick && x === 0 && (y & 15) === 0) tick((0.5 * y) / h);
     let s = 0;
     for (let i = -rad; i <= rad; i++) s += src[y * w + Math.min(w - 1, Math.max(0, x + i))] * k[i + rad];
     tmp[y * w + x] = s;
   }
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (tick && x === 0 && (y & 15) === 0) tick(0.5 + (0.5 * y) / h);
     let s = 0;
     for (let i = -rad; i <= rad; i++) s += tmp[Math.min(h - 1, Math.max(0, y + i)) * w + x] * k[i + rad];
     out[y * w + x] = s;
@@ -123,17 +125,125 @@ function blur1(src: Float32Array, w: number, h: number, sigma: number): Float32A
   return out;
 }
 
-export function blurImg(im: Img, sigma: number): Img {
-  return { w: im.w, h: im.h, r: blur1(im.r, im.w, im.h, sigma), g: blur1(im.g, im.w, im.h, sigma), b: blur1(im.b, im.w, im.h, sigma) };
+/** Flou gaussien des trois canaux ; `tick` (facultatif) reçoit l'avancement 0..1, sans effet sur le résultat. */
+export function blurImg(im: Img, sigma: number, tick?: (f: number) => void): Img {
+  const t = (c: number) => (tick ? (f: number) => tick((c + f) / 3) : undefined);
+  return { w: im.w, h: im.h, r: blur1(im.r, im.w, im.h, sigma, t(0)), g: blur1(im.g, im.w, im.h, sigma, t(1)), b: blur1(im.b, im.w, im.h, sigma, t(2)) };
 }
 
 export const hex = (r: number, g: number, b: number) =>
   "#" + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0")).join("");
 
+/*
+ * Avancement de `paintImage`, pondéré par le coût réel de chaque étape (mesuré sur une illustration de
+ * 1000 × 1250 px, maxSide 1000, 7 couches, 20 000 traits ; unité ≈ 10 ns) :
+ * - flou de la référence ∝ pixels × prises du noyau (2·⌈1,25·R⌉ + 1) : ~1,3 par pixel et par prise ; le flou
+ *   des grosses couches est l'étape la plus longue (≈ 15 % du total pour la première, 8 % pour la deuxième) ;
+ * - analyse de la grille ∝ pixels : ~12 par pixel (≈ 1 % par couche) ;
+ * - pose des traits ∝ surface de la boîte de chaque trait × segments : ~3,8 par unité (≈ 10 % par couche).
+ * Le coût des couches à venir est estimé : traits = cellules de la grille × part des cellules à peindre (qui baisse
+ * d'une couche à la suivante, ~×0,65), dans la limite du budget de traits ; surface × segments par trait ≈ 14·R²
+ * pour la première couche, puis ∝ R^1,5 depuis la dernière couche analysée (×2,5 après la première). Dès qu'une couche est analysée, le coût
+ * exact de sa pose remplace l'estimation. L'avancement publié ne recule jamais.
+ */
+const COST = { tap: 1.3, scan: 12, cover: 3.8 };
+/** Les traits de la première couche, souvent coupés par le cadre, sont plus courts que la loi en R^1,5 : ×2,5 ensuite. */
+const FIRST_TO_NEXT = 2.5;
+
+class HuileProgress {
+  private done = 0;
+  private last = 0;
+  /** Part des cellules à peindre de la dernière couche analysée. */
+  private frac = 1;
+  private fracAt = -1;
+  /** Surface × segments par trait de la dernière couche analysée, et son rayon. */
+  private wps = 0;
+  private wpsR = 0;
+  private budgetLeft: number;
+  private plannedNow = 0;
+  private emitCost: number | null = null;
+  private stageCost = 0;
+  private stageFuture = 0;
+  private readonly N: number;
+
+  constructor(private tick: ((p: number) => void) | undefined, private w: number, private h: number, private radii: number[], private steps: number[], private maxStrokes: number) {
+    this.N = w * h;
+    this.budgetLeft = maxStrokes;
+  }
+
+  private blurCost(li: number): number {
+    const sigma = Math.max(0.4, this.radii[li] * 0.5);
+    return this.N * (2 * Math.ceil(sigma * 2.5) + 1) * COST.tap;
+  }
+
+  private cells(li: number): number {
+    return Math.ceil(this.w / this.steps[li]) * Math.ceil(this.h / this.steps[li]);
+  }
+
+  /** Coût estimé de la pose de la couche `li` avec `budget` traits disponibles ; renvoie aussi les traits posés. */
+  private emitGuess(li: number, budget: number): [number, number] {
+    const frac = this.fracAt < 0 ? Math.pow(0.65, li) : this.frac * Math.pow(0.65, li - this.fracAt);
+    const used = Math.min(Math.max(1, this.cells(li) * Math.min(1, frac)), budget);
+    const R = this.radii[li];
+    // Référence : la dernière couche analysée, ou, avant la première, ~14·R² pour la couche 0.
+    const ref = this.wps ? this.wps : 14 * this.radii[0] * this.radii[0];
+    const refAt = this.wps ? this.fracAt : 0;
+    const refR = this.wps ? this.wpsR : this.radii[0];
+    const wps = ref * Math.pow(R / refR, 1.5) * (refAt === 0 && li > 0 ? FIRST_TO_NEXT : 1);
+    return [used * wps * COST.cover, used];
+  }
+
+  /** Coût restant après l'étape `stage` de la couche `li` (étapes suivantes de la couche, puis couches suivantes). */
+  private future(li: number, stage: "blur" | "scan" | "emit"): number {
+    let f = 0;
+    let budget = this.budgetLeft;
+    if (stage === "emit") budget -= this.plannedNow;
+    else {
+      if (stage === "blur") f += this.N * COST.scan;
+      const [c, used] = this.emitGuess(li, budget);
+      f += c;
+      budget -= used;
+    }
+    for (let j = li + 1; j < this.radii.length && budget > 0; j++) {
+      const [c, used] = this.emitGuess(j, budget);
+      f += this.blurCost(j) + this.N * COST.scan + c;
+      budget -= used;
+    }
+    return f;
+  }
+
+  /** Début d'une étape de la couche `li` (`placed` : traits déjà posés). */
+  stage(li: number, stage: "blur" | "scan" | "emit", placed: number): void {
+    this.done += this.stageCost;
+    this.budgetLeft = this.maxStrokes - placed;
+    if (stage === "blur") this.emitCost = null;
+    this.stageCost = stage === "blur" ? this.blurCost(li) : stage === "scan" ? this.N * COST.scan : this.emitCost ?? 0;
+    this.stageFuture = this.future(li, stage);
+    this.at(0);
+  }
+
+  /** Couche analysée : `candidates` traits possibles, `work` = surface × segments des traits qui seront posés. */
+  scanned(li: number, candidates: number, work: number): void {
+    const planned = Math.min(candidates, this.budgetLeft);
+    this.plannedNow = planned;
+    this.emitCost = work * COST.cover;
+    this.frac = candidates / this.cells(li);
+    this.fracAt = li;
+    if (planned > 0) { this.wps = work / planned; this.wpsR = this.radii[li]; }
+  }
+
+  /** Avancement `f` (0..1) dans l'étape en cours. */
+  at(f: number): void {
+    if (!this.tick) return;
+    const total = this.done + this.stageCost + this.stageFuture;
+    const p = total > 0 ? (this.done + this.stageCost * Math.min(1, Math.max(0, f))) / total : 0;
+    if (p > this.last && p < 1) { this.last = p; this.tick(p); }
+  }
+}
+
 /** Peint l'image en gestes. */
 export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks: PaintHooks = {}): PainterlyResult {
-  const tick = hooks.progress;
-  tick?.(0);
+  hooks.progress?.(0);
   const detail = Math.max(0, Math.min(1, opts.detail ?? 0.6));
   const im = prepareImage(toFloat(src, Math.max(32, Math.min(1200, opts.maxSide ?? 360))), { ...opts, style: "huile" });
   const { w, h } = im;
@@ -151,6 +261,8 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
   const rMax = side / 14, rMin = Math.max(0.9, 2.4 - 1.6 * detail);
   const radii: number[] = [];
   for (let i = 0; i < nLayers; i++) radii.push(rMax * Math.pow(rMin / rMax, i / (nLayers - 1)));
+  const steps = radii.map((R) => Math.max(1, Math.round(R)));
+  const prog = new HuileProgress(hooks.progress, w, h, radii, steps, maxStrokes);
 
   // Toile simulée : fond uni.
   const cr = new Float32Array(N), cg = new Float32Array(N), cb = new Float32Array(N);
@@ -207,10 +319,9 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
 
   for (let li = 0; li < radii.length && out.length < maxStrokes; li++) {
     const R = radii[li];
-    // Avancement : chaque couche, moitié analyse de la grille, moitié pose des traits.
-    const at0 = li / radii.length, span = 1 / radii.length;
-    tick?.(at0);
-    const ref = blurImg(im, Math.max(0.4, R * 0.5));
+    prog.stage(li, "blur", out.length);
+    const ref = blurImg(im, Math.max(0.4, R * 0.5), (f) => prog.at(f));
+    prog.stage(li, "scan", out.length);
     // Gradient de clarté de la référence.
     const L = new Float32Array(N);
     for (let i = 0; i < N; i++) L[i] = 0.3 * ref.r[i] + 0.59 * ref.g[i] + 0.11 * ref.b[i];
@@ -223,11 +334,11 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
       return [gx, gy];
     };
     const diff = (i: number, r: number, g: number, b: number) => Math.hypot(ref.r[i] - r, ref.g[i] - g, ref.b[i] - b);
-    const step = Math.max(1, Math.round(R));
+    const step = steps[li];
     const hard = Math.max(0.15, Math.min(0.85, 0.25 + 0.6 * (li / Math.max(1, radii.length - 1))));
     const layer: { pts: number[]; color: [number, number, number] }[] = [];
     for (let gy0 = 0; gy0 < h; gy0 += step) for (let gx0 = 0; gx0 < w; gx0 += step) {
-      if (gx0 === 0) tick?.(at0 + span * 0.5 * (gy0 / h));
+      if (gx0 === 0 && (gy0 & 7) === 0) prog.at(gy0 / h);
       let sum = 0, cnt = 0, worst = -1, wi = 0;
       for (let y = gy0; y < Math.min(h, gy0 + step); y++) for (let x = gx0; x < Math.min(w, gx0 + step); x++) {
         const i = y * w + x;
@@ -265,13 +376,26 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
     }
     // Ordre mélangé dans la couche, comme des touches posées à la main.
     for (let i = layer.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [layer[i], layer[j]] = [layer[j], layer[i]]; }
-    let n = 0;
-    for (const s of layer) {
-      if (out.length >= maxStrokes) break;
-      if ((n & 63) === 0) tick?.(at0 + span * (0.5 + 0.5 * (n / layer.length)));
+    // Zone de chaque trait posé (le budget de traits peut couper la couche) : coût exact de la pose à venir.
+    const planned = Math.min(layer.length, maxStrokes - out.length);
+    const boxes = new Int32Array(planned * 4);
+    let work = 0;
+    for (let q = 0; q < planned; q++) {
+      const s = layer[q];
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (let k = 0; k < s.pts.length; k += 3) { x0 = Math.min(x0, s.pts[k]); y0 = Math.min(y0, s.pts[k + 1]); x1 = Math.max(x1, s.pts[k]); y1 = Math.max(y1, s.pts[k + 1]); }
       const X0 = Math.max(0, Math.floor(x0 - R)), Y0 = Math.max(0, Math.floor(y0 - R)), X1 = Math.min(w - 1, Math.ceil(x1 + R)), Y1 = Math.min(h - 1, Math.ceil(y1 + R));
+      boxes.set([X0, Y0, X1, Y1], q * 4);
+      work += (X1 - X0 + 1) * (Y1 - Y0 + 1) * (s.pts.length / 3);
+    }
+    prog.scanned(li, layer.length, work);
+    prog.stage(li, "emit", out.length);
+    let n = 0, done = 0;
+    for (const s of layer) {
+      if (out.length >= maxStrokes) break;
+      const X0 = boxes[n * 4], Y0 = boxes[n * 4 + 1], X1 = boxes[n * 4 + 2], Y1 = boxes[n * 4 + 3];
+      if ((n & 15) === 0) prog.at(done / (work || 1));
+      done += (X1 - X0 + 1) * (Y1 - Y0 + 1) * (s.pts.length / 3);
       const [r, g, b] = s.color;
       coverage(s.pts, R, hard, X0, Y0, X1, Y1, (i, a) => {
         const k = a * opacity;
@@ -284,7 +408,7 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
     }
     layersInfo.push({ radius: Math.round(R * scale * 10) / 10, strokes: n });
   }
-  tick?.(1);
+  hooks.progress?.(1);
   let err = 0;
   for (let i = 0; i < N; i++) err += Math.hypot(im.r[i] - cr[i], im.g[i] - cg[i], im.b[i] - cb[i]);
   let preview: PainterlyResult["preview"];
