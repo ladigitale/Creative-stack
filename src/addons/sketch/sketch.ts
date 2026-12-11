@@ -85,6 +85,11 @@ export type SketchRenderState = {
 export type RenderMode = "auto" | "gpu" | "cpu" | "direct";
 const RENDER_MODES: readonly RenderMode[] = ["auto", "gpu", "cpu", "direct"];
 
+export type GesturesState = { playing: boolean; done: number; total: number; truncated: boolean; loading: boolean; stopped: boolean; error: string | null };
+
+/** Intervalle minimal entre deux publications de l'état pendant un jeu de gestes (ms). */
+export const REPLAY_PUBLISH_MS = 150;
+
 export type SketchState = {
   status: "ready" | "error";
   error: string | null;
@@ -123,8 +128,11 @@ export type SketchState = {
   imported: { layers: number; regions: number; ms: number } | { error: string } | null;
   /** Dernier SVG rouvert (`open-from`) : nombre de traits, ou l'erreur. */
   opened: { strokes: number } | { error: string } | null;
-  /** Gestes rejoués (`gestures-from`) : en cours ou dernier jeu joué ; `null` avant tout jeu. */
-  gestures: { playing: boolean; done: number; total: number; truncated: boolean; loading: boolean; error: string | null } | null;
+  /**
+   * Gestes rejoués (`gestures-from`) : en cours ou dernier jeu joué ; `null` avant tout jeu. `stopped` : le jeu a été
+   * interrompu (commande `stopGestures`, annulation, nouveau jeu) après `done` traits.
+   */
+  gestures: GesturesState | null;
   /** Régions d'aplat sélectionnées (`tool="select"` / `"select-color"`) : nombre, couleurs, boîte, aire. */
   selection: SelectionInfo;
   bbox: { x: number; y: number; w: number; h: number } | null;
@@ -162,7 +170,7 @@ export type SketchState = {
  * choisie ensuite (`brush-from.color`) recolore la sélection (relativement pour les traits peints : le modelé
  * reste), Suppr la retire, Échap la vide.
  * `tool="erase"` est une gomme au pinceau courant (trou exact ou estompé dans les aplats, masque sur les traits non aplatis ; en empreintes pour une pointe ou un bord doux). Commandes par `control` (compteurs) : `undo`, `redo`, `clear`,
- * `save` (SVG), `savePng`, `fit`, `reset`, `zoomIn`, `zoomOut`, `rotateLeft`, `rotateRight`, `straighten`.
+ * `save` (SVG), `savePng`, `fit`, `reset`, `zoomIn`, `zoomOut`, `rotateLeft`, `rotateRight`, `straighten`, `stopGestures`.
  * Vue pilotée par `view-from` ({x, y, zoom, rotation}).
  */
 /** Pipette (pointe en bas à gauche, trait sombre bordé de clair) ; croix si le navigateur refuse l'image. */
@@ -354,8 +362,10 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
   /**
    * Gestes à rejouer (DP d'un jeu `{width, height, strokes: [{color, size, hardness, opacity, blend, tip…, pts}]}`,
    * voir `gestures.ts`) : chaque nouveau jeu est dessiné trait par trait par la même chaîne qu'un stylet
-   * (pression, passes, fusion, aplatissement, gomme), cadre ajusté à la toile, une étape d'annulation par trait.
-   * Le jeu déjà là au branchement n'est pas rejoué. Pendant le jeu, la toile ne prend pas de nouveau trait.
+   * (pression, passes, fusion, aplatissement, gomme), cadre ajusté à la toile. Tout le jeu est UNE étape
+   * d'annulation (les traits déjà posés d'un jeu interrompu aussi). Le jeu déjà là au branchement n'est pas rejoué.
+   * Pendant le jeu, la toile ne prend pas de nouveau trait ; `control.stopGestures` (compteur) l'arrête, comme
+   * `undo`, `redo` et `clear`. L'état est publié au plus toutes les 150 ms pendant le jeu.
    */
   @property({ type: String, attribute: "gestures-from" }) gesturesFrom = "";
   /**
@@ -402,6 +412,8 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
   private scripted: Record<string, unknown> | null = null;
   private gestureState: SketchState["gestures"] = null;
   private gestureJob = 0;
+  /** Jeu en cours : son numéro, son état, le document où il dessine (groupe d'annulation ouvert). */
+  private replay: { job: number; st: GesturesState; doc: Doc } | null = null;
   private gestureSeen = new Map<string, string>();
   /** Gestes en cours : la couche n'est pas redessinée après chaque trait, mais par lots (voir `playGestures`). */
   private deferRender = false;
@@ -847,7 +859,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
         }
         if (typeof c.exportScale === "number" || typeof c.exportScale === "string") this.liveExport.scale = Number(c.exportScale);
         if (c.exportArea === "view" || c.exportArea === "content" || c.exportArea === "page") this.liveExport.area = c.exportArea;
-        for (const cmd of ["undo", "redo", "clear", "save", "savePng", "fit", "reset", "zoomIn", "zoomOut", "rotateLeft", "rotateRight", "straighten", "selectAll", "deselect", "deleteSelection"] as const) {
+        for (const cmd of ["undo", "redo", "clear", "save", "savePng", "fit", "reset", "zoomIn", "zoomOut", "rotateLeft", "rotateRight", "straighten", "selectAll", "deselect", "deleteSelection", "stopGestures"] as const) {
           if (cmd in c && this.trigger(cmd).feed(c[cmd])) this[cmd]();
         }
         // `{recolor: n, color: "#…"}` : recolore la sélection (couleur du pinceau si `color` est absente).
@@ -3142,8 +3154,9 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
       if (g) void this.playGestures(g);
       return;
     }
+    if (this.replay) this.endReplay(true);
     const job = ++this.gestureJob;
-    this.gestureState = { playing: false, done: 0, total: 0, truncated: false, loading: true, error: null };
+    this.gestureState = { playing: false, done: 0, total: 0, truncated: false, loading: true, stopped: false, error: null };
     this.publish();
     try {
       const res = await fetch(url, { credentials: "omit" });
@@ -3156,32 +3169,38 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
       void this.playGestures(g);
     } catch (e) {
       if (job !== this.gestureJob) return;
-      this.gestureState = { playing: false, done: 0, total: 0, truncated: false, loading: false, error: e instanceof Error ? e.message : "fichier de gestes illisible" };
+      this.gestureState = { playing: false, done: 0, total: 0, truncated: false, loading: false, stopped: false, error: e instanceof Error ? e.message : "fichier de gestes illisible" };
       this.publish();
     }
   }
 
   /**
    * Rejoue un jeu de gestes, trait par trait, en rendant la main au navigateur entre les lots (on voit le dessin
-   * se faire). Retourne le nombre de traits joués ; un nouveau jeu interrompt celui en cours.
+   * se faire). Tout le jeu est une seule étape d'annulation. Retourne le nombre de traits joués ; un nouveau jeu
+   * interrompt celui en cours (son état est publié avec `playing: false, stopped: true`).
    */
   async playGestures(g: Gestures): Promise<number> {
+    if (this.replay) this.endReplay(true);
     const job = ++this.gestureJob;
     this.cancelStroke();
     this.mode = "none";
     this.pointer = null;
     const { w, h } = this.dims();
     const f = fitFrame(g.width, g.height, w, h);
-    const st = { playing: true, done: 0, total: g.strokes.length, truncated: g.truncated, loading: false, error: null as string | null };
-    this.gestureState = st;
-    this.publish();
+    const st: GesturesState = { playing: true, done: 0, total: g.strokes.length, truncated: g.truncated, loading: false, stopped: false, error: null };
+    const doc = this.doc;
+    doc.beginGroup();
+    this.replay = { job, st, doc };
+    this.gestureState = { ...st };
+    this.publishNow();
     // Un trait aplati redessine toute la couche : pendant le jeu, on ne la redessine qu'une fois par lot
     // (~0,4 s) ; entre-temps les traits se posent sur la couche telle quelle (aperçu), le dessin reste exact.
-    let t0 = performance.now(), drawn = t0;
+    let t0 = performance.now(), drawn = t0, shown = t0;
     this.deferRender = true;
     try {
       for (const s of g.strokes) {
-        if (job !== this.gestureJob || !this.isConnected) return st.done;
+        if (job !== this.gestureJob) return st.done;
+        if (!this.isConnected || this.doc !== doc) { this.endReplay(true); return st.done; }
         this.playStroke(s, f);
         st.done++;
         const now = performance.now();
@@ -3192,21 +3211,51 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
             this.deferRender = true;
             drawn = performance.now();
           }
-          this.gestureState = { ...st };
-          this.publish();
+          // État publié au plus toutes les REPLAY_PUBLISH_MS : une valeur dérivée (sonic-jsonata, attente de
+          // 50 ms sans changement) a le temps de se recalculer entre deux publications.
+          if (now - shown >= REPLAY_PUBLISH_MS) {
+            this.gestureState = { ...st };
+            this.publishNow();
+            shown = now;
+          }
           await new Promise<void>((r) => (typeof requestAnimationFrame === "function" ? requestAnimationFrame(() => r()) : setTimeout(r, 0)));
           t0 = performance.now();
         }
       }
     } finally {
-      if (job === this.gestureJob) this.deferRender = false;
+      if (job === this.gestureJob && this.replay?.job === job) this.deferRender = false;
     }
-    if (job === this.gestureJob) {
-      this.gestureState = { ...st, playing: false };
-      this.compose();
+    if (job === this.gestureJob && this.replay?.job === job) this.endReplay(false);
+    return st.done;
+  }
+
+  /**
+   * Arrête le jeu de gestes en cours (ou le chargement de son fichier) : les traits déjà posés restent, en une
+   * étape d'annulation ; l'état est publié avec `playing: false, stopped: true`. Commande `stopGestures` de `control`.
+   */
+  stopGestures(): void {
+    if (this.replay) {
+      this.gestureJob++;
+      this.endReplay(true);
+      return;
+    }
+    if (this.gestureState?.loading) {
+      this.gestureJob++;
+      this.gestureState = { ...this.gestureState, loading: false, playing: false, stopped: true };
       this.publish();
     }
-    return st.done;
+  }
+
+  /** Fin d'un jeu (terminé ou interrompu) : ferme le groupe d'annulation, redessine, publie. */
+  private endReplay(stopped: boolean): void {
+    const r = this.replay;
+    if (!r) return;
+    this.replay = null;
+    r.doc.endGroup();
+    this.deferRender = false;
+    this.gestureState = { ...r.st, playing: false, stopped };
+    this.compose();
+    this.publish();
   }
 
   /** Un trait rejoué : réglages du geste, taille ramenée à l'écran, points en pression de stylet. */
@@ -3242,9 +3291,10 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
 
   /* ------------------------------------------------------------ commandes */
 
-  undo(): void { const before = this.doc.strokes; if (this.doc.undo()) this.invalidateChanged(before); }
-  redo(): void { const before = this.doc.strokes; if (this.doc.redo()) this.invalidateChanged(before); }
-  clear(): void { this.doc.clear(); this.invalidate(); }
+  /** Annule la dernière étape ; pendant un jeu de gestes, l'arrête d'abord (les traits déjà joués sont annulés ensemble). */
+  undo(): void { this.stopGestures(); const before = this.doc.strokes; if (this.doc.undo()) this.invalidateChanged(before); }
+  redo(): void { this.stopGestures(); const before = this.doc.strokes; if (this.doc.redo()) this.invalidateChanged(before); }
+  clear(): void { this.stopGestures(); this.doc.clear(); this.invalidate(); }
 
   fit(): void {
     const { w, h } = this.dims();
@@ -3414,6 +3464,13 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
   }
 
   private publish(): void {
+    // Pendant un jeu de gestes, chaque trait publierait l'état (et recalculerait la boîte de tout le dessin) :
+    // la boucle du jeu publie l'état retenu au plus toutes les REPLAY_PUBLISH_MS.
+    if (this.replay) return;
+    this.publishNow();
+  }
+
+  private publishNow(): void {
     this.queueSave();
     const s = this.getState();
     if (this.outDataProvider) set(this.outDataProvider, s);

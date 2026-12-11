@@ -89,6 +89,37 @@ describe("Doc", () => {
     while (d.undo()) n++;
     expect(n).toBe(2);
   });
+  it("un groupe est une seule étape, hors de la borne ; annuler le ferme ; les étapes gardent leur contenu", () => {
+    const d = new Doc(5);
+    const a = stroke([[0, 0]]);
+    d.add(a);
+    d.beginGroup();
+    expect(d.grouping).toBe(true);
+    const many: Stroke[] = [];
+    for (let i = 0; i < 520; i++) { const s = stroke([[i, 1]]); many.push(s); d.add(s); }
+    d.replace([...d.strokes, stroke([[0, 2]])]);
+    d.remove(new Set([many[0].id]));
+    expect(d.canUndo).toBe(true);
+    expect(d.endGroup()).toBe(true);
+    const after = d.strokes.slice();
+    d.undo();
+    expect(d.strokes).toEqual([a]);
+    d.redo();
+    expect(d.strokes).toEqual(after);
+    // Un trait ajouté après un remplacement ne s'invite pas dans l'étape rétablie.
+    const z = stroke([[9, 9]]);
+    d.add(z);
+    d.undo(); d.undo(); d.redo();
+    expect(d.strokes).toEqual(after);
+    // Groupe vide : pas d'étape ; groupe ouvert puis annuler : tout le groupe part.
+    d.beginGroup();
+    expect(d.endGroup()).toBe(false);
+    d.beginGroup();
+    d.add(stroke([[3, 3]])); d.add(stroke([[4, 4]]));
+    d.undo();
+    expect(d.grouping).toBe(false);
+    expect(d.strokes).toEqual(after);
+  });
   it("refuse au-delà des limites", () => {
     const d = new Doc();
     expect(d.add({ ...stroke([[0, 0]]), pts: new Array(3 * 2_000_001).fill(0) })).toBe(false);

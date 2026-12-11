@@ -26,7 +26,7 @@
  * long des formes (orientation du tenseur de structure). Fonction pure, utilisable dans le navigateur et dans Node.
  */
 import { prepareImage } from "./prefilter";
-import { blurImg, hex, rng, toFloat, type Img, type PainterlyOptions, type PainterlyResult, type PaintSource } from "./painterly";
+import { blurImg, hex, rng, toFloat, type Img, type PainterlyOptions, type PainterlyResult, type PaintSource, type PaintHooks } from "./painterly";
 
 type Blend = "normal" | "multiply" | "screen";
 type Brush = {
@@ -49,8 +49,12 @@ const DEF_X = Math.cos(-0.4), DEF_Y = Math.sin(-0.4);
 const lum = (r: number, g: number, b: number) => 0.3 * r + 0.59 * g + 0.11 * b;
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
-export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): PainterlyResult {
+export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, hooks: PaintHooks = {}): PainterlyResult {
   const detail = clamp01(opts.detail ?? 0.6);
+  // Avancement : les passes, puis l'ajustement des touches (borné en temps) s'il y en a un.
+  const optimizing = (opts.optimizeMs ?? (opts.style === "realiste" ? 4000 : 0)) > 0;
+  const tick = (f: number) => hooks.progress?.(optimizing ? f * 0.4 : f);
+  tick(0);
   // Préparation : lissage qui garde les bords (bruit et petits points ne coûtent plus de touches).
   const im = prepareImage(toFloat(src, Math.max(48, Math.min(1200, opts.maxSide ?? 360))), opts);
   const { w, h } = im;
@@ -377,6 +381,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): 
   };
 
   // ---------------------------------------------------------------- 1. fond
+  tick(0.05);
   let mr = 0, mg = 0, mb = 0;
   for (let i = 0; i < N; i++) { mr += im.r[i]; mg += im.g[i]; mb += im.b[i]; }
   mr /= N; mg /= N; mb /= N;
@@ -491,6 +496,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): 
   }
 
   // ---------------------------------------------------------------- 2. masses : pinceau plat, opaque
+  tick(0.15);
   if (!real) {
     const radii = [side / 13, side / 22, side / 36];
     if (detail > 0.5 || real) radii.push(side / 56);
@@ -522,6 +528,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): 
   }
 
   // ---------------------------------------------------------------- 3-4. ombres (Produit) puis lumières (Écran)
+  tick(0.35);
   const glaze = (mode: "multiply" | "screen", radii: number[], shares: number[], alpha: number) => {
     radii.forEach((R, li) => {
       const ref = blurImg(im, R * 0.5);
@@ -559,6 +566,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): 
   }
 
   // ---------------------------------------------------------------- 5. couleur : voiles translucides
+  tick(0.5);
   for (const R of real ? [] : [side / 40]) {
     const ref = blurImg(im, R * 0.5);
     const field = orient(R);
@@ -580,6 +588,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): 
   }
 
   // ---------------------------------------------------------------- 6. matière : craie sur les zones texturées
+  tick(0.6);
   if (!real) {
     const fine = blurImg({ w, h, r: L0, g: L0, b: L0 }, 1.2).r;
     const hp = new Float32Array(N);
@@ -608,6 +617,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): 
   }
 
   // ---------------------------------------------------------------- 7. détails : touches fines opaques où l'écart reste fort
+  tick(0.68);
   if (!real) {
     const radii = (real ? [side / 90, side / 150, side / 240] : [side / 90, side / 150]).map((r) => Math.max(real ? 0.8 : 0.9, r * (1.4 - 0.6 * detail)));
     radii.forEach((R, li) => {
@@ -632,6 +642,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): 
   }
 
   // ---------------------------------------------------------------- 8. contours : arêtes nettes, traits effilés en Produit
+  tick(0.78);
   if (!real) {
     const Ls = blurImg({ w, h, r: L0, g: L0, b: L0 }, 0.8).r;
     const mag = new Float32Array(N), gxA = new Float32Array(N), gyA = new Float32Array(N);
@@ -709,6 +720,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): 
   }
 
   // ---------------------------------------------------------------- 9. accents : reflets en Écran
+  tick(0.9);
   if (!real) {
     const Lb = blurImg({ w, h, r: L0, g: L0, b: L0 }, 3).r;
     const R = Math.max(0.8, side / 260);
@@ -818,7 +830,9 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): 
     order.sort((a, b) => focal[at(recs[b].pts[0], recs[b].pts[1])] * (0.8 + 0.4 * rand()) - focal[at(recs[a].pts[0], recs[a].pts[1])] * (0.8 + 0.4 * rand()));
     outer: for (let pass = 0; pass < 3; pass++) {
       for (const k of order) {
-        if (Date.now() - t0 > optimizeMs) break outer;
+        const spent = Date.now() - t0;
+        if (spent > optimizeMs) break outer;
+        if ((visited & 31) === 0) hooks.progress?.(0.4 + 0.6 * Math.min(1, spent / optimizeMs));
         const cur = recs[k];
         visited++;
         const base = region(cur.box, k, cur);
@@ -877,6 +891,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}): 
     for (let k = nFond; k < recs.length; k++) paint(recs[k].pts, recs[k].R, recs[k].color, recs[k].b);
   }
   for (const r of recs) emitRec(r);
+  hooks.progress?.(1);
 
   let err = 0;
   for (let i = 0; i < N; i++) err += Math.hypot(im.r[i] - cr[i], im.g[i] - cg[i], im.b[i] - cb[i]);

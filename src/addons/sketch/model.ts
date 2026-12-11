@@ -243,12 +243,21 @@ export class Doc {
   readonly serial = ++docSerial;
   private past: Op[] = [];
   private future: Op[] = [];
+  /**
+   * `strokes` est aussi la liste d'une étape d'historique (remplacement, effacement annulé, groupe) : copiée
+   * avant toute modification sur place (copie à l'écriture), pour que l'étape garde son contenu.
+   */
+  private shared = false;
+  /** Groupe ouvert (`beginGroup`) : liste d'avant et révision à l'ouverture. */
+  private group: { before: Stroke[]; rev: number } | null = null;
   nextId = 1;
 
   constructor(readonly maxOps = 500) {}
 
-  get canUndo(): boolean { return this.past.length > 0; }
+  get canUndo(): boolean { return this.past.length > 0 || (!!this.group && this.group.rev !== this.rev); }
   get canRedo(): boolean { return this.future.length > 0; }
+  /** Un groupe est ouvert : les modifications en cours formeront une seule étape. */
+  get grouping(): boolean { return !!this.group; }
 
   get totalPoints(): number {
     let n = 0;
@@ -256,15 +265,50 @@ export class Doc {
     return n;
   }
 
+  private own(): void {
+    if (!this.shared) return;
+    this.strokes = this.strokes.slice();
+    this.shared = false;
+  }
+
+  private adopt(list: Stroke[]): void {
+    this.strokes = list;
+    this.shared = true;
+  }
+
   private record(op: Op): void {
     this.rev++;
-    this.past.push(op);
     this.future = [];
+    if (this.group) return;
+    this.past.push(op);
     if (this.past.length > this.maxOps) this.past.shift();
+  }
+
+  /**
+   * Ouvre un groupe : toutes les modifications jusqu'à `endGroup` (ex. un jeu de gestes rejoué, des milliers de
+   * traits) ne font qu'une étape d'annulation, hors de la borne de l'historique. Sans effet si un groupe est ouvert.
+   */
+  beginGroup(): void {
+    if (this.group) return;
+    this.group = { before: this.strokes, rev: this.rev };
+    this.shared = true;
+  }
+
+  /** Ferme le groupe : une étape (liste d'avant → liste actuelle) s'il a changé quelque chose. Vrai si une étape est ajoutée. */
+  endGroup(): boolean {
+    const g = this.group;
+    if (!g) return false;
+    this.group = null;
+    if (g.rev === this.rev) return false;
+    this.past.push({ t: "replace", before: g.before, after: this.strokes });
+    this.shared = true;
+    if (this.past.length > this.maxOps) this.past.shift();
+    return true;
   }
 
   add(stroke: Stroke): boolean {
     if (this.strokes.length >= MAX_STROKES || this.totalPoints + stroke.pts.length / 3 > MAX_TOTAL_POINTS) return false;
+    this.own();
     this.strokes.push(stroke);
     this.record({ t: "add", stroke });
     return true;
@@ -284,7 +328,7 @@ export class Doc {
    */
   replace(after: Stroke[]): void {
     const before = this.strokes;
-    this.strokes = after;
+    this.adopt(after);
     this.record({ t: "replace", before, after });
   }
 
@@ -294,6 +338,7 @@ export class Doc {
     this.strokes.forEach((stroke, index) => { if (ids.has(stroke.id)) items.push({ index, stroke }); });
     if (!items.length) return 0;
     this.strokes = this.strokes.filter((s) => !ids.has(s.id));
+    this.shared = false;
     this.record({ t: "remove", items });
     return items.length;
   }
@@ -302,27 +347,31 @@ export class Doc {
     if (!this.strokes.length) return;
     this.record({ t: "clear", strokes: this.strokes });
     this.strokes = [];
+    this.shared = false;
   }
 
+  /** Annule la dernière étape (un groupe ouvert est d'abord fermé : il est annulé en entier). */
   undo(): boolean {
+    this.endGroup();
     const op = this.past.pop();
     if (!op) return false;
-    if (op.t === "add") this.strokes = this.strokes.filter((s) => s !== op.stroke);
-    else if (op.t === "replace") this.strokes = op.before;
-    else if (op.t === "remove") for (const it of op.items) this.strokes.splice(it.index, 0, it.stroke);
-    else this.strokes = op.strokes;
+    if (op.t === "add") { this.strokes = this.strokes.filter((s) => s !== op.stroke); this.shared = false; }
+    else if (op.t === "replace") this.adopt(op.before);
+    else if (op.t === "remove") { this.own(); for (const it of op.items) this.strokes.splice(it.index, 0, it.stroke); }
+    else this.adopt(op.strokes);
     this.rev++;
     this.future.push(op);
     return true;
   }
 
   redo(): boolean {
+    this.endGroup();
     const op = this.future.pop();
     if (!op) return false;
-    if (op.t === "add") this.strokes.push(op.stroke);
-    else if (op.t === "replace") this.strokes = op.after;
-    else if (op.t === "remove") { const ids = new Set(op.items.map((i) => i.stroke.id)); this.strokes = this.strokes.filter((s) => !ids.has(s.id)); }
-    else this.strokes = [];
+    if (op.t === "add") { this.own(); this.strokes.push(op.stroke); }
+    else if (op.t === "replace") this.adopt(op.after);
+    else if (op.t === "remove") { const ids = new Set(op.items.map((i) => i.stroke.id)); this.strokes = this.strokes.filter((s) => !ids.has(s.id)); this.shared = false; }
+    else { this.strokes = []; this.shared = false; }
     this.rev++;
     this.past.push(op);
     return true;
