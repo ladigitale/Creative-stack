@@ -25,8 +25,8 @@
  * fusionnées en bloc avec son opacité) : chaque passe corrige ce que les précédentes ont laissé. Traits tracés le
  * long des formes (orientation du tenseur de structure). Fonction pure, utilisable dans le navigateur et dans Node.
  */
-import { prepareImage } from "./prefilter";
-import { blurImg, hex, rng, toFloat, type Img, type PainterlyOptions, type PainterlyResult, type PaintSource, type PaintHooks } from "./painterly";
+import { prepareCost, prepareImage } from "./prefilter";
+import { blurImg, hex, PlanProgress, rng, toFloat, type Img, type PainterlyOptions, type PainterlyResult, type PaintSource, type PaintHooks } from "./painterly";
 
 type Blend = "normal" | "multiply" | "screen";
 type Brush = {
@@ -51,34 +51,101 @@ const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, hooks: PaintHooks = {}): PainterlyResult {
   const detail = clamp01(opts.detail ?? 0.6);
-  // Avancement : les passes, puis l'ajustement des touches (borné en temps) s'il y en a un.
-  const optimizing = (opts.optimizeMs ?? (opts.style === "realiste" ? 4000 : 0)) > 0;
-  const tick = (f: number) => hooks.progress?.(optimizing ? f * 0.4 : f);
-  tick(0);
-  // Préparation : lissage qui garde les bords (bruit et petits points ne coûtent plus de touches).
-  const im = prepareImage(toFloat(src, Math.max(48, Math.min(1200, opts.maxSide ?? 360))), opts);
-  const { w, h } = im;
+  hooks.progress?.(0);
+  const raw = toFloat(src, Math.max(48, Math.min(1200, opts.maxSide ?? 360)));
+  const { w, h } = raw;
   const N = w * h;
   const side = Math.max(w, h);
   const rand = rng(opts.seed ?? 7);
   const maxStrokes = Math.max(1, Math.min(20000, opts.maxStrokes ?? (opts.style === "realiste" ? STROKES_DEFAULT.realiste : STROKES_DEFAULT.illustration)));
   const scale = (opts.frame ?? 1000) / side;
+  // Réaliste : touches fondues, dureté prise sur la netteté de l'image (net là où elle est nette, flou ailleurs),
+  // ni contours dessinés ni texture de pointe : on ne doit pas voir le pinceau.
+  const real = opts.style === "realiste";
+  const optimizeMs = opts.optimizeMs ?? (real ? 4000 : 0);
+  // Parts de chaque passe sur un budget de base (au plus 4000 traits) ; `maxStrokes` reste le plafond absolu.
+  const base = Math.min(maxStrokes, 4000);
+  const budget = (share: number) => Math.max(1, Math.round(base * share));
+
+  // ---------------------------------------------------------------- passes (rayons en px d'analyse)
+  // Réaliste : base lisse en grille (plus grosse quand le budget est serré : elle doit tenir dans un tiers du
+  // budget), glacis, puis détails.
+  const gridR = [side / 8, side / 13, side / 21];
+  const gridCount = (k: number) => gridR.slice(0, k).reduce((a, r) => a + Math.ceil(w / (r * 0.7)) * Math.ceil(h / (r * 0.7)), 0);
+  const nGrid = gridCount(3) <= maxStrokes / 3 ? 3 : gridCount(2) <= maxStrokes / 3 ? 2 : 1;
+  const realR = {
+    grid: gridR.slice(0, nGrid), shadows: [side / 30, side / 50], lights: [side / 34, side / 56],
+    details: [side / 34, side / 55, side / 90, side / 150, side / 250].map((r) => Math.max(0.8, r)),
+  };
+  // Illustration.
+  const illR = {
+    masses: [side / 13, side / 22, side / 36, ...(detail > 0.5 ? [side / 56] : [])],
+    shadows: [side / 18, side / 34, side / 60], lights: [side / 22, side / 42, side / 75],
+    color: side / 40, texture: Math.max(1.2, side / 110),
+    details: [side / 90, side / 150].map((r) => Math.max(0.9, r * (1.4 - 0.6 * detail))),
+    contour: Math.max(0.55, side / 520),
+  };
+
+  // ---------------------------------------------------------------- avancement
+  // Coût estimé de chaque étape, dans l'ordre du calcul (unité ≈ 10 ns, mesuré sur une image de 800 × 1000 px) :
+  // flous ∝ pixels × prises du noyau ; orientation = deux flous et deux parcours ; grille de besoin ∝ pixels ;
+  // pose des traits ∝ surface × segments (estimée d'après l'illustration de référence) ; ajustement borné en temps.
+  const plan: number[] = [];
+  const blurC = (sigma: number) => N * (sigma < 0.3 ? 0.5 : 1.3 * (2 * Math.ceil(sigma * 2.5) + 1) + 1);
+  const cellsN = (step: number) => Math.ceil(w / step) * Math.ceil(h / step);
+  /** Une couche : flou de la référence, orientation (deux étapes), puis grille et pose (`emit`). */
+  const layerPlan = (refSigma: number, orientSigma: number, emit: number) => {
+    plan.push(blurC(refSigma), blurC(Math.max(0.5, orientSigma * 0.5)) + 4 * N, blurC(Math.max(1, orientSigma)) + 16 * N, 6 * N + emit);
+  };
+  plan.push(prepareCost(w, h, opts));
+  plan.push(blurC(0.7) + 8 * N, blurC(1.5), blurC(Math.max(1.5, side / 200)) + 6 * N);
+  plan.push(blurC(side / 40), blurC(side / 30) + 6 * N, blurC(side / 60) + 2 * N);
+  const tiles = (() => {
+    const nx = Math.max(1, Math.round(w / (Math.min(w, h) / 12))), ny = Math.max(1, Math.round(h / (Math.min(w, h) / 12)));
+    return { nx, ny, tw: w / nx, th: h / ny };
+  })();
+  plan.push(blurC(Math.min(tiles.tw, tiles.th) * 0.35) + tiles.nx * tiles.ny * (1.1 * tiles.th) ** 2 * 3);
+  const WORK = 3.6;
+  /** Surface × segments des traits de contour (arêtes longues : ∝ côté³). */
+  const contourWork = 107 * side * side * (side / 1000);
+  if (real) {
+    for (const R of realR.grid) layerPlan(Math.max(0.4, R * 0.45), Math.max(1, R * 0.8), 0.6 * cellsN(Math.max(1, Math.round(R * 0.7))) * (2 * R) ** 2 * 2.2);
+    for (const R of [...realR.shadows, ...realR.lights, ...realR.details]) layerPlan(Math.max(0.4, R * 0.45), Math.max(1, R * 0.8), 0);
+    // Ajustement : au plus `optimizeMs`, au plus trois tours des touches (≈ 1,1·côté² par touche et par tour).
+    if (optimizeMs > 0) plan.push(Math.min(optimizeMs * 1e5, 3 * Math.min(maxStrokes, 2000) * 1.1 * side * side));
+  } else {
+    const strokeWork = (cap: number, cells: number, perStroke: number) => Math.min(cap, cells) * perStroke * WORK;
+    const share = [0.04, 0.07, 0.1, 0.12];
+    illR.masses.forEach((R, li) => layerPlan(R * 0.55, R * 0.8, strokeWork(budget(share[li]), 0.25 * cellsN(Math.max(2, Math.round(R))), 0.18 * side * side)));
+    const glazePlan = (radii: number[], shares: number[]) => radii.forEach((R, li) => layerPlan(R * 0.5, R * 0.7, strokeWork(budget(shares[li]), 0.05 * cellsN(Math.max(2, Math.round(R))), 40 * R * R)));
+    glazePlan(illR.shadows, [0.06, 0.08, 0.08]);
+    glazePlan(illR.lights, [0.04, 0.06, 0.06]);
+    layerPlan(illR.color * 0.5, illR.color, 7 * side * side * WORK);
+    plan.push(blurC(1.2) + 2 * N, blurC(3), blurC(0.8), blurC(1) + 4 * N, blurC(2) + 16 * N, 6 * N + 3 * side * side * WORK);
+    for (const R of illR.details) layerPlan(Math.max(0.4, R * 0.5), Math.max(1, R), 4.5 * side * side * WORK);
+    plan.push(blurC(0.8) + N * (13 + 0.5 * Math.log2(N)), contourWork * WORK);
+    plan.push(blurC(3) + 3 * N);
+  }
+  const prog = new PlanProgress(hooks.progress, plan);
+
+  // Préparation : lissage qui garde les bords (bruit et petits points ne coûtent plus de touches).
+  prog.next();
+  const im = prepareImage(raw, opts, prog.f);
 
   // ---------------------------------------------------------------- toile simulée
   const cr = new Float32Array(N), cg = new Float32Array(N), cb = new Float32Array(N);
   const L0 = new Float32Array(N);
   for (let i = 0; i < N; i++) L0[i] = lum(im.r[i], im.g[i], im.b[i]);
-  // Réaliste : touches fondues, dureté prise sur la netteté de l'image (net là où elle est nette, flou ailleurs),
-  // ni contours dessinés ni texture de pointe : on ne doit pas voir le pinceau.
-  const real = opts.style === "realiste";
   const sharp = (() => {
-    const Ls = blurImg({ w, h, r: L0, g: L0, b: L0 }, 0.7).r;
+    prog.next();
+    const Ls = blurImg({ w, h, r: L0, g: L0, b: L0 }, 0.7, prog.f).r;
     const m = new Float32Array(N);
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
       m[i] = Math.min(1, Math.hypot(Ls[i + 1] - Ls[i - 1], Ls[i + w] - Ls[i - w]) / 0.12);
     }
-    return blurImg({ w, h, r: m, g: m, b: m }, 1.5).r;
+    prog.next();
+    return blurImg({ w, h, r: m, g: m, b: m }, 1.5, prog.f).r;
   })();
 
   /**
@@ -88,7 +155,8 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
    */
   const edgeDist = (() => {
     // Arêtes des formes (pas de la texture) : gradient d'une image adoucie, seuil haut.
-    const Lb = blurImg({ w, h, r: L0, g: L0, b: L0 }, Math.max(1.5, side / 200)).r;
+    prog.next();
+    const Lb = blurImg({ w, h, r: L0, g: L0, b: L0 }, Math.max(1.5, side / 200), prog.f).r;
     const d = new Float32Array(N);
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
@@ -124,8 +192,10 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
    * Poids 0.25 (fond) à 1 (point focal).
    */
   const focal = (() => {
-    const sb = blurImg({ w, h, r: sharp, g: sharp, b: sharp }, side / 40).r;
-    const cb0 = blurImg(im, side / 30);
+    prog.next();
+    const sb = blurImg({ w, h, r: sharp, g: sharp, b: sharp }, side / 40, prog.f).r;
+    prog.next();
+    const cb0 = blurImg(im, side / 30, prog.f);
     let mr0 = 0, mg0 = 0, mb0 = 0;
     for (let i = 0; i < N; i++) { mr0 += cb0.r[i]; mg0 += cb0.g[i]; mb0 += cb0.b[i]; }
     mr0 /= N; mg0 /= N; mb0 /= N;
@@ -148,7 +218,8 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
       sal[i] = v;
       if (v > m) m = v;
     }
-    const s = blurImg({ w, h, r: sal, g: sal, b: sal }, side / 60).r;
+    prog.next();
+    const s = blurImg({ w, h, r: sal, g: sal, b: sal }, side / 60, prog.f).r;
     let sm = 1e-6;
     for (let i = 0; i < N; i++) if (s[i] > sm) sm = s[i];
     for (let i = 0; i < N; i++) s[i] = 0.25 + 0.75 * Math.min(1, s[i] / sm);
@@ -158,7 +229,8 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
 
   // Tenseur de structure de l'image (orientation des formes), à une échelle donnée.
   const orient = (sigma: number) => {
-    const Lb = blurImg({ w, h, r: L0, g: L0, b: L0 }, Math.max(0.5, sigma * 0.5)).r;
+    prog.next();
+    const Lb = blurImg({ w, h, r: L0, g: L0, b: L0 }, Math.max(0.5, sigma * 0.5), prog.f).r;
     const jxx = new Float32Array(N), jyy = new Float32Array(N), jxy = new Float32Array(N);
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
@@ -166,7 +238,8 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
       jxx[i] = gx * gx; jyy[i] = gy * gy; jxy[i] = gx * gy;
     }
     const s = Math.max(1, sigma);
-    const t = blurImg({ w, h, r: jxx, g: jyy, b: jxy }, s);
+    prog.next();
+    const t = blurImg({ w, h, r: jxx, g: jyy, b: jxy }, s, prog.f);
     const dx = new Float32Array(N), dy = new Float32Array(N), coh = new Float32Array(N);
     for (let i = 0; i < N; i++) {
       const a = t.r[i], c = t.g[i], b = t.b[i];
@@ -203,6 +276,8 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   };
   const full = () => recs.length >= maxStrokes;
 
+  /** Avancement dans un très long trait (contours), sans effet sur le résultat. */
+  let paintTick: ((f: number) => void) | undefined;
   /** Couverture (0..1) d'un trait : capsules à rayon modulé par la pression, bord adouci selon la dureté. */
   const boxOf = (pts: number[], R: number, b: Brush): [number, number, number, number] => {
     let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
@@ -232,6 +307,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
     // Empreinte unique (touche posée) : ellipse orientée, comme la pointe ronde écrasée et tournée du rendu.
     const single = segs === 1 ? { c: Math.cos(((b.angle ?? 0) * Math.PI) / 180), s: Math.sin(((b.angle ?? 0) * Math.PI) / 180), q: b.roundness ?? 1, r: reach * (0.2 + 0.8 * pts[2]) } : null;
     for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
+      if (paintTick && x === X0 && ((y - Y0) & 15) === 0) paintTick((y - Y0) / (Y1 - Y0 + 1));
       let best = 0;
       if (single) {
         const ddx = x - pts[0], ddy = y - pts[1];
@@ -370,9 +446,6 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
     return list;
   };
 
-  // Parts de chaque passe sur un budget de base (au plus 4000 traits) ; `maxStrokes` reste le plafond absolu.
-  const base = Math.min(maxStrokes, 4000);
-  const budget = (share: number) => Math.max(1, Math.round(base * share));
   /** Dureté d'un trait selon la netteté de l'image sous lui. */
   const hardAt = (pts: number[], lo = 0.12, hi = 0.85) => {
     let s = 0, n = 0;
@@ -381,7 +454,6 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   };
 
   // ---------------------------------------------------------------- 1. fond
-  tick(0.05);
   let mr = 0, mg = 0, mb = 0;
   for (let i = 0; i < N; i++) { mr += im.r[i]; mg += im.g[i]; mb += im.b[i]; }
   mr /= N; mg /= N; mb /= N;
@@ -391,9 +463,9 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   {
     // Imprimature en aplats : des tuiles carrées jointives (pointe carrée, une empreinte), chacune de la couleur
     // moyenne de l'image sous elle. Bords du cadre nets, et des bords déjà dans le bon ton.
-    const nx = Math.max(1, Math.round(w / (Math.min(w, h) / 12))), ny = Math.max(1, Math.round(h / (Math.min(w, h) / 12)));
-    const tw = w / nx, th = h / ny;
-    const soft0 = blurImg(im, Math.min(tw, th) * 0.35);
+    const { nx, ny, tw, th } = tiles;
+    prog.next();
+    const soft0 = blurImg(im, Math.min(tw, th) * 0.35, prog.f);
     // Les réglages communs vont avec le premier trait.
     const common = { reset: true, tool: "paint", pressure: true, angle: 0, angleFollow: false, tremble: 0 };
     for (let j = 0; j < ny; j++) for (let k = 0; k < nx; k++) {
@@ -413,7 +485,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   // Toile après le fond : point de départ des recalculs locaux de l'ajustement.
   const nFond = recs.length;
   const baseR = cr.slice(), baseG = cg.slice(), baseB = cb.slice();
-  keepUnder = real && (opts.optimizeMs ?? 4000) > 0;
+  keepUnder = real && optimizeMs > 0;
 
   /**
    * Touches posées (réaliste) : une empreinte par trait, ronde, ou ovale orientée le long des arêtes nettes ;
@@ -424,7 +496,8 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
    */
   const splat = (radii: number[], shares: number[] | ((li: number) => number), alpha: number, name: string, mode: Blend = "normal", grid = false) => {
     radii.forEach((R, li) => {
-      const ref = blurImg(im, Math.max(0.4, R * 0.45));
+      prog.next();
+      const ref = blurImg(im, Math.max(0.4, R * 0.45), prog.f);
       const field = orient(Math.max(1, R * 0.8));
       // Petites touches : réservées aux endroits nets (une petite touche dans un flou se verrait en tache).
       const fineK = !grid && R < side / 45;
@@ -436,10 +509,12 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
         };
       const T = grid ? 0.012 : (0.03 + 0.035 * (1 - detail)) * (1 + 0.5 * (li / Math.max(1, radii.length - 1)));
       const step = Math.max(1, Math.round(R * (grid ? 0.7 : 0.8)));
+      prog.next();
       const list = cells(step, need, T);
       const cap = typeof shares === "function" ? shares(li) : budget(shares[li]);
-      let n = 0;
+      let n = 0, k = 0;
       for (const c of list) {
+        if ((++k & 7) === 0) prog.at(Math.max(n / Math.max(1, cap), k / list.length));
         if (n >= cap || full()) break;
         if (need(c.i) < T) continue;
         // En grille : centre de cellule (avec un peu de jeu) ; sinon le point le plus faux.
@@ -484,32 +559,29 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
     // Budget : la base lisse d'abord (complète, sinon il resterait des trous), puis glacis et détails se partagent
     // ce qui reste, les plus grosses touches servies d'abord, les plus fines prennent le reste là où l'écart est fort.
     const left = () => Math.max(0, maxStrokes - recs.length);
-    const gridR = [side / 8, side / 13, side / 21];
-    // Base plus grosse quand le budget est serré : elle doit tenir dans un tiers du budget.
-    const gridCount = (k: number) => gridR.slice(0, k).reduce((a, r) => a + Math.ceil(w / (r * 0.7)) * Math.ceil(h / (r * 0.7)), 0);
-    const nGrid = gridCount(3) <= maxStrokes / 3 ? 3 : gridCount(2) <= maxStrokes / 3 ? 2 : 1;
-    splat(gridR.slice(0, nGrid), () => left(), 0.6, "masses", "normal", true);
-    splat([side / 30, side / 50], () => Math.round(left() * 0.06), 0.35, "ombres", "multiply");
-    splat([side / 34, side / 56], () => Math.round(left() * 0.05), 0.35, "lumières", "screen");
+    splat(realR.grid, () => left(), 0.6, "masses", "normal", true);
+    splat(realR.shadows, () => Math.round(left() * 0.06), 0.35, "ombres", "multiply");
+    splat(realR.lights, () => Math.round(left() * 0.05), 0.35, "lumières", "screen");
     const fr = [0.12, 0.2, 0.3, 0.45, 1];
-    splat([side / 34, side / 55, side / 90, side / 150, side / 250].map((r) => Math.max(0.8, r)), (li) => Math.round(left() * fr[li]), 0.7, "détails");
+    splat(realR.details, (li) => Math.round(left() * fr[li]), 0.7, "détails");
   }
 
   // ---------------------------------------------------------------- 2. masses : pinceau plat, opaque
-  tick(0.15);
   if (!real) {
-    const radii = [side / 13, side / 22, side / 36];
-    if (detail > 0.5 || real) radii.push(side / 56);
-    const share = real ? [0.02, 0.04, 0.06, 0.08] : [0.04, 0.07, 0.1, 0.12];
+    const radii = illR.masses;
+    const share = [0.04, 0.07, 0.1, 0.12];
     radii.forEach((R, li) => {
-      const ref = blurImg(im, R * 0.55);
+      prog.next();
+      const ref = blurImg(im, R * 0.55, prog.f);
       const field = orient(R * 0.8);
       const T = 0.1 - 0.03 * li - 0.02 * detail;
       const diffC = (i: number) => Math.hypot(ref.r[i] - cr[i], ref.g[i] - cg[i], ref.b[i] - cb[i]);
+      prog.next();
       const list = cells(Math.max(2, Math.round(R)), diffC, T);
       const cap = budget(share[li]);
-      let n = 0;
+      let n = 0, k = 0;
       for (const c of list) {
+        if ((++k & 7) === 0) prog.at(Math.max(n / Math.max(1, cap), k / list.length));
         if (n >= cap || full()) break;
         if (diffC(c.i) < T) continue;
         const x = c.i % w, y = Math.floor(c.i / w);
@@ -528,10 +600,10 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   }
 
   // ---------------------------------------------------------------- 3-4. ombres (Produit) puis lumières (Écran)
-  tick(0.35);
   const glaze = (mode: "multiply" | "screen", radii: number[], shares: number[], alpha: number) => {
     radii.forEach((R, li) => {
-      const ref = blurImg(im, R * 0.5);
+      prog.next();
+      const ref = blurImg(im, R * 0.5, prog.f);
       const field = orient(R * 0.7);
       // Besoin : assombrir (Produit) ou éclaircir (Écran), en clarté.
       const need = (i: number) => {
@@ -539,10 +611,12 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
         return mode === "multiply" ? c - t : t - c;
       };
       const T = 0.035 + 0.02 * (1 - detail);
+      prog.next();
       const list = cells(Math.max(2, Math.round(R)), need, T);
       const cap = budget(shares[li]);
-      let n = 0;
+      let n = 0, k = 0;
       for (const c of list) {
+        if ((++k & 7) === 0) prog.at(Math.max(n / Math.max(1, cap), k / list.length));
         if (n >= cap || full()) break;
         if (need(c.i) < T) continue;
         const x = c.i % w, y = Math.floor(c.i / w);
@@ -561,21 +635,23 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
     });
   };
   if (!real) {
-    glaze("multiply", [side / 18, side / 34, side / 60], [0.06, 0.08, 0.08], 0.5);
-    glaze("screen", [side / 22, side / 42, side / 75], [0.04, 0.06, 0.06], 0.45);
+    glaze("multiply", illR.shadows, [0.06, 0.08, 0.08], 0.5);
+    glaze("screen", illR.lights, [0.04, 0.06, 0.06], 0.45);
   }
 
   // ---------------------------------------------------------------- 5. couleur : voiles translucides
-  tick(0.5);
-  for (const R of real ? [] : [side / 40]) {
-    const ref = blurImg(im, R * 0.5);
+  for (const R of real ? [] : [illR.color]) {
+    prog.next();
+    const ref = blurImg(im, R * 0.5, prog.f);
     const field = orient(R);
     const need = (i: number) => Math.hypot(ref.r[i] - cr[i], ref.g[i] - cg[i], ref.b[i] - cb[i]);
     const T = 0.06 + 0.03 * (1 - detail);
+    prog.next();
     const list = cells(Math.max(2, Math.round(R)), need, T);
     const cap = budget(0.06);
-    let n = 0;
+    let n = 0, k = 0;
     for (const c of list) {
+      if ((++k & 7) === 0) prog.at(Math.max(n / Math.max(1, cap), k / list.length));
       if (n >= cap || full()) break;
       if (need(c.i) < T) continue;
       const x = c.i % w, y = Math.floor(c.i / w);
@@ -588,20 +664,24 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   }
 
   // ---------------------------------------------------------------- 6. matière : craie sur les zones texturées
-  tick(0.6);
   if (!real) {
-    const fine = blurImg({ w, h, r: L0, g: L0, b: L0 }, 1.2).r;
+    prog.next();
+    const fine = blurImg({ w, h, r: L0, g: L0, b: L0 }, 1.2, prog.f).r;
     const hp = new Float32Array(N);
     for (let i = 0; i < N; i++) hp[i] = (L0[i] - fine[i]) ** 2;
-    const energy = blurImg({ w, h, r: hp, g: hp, b: hp }, 3).r;
-    const R = Math.max(1.2, side / 110);
-    const soft = blurImg(im, 0.8);
+    prog.next();
+    const energy = blurImg({ w, h, r: hp, g: hp, b: hp }, 3, prog.f).r;
+    const R = illR.texture;
+    prog.next();
+    const soft = blurImg(im, 0.8, prog.f);
     const field = orient(2);
     const T = 0.0012 + 0.002 * (1 - detail);
+    prog.next();
     const list = cells(Math.max(2, Math.round(R * 1.6)), (i) => energy[i], T);
     const cap = budget(0.14);
-    let n = 0;
+    let n = 0, k = 0;
     for (const c of list) {
+      if ((++k & 7) === 0) prog.at(Math.max(n / Math.max(1, cap), k / list.length));
       if (n >= cap || full()) break;
       const x = c.i % w, y = Math.floor(c.i / w);
       // Zone à fil (tricot, herbe, bois) : petits traits orientés ; sinon grain dispersé.
@@ -617,18 +697,19 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   }
 
   // ---------------------------------------------------------------- 7. détails : touches fines opaques où l'écart reste fort
-  tick(0.68);
   if (!real) {
-    const radii = (real ? [side / 90, side / 150, side / 240] : [side / 90, side / 150]).map((r) => Math.max(real ? 0.8 : 0.9, r * (1.4 - 0.6 * detail)));
-    radii.forEach((R, li) => {
-      const ref = blurImg(im, Math.max(0.4, R * 0.5));
+    illR.details.forEach((R, li) => {
+      prog.next();
+      const ref = blurImg(im, Math.max(0.4, R * 0.5), prog.f);
       const field = orient(Math.max(1, R));
       const diffC = (i: number) => Math.hypot(ref.r[i] - cr[i], ref.g[i] - cg[i], ref.b[i] - cb[i]);
       const T = real ? 0.08 - 0.03 * detail : 0.12 - 0.04 * detail;
+      prog.next();
       const list = cells(Math.max(1, Math.round(R * 1.5)), diffC, T);
       const cap = budget(real ? [0.1, 0.12, 0.12][li] : li ? 0.08 : 0.07);
-      let n = 0;
+      let n = 0, k = 0;
       for (const c of list) {
+        if ((++k & 7) === 0) prog.at(Math.max(n / Math.max(1, cap), k / list.length));
         if (n >= cap || full()) break;
         if (diffC(c.i) < T) continue;
         const x = c.i % w, y = Math.floor(c.i / w);
@@ -642,9 +723,9 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   }
 
   // ---------------------------------------------------------------- 8. contours : arêtes nettes, traits effilés en Produit
-  tick(0.78);
   if (!real) {
-    const Ls = blurImg({ w, h, r: L0, g: L0, b: L0 }, 0.8).r;
+    prog.next();
+    const Ls = blurImg({ w, h, r: L0, g: L0, b: L0 }, 0.8, prog.f).r;
     const mag = new Float32Array(N), gxA = new Float32Array(N), gyA = new Float32Array(N);
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
       const i = y * w + x;
@@ -665,12 +746,15 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
     }
     const seen = new Uint8Array(N);
     const cap = budget(0.08);
-    const R = Math.max(0.55, side / 520);
-    let n = 0;
+    const R = illR.contour;
+    let n = 0, k = 0, workDone = 0;
     const order: number[] = [];
     for (let i = 0; i < N; i++) if (edge[i]) order.push(i);
     order.sort((a, b) => mag[b] - mag[a]);
+    prog.next();
     for (const s of order) {
+      // Un trait par arête, parfois très long : avancement à chaque arête.
+      prog.at(Math.max(n / cap, ++k / order.length, workDone / contourWork));
       if (n >= cap || full()) break;
       if (seen[s]) continue;
       // Chaîne : on suit les voisins d'arête dans les deux sens.
@@ -713,16 +797,23 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
         const j = at(x - (gxA[i] / m) * 1.5, y - (gyA[i] / m) * 1.5);
         return [clamp01(im.r[j] * 0.75 + 0.1), clamp01(im.g[j] * 0.7 + 0.1), clamp01(im.b[j] * 0.7 + 0.12)];
       });
-      stroke(pts, R, color, { size: 2 * R, hardness: 0.85, opacity: 0.55, blend: "multiply", spacing: 0.3 });
+      // Avancement : arêtes et traits vus, ou surface × segments déjà peints (un trait d'arête peut couvrir toute
+      // l'image).
+      const brush: Brush = { size: 2 * R, hardness: 0.85, opacity: 0.55, blend: "multiply", spacing: 0.3 };
+      const bx = boxOf(pts, R, brush), sw = (bx[2] - bx[0] + 1) * (bx[3] - bx[1] + 1) * (pts.length / 3);
+      paintTick = (f) => prog.at(Math.max(n / cap, k / order.length, (workDone + sw * f) / contourWork));
+      stroke(pts, R, color, brush);
+      paintTick = undefined;
+      workDone += sw;
       n++;
     }
     passes.push({ radius: Math.round(R * scale * 10) / 10, strokes: n, name: "contours" });
   }
 
   // ---------------------------------------------------------------- 9. accents : reflets en Écran
-  tick(0.9);
   if (!real) {
-    const Lb = blurImg({ w, h, r: L0, g: L0, b: L0 }, 3).r;
+    prog.next();
+    const Lb = blurImg({ w, h, r: L0, g: L0, b: L0 }, 3, prog.f).r;
     const R = Math.max(0.8, side / 260);
     const cand: number[] = [];
     for (let y = 1; y < h - 1; y++) for (let x = 1; x < w - 1; x++) {
@@ -753,9 +844,9 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   // Chaque touche est retouchée (couleur, place, taille, orientation) tant que l'écart pondéré par le point focal
   // baisse. Une retouche ne change la toile que sous la touche : on recalcule cette zone en rejouant, dans l'ordre,
   // les touches qui la recouvrent depuis le fond.
-  const optimizeMs = opts.optimizeMs ?? (real ? 4000 : 0);
   let tuned = 0, visited = 0;
   if (optimizeMs > 0 && recs.length > nFond) {
+    prog.next();
     const t0 = Date.now();
     const T = 16, tx = Math.ceil(w / T), ty = Math.ceil(h / T);
     const buckets: number[][] = Array.from({ length: tx * ty }, () => []);
@@ -828,11 +919,13 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
     for (let k = nFond; k < recs.length; k++) if (recs[k].pts.length === 3 && recs[k].R <= side / 34) order.push(k);
     // D'abord les touches du point focal.
     order.sort((a, b) => focal[at(recs[b].pts[0], recs[b].pts[1])] * (0.8 + 0.4 * rand()) - focal[at(recs[a].pts[0], recs[a].pts[1])] * (0.8 + 0.4 * rand()));
+    // Durée de l'ajustement, mieux connue maintenant : au plus `optimizeMs`, au plus trois tours des touches.
+    prog.revise(Math.min(optimizeMs * 1e5, 3 * order.length * 1.1 * side * side));
     outer: for (let pass = 0; pass < 3; pass++) {
       for (const k of order) {
         const spent = Date.now() - t0;
         if (spent > optimizeMs) break outer;
-        if ((visited & 31) === 0) hooks.progress?.(0.4 + 0.6 * Math.min(1, spent / optimizeMs));
+        if ((visited & 31) === 0) prog.at(Math.max(spent / optimizeMs, visited / (3 * order.length)));
         const cur = recs[k];
         visited++;
         const base = region(cur.box, k, cur);

@@ -12,7 +12,7 @@
 
 export type PaintSource = { width: number; height: number; data: ArrayLike<number> };
 
-import { prepareImage, type PrepareOptions } from "./prefilter";
+import { prepareCost, prepareImage, type PrepareOptions } from "./prefilter";
 
 export type PainterlyOptions = PrepareOptions & {
   /**
@@ -150,9 +150,75 @@ const COST = { tap: 1.3, scan: 12, cover: 3.8 };
 /** Les traits de la première couche, souvent coupés par le cadre, sont plus courts que la loi en R^1,5 : ×2,5 ensuite. */
 const FIRST_TO_NEXT = 2.5;
 
-class HuileProgress {
-  private done = 0;
+/**
+ * Avancement pondéré par le coût : l'étape en cours (`stageCost`) et le travail qui reste après elle
+ * (`stageFuture`), dans la même unité (≈ 10 ns de calcul). L'avancement publié ne recule jamais et n'atteint 1
+ * qu'à la fin (publié par l'appelant).
+ */
+export class WorkProgress {
+  protected done = 0;
+  protected stageCost = 0;
+  protected stageFuture = 0;
   private last = 0;
+  /** Avancement d'où repart l'estimation après une révision (`rebase`). */
+  private from = 0;
+
+  constructor(private readonly report: ((p: number) => void) | undefined) {}
+
+  /** Début d'une étape de coût `cost`, suivie de `future`. */
+  protected begin(cost: number, future: number): void {
+    this.done += this.stageCost;
+    this.stageCost = cost;
+    this.stageFuture = future;
+    this.at(0);
+  }
+
+  /** Estimation révisée de l'étape en cours (à son début) et de la suite : l'avancement repart d'où il est, sans saut. */
+  protected rebase(cost: number, future: number): void {
+    this.from = this.last;
+    this.done = 0;
+    this.stageCost = cost;
+    this.stageFuture = future;
+  }
+
+  /** Avancement `f` (0..1) dans l'étape en cours. */
+  at(f: number): void {
+    if (!this.report) return;
+    const total = this.done + this.stageCost + this.stageFuture;
+    const raw = total > 0 ? (this.done + this.stageCost * Math.min(1, Math.max(0, f))) / total : 0;
+    const p = this.from + (1 - this.from) * raw;
+    if (p > this.last && p < 1) { this.last = p; this.report(p); }
+  }
+}
+
+/**
+ * Avancement d'un calcul dont les étapes sont connues d'avance : `plan` donne le coût estimé de chacune, dans
+ * l'ordre ; `next()` passe à la suivante, `at(f)` (ou `f`, à passer à `blurImg`) suit l'avancement dans l'étape.
+ */
+export class PlanProgress extends WorkProgress {
+  private i = 0;
+  private rest: number;
+  readonly f = (f: number) => this.at(f);
+
+  constructor(report: ((p: number) => void) | undefined, private readonly plan: number[]) {
+    super(report);
+    this.rest = plan.reduce((a, c) => a + c, 0);
+  }
+
+  /** Étape suivante du plan. */
+  next(): void {
+    const c = this.plan[this.i++] ?? 0;
+    this.rest = Math.max(0, this.rest - c);
+    this.begin(c, this.rest);
+  }
+
+  /** Coût de l'étape en cours, mieux connu à son début (l'avancement repart d'où il est). */
+  revise(cost: number): void {
+    this.rebase(cost, this.rest);
+  }
+}
+
+class HuileProgress extends WorkProgress {
   /** Part des cellules à peindre de la dernière couche analysée. */
   private frac = 1;
   private fracAt = -1;
@@ -162,11 +228,10 @@ class HuileProgress {
   private budgetLeft: number;
   private plannedNow = 0;
   private emitCost: number | null = null;
-  private stageCost = 0;
-  private stageFuture = 0;
   private readonly N: number;
 
-  constructor(private tick: ((p: number) => void) | undefined, private w: number, private h: number, private radii: number[], private steps: number[], private maxStrokes: number) {
+  constructor(tick: ((p: number) => void) | undefined, private w: number, private h: number, private radii: number[], private steps: number[], private maxStrokes: number) {
+    super(tick);
     this.N = w * h;
     this.budgetLeft = maxStrokes;
   }
@@ -212,14 +277,16 @@ class HuileProgress {
     return f;
   }
 
+  /** Préparation de l'image (filtre), de coût `cost` (voir `prepareCost`), avant la première couche. */
+  prepare(cost: number): void {
+    this.begin(cost, this.blurCost(0) + this.future(0, "blur"));
+  }
+
   /** Début d'une étape de la couche `li` (`placed` : traits déjà posés). */
   stage(li: number, stage: "blur" | "scan" | "emit", placed: number): void {
-    this.done += this.stageCost;
     this.budgetLeft = this.maxStrokes - placed;
     if (stage === "blur") this.emitCost = null;
-    this.stageCost = stage === "blur" ? this.blurCost(li) : stage === "scan" ? this.N * COST.scan : this.emitCost ?? 0;
-    this.stageFuture = this.future(li, stage);
-    this.at(0);
+    this.begin(stage === "blur" ? this.blurCost(li) : stage === "scan" ? this.N * COST.scan : this.emitCost ?? 0, this.future(li, stage));
   }
 
   /** Couche analysée : `candidates` traits possibles, `work` = surface × segments des traits qui seront posés. */
@@ -231,22 +298,14 @@ class HuileProgress {
     this.fracAt = li;
     if (planned > 0) { this.wps = work / planned; this.wpsR = this.radii[li]; }
   }
-
-  /** Avancement `f` (0..1) dans l'étape en cours. */
-  at(f: number): void {
-    if (!this.tick) return;
-    const total = this.done + this.stageCost + this.stageFuture;
-    const p = total > 0 ? (this.done + this.stageCost * Math.min(1, Math.max(0, f))) / total : 0;
-    if (p > this.last && p < 1) { this.last = p; this.tick(p); }
-  }
 }
 
 /** Peint l'image en gestes. */
 export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks: PaintHooks = {}): PainterlyResult {
   hooks.progress?.(0);
   const detail = Math.max(0, Math.min(1, opts.detail ?? 0.6));
-  const im = prepareImage(toFloat(src, Math.max(32, Math.min(1200, opts.maxSide ?? 360))), { ...opts, style: "huile" });
-  const { w, h } = im;
+  const raw = toFloat(src, Math.max(32, Math.min(1200, opts.maxSide ?? 360)));
+  const { w, h } = raw;
   const N = w * h;
   const rand = rng(opts.seed ?? 7);
   const maxStrokes = Math.max(1, Math.min(20000, opts.maxStrokes ?? 12000));
@@ -263,6 +322,8 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
   for (let i = 0; i < nLayers; i++) radii.push(rMax * Math.pow(rMin / rMax, i / (nLayers - 1)));
   const steps = radii.map((R) => Math.max(1, Math.round(R)));
   const prog = new HuileProgress(hooks.progress, w, h, radii, steps, maxStrokes);
+  prog.prepare(prepareCost(w, h, { ...opts, style: "huile" }));
+  const im = prepareImage(raw, { ...opts, style: "huile" }, (f) => prog.at(f));
 
   // Toile simulée : fond uni.
   const cr = new Float32Array(N), cg = new Float32Array(N), cb = new Float32Array(N);

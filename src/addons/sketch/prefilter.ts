@@ -30,18 +30,18 @@ export type PrepareOptions = {
 };
 
 /** Unité de rayon : 1 px pour une image de 360 px de côté. */
-const unit = (im: Img) => Math.max(im.w, im.h) / 360;
 const lum = (r: number, g: number, b: number) => 0.299 * r + 0.587 * g + 0.114 * b;
 const clamp01 = (v: number) => (v < 0 ? 0 : v > 1 ? 1 : v);
 
 /** Médian par canal sur une fenêtre carrée de rayon `r` (px). */
-export function median(im: Img, r: number): Img {
+export function median(im: Img, r: number, tick?: (f: number) => void): Img {
   const { w, h } = im;
   r = Math.max(1, Math.round(r));
   const win = new Float32Array((2 * r + 1) * (2 * r + 1));
-  const one = (src: Float32Array) => {
+  const one = (src: Float32Array, c: number) => {
     const out = new Float32Array(w * h);
     for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      if (tick && x === 0 && (y & 7) === 0) tick((c + y / h) / 3);
       let n = 0;
       const y0 = Math.max(0, y - r), y1 = Math.min(h - 1, y + r), x0 = Math.max(0, x - r), x1 = Math.min(w - 1, x + r);
       for (let yy = y0; yy <= y1; yy++) { const o = yy * w; for (let xx = x0; xx <= x1; xx++) win[n++] = src[o + xx]; }
@@ -49,7 +49,7 @@ export function median(im: Img, r: number): Img {
     }
     return out;
   };
-  return { w, h, r: one(im.r), g: one(im.g), b: one(im.b) };
+  return { w, h, r: one(im.r, 0), g: one(im.g, 1), b: one(im.b, 2) };
 }
 
 /** k-ième plus petit des `n` premiers éléments (sélection rapide, modifie le tableau). */
@@ -71,7 +71,7 @@ function select(a: Float32Array, n: number, k: number): number {
 }
 
 /** Filtre bilatéral : poids spatial gaussien (σs, px) × poids de ressemblance de couleur (σr, 0..1). */
-export function bilateral(im: Img, sigmaS: number, sigmaR: number): Img {
+export function bilateral(im: Img, sigmaS: number, sigmaR: number, tick?: (f: number) => void): Img {
   const { w, h } = im;
   const R = Math.max(1, Math.ceil(2 * sigmaS));
   const ws = new Float32Array((2 * R + 1) * (2 * R + 1));
@@ -83,6 +83,7 @@ export function bilateral(im: Img, sigmaS: number, sigmaR: number): Img {
   const or = new Float32Array(w * h), og = new Float32Array(w * h), ob = new Float32Array(w * h);
   const { r: sr, g: sg, b: sb } = im;
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (tick && x === 0 && (y & 7) === 0) tick(y / h);
     const i = y * w + x;
     const cr = sr[i], cg = sg[i], cb = sb[i];
     let ar = 0, ag = 0, ab = 0, aw = 0;
@@ -103,7 +104,7 @@ export function bilateral(im: Img, sigmaS: number, sigmaR: number): Img {
 }
 
 /** Kuwahara : pour chaque pixel, moyenne du quadrant (parmi 4, côté r + 1) dont la couleur varie le moins. */
-export function kuwahara(im: Img, r: number): Img {
+export function kuwahara(im: Img, r: number, tick?: (f: number) => void): Img {
   const { w, h } = im;
   r = Math.max(1, Math.round(r));
   const W = w + 1;
@@ -124,6 +125,7 @@ export function kuwahara(im: Img, r: number): Img {
   const box = (A: Float64Array, x0: number, y0: number, x1: number, y1: number) => A[(y1 + 1) * W + x1 + 1] - A[y0 * W + x1 + 1] - A[(y1 + 1) * W + x0] + A[y0 * W + x0];
   const out = { w, h, r: new Float32Array(w * h), g: new Float32Array(w * h), b: new Float32Array(w * h) };
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (tick && x === 0 && (y & 7) === 0) tick(y / h);
     let best = Infinity, m0 = 0, m1 = 0, m2 = 0;
     for (let q = 0; q < 4; q++) {
       const x0 = Math.max(0, q & 1 ? x : x - r), x1 = Math.min(w - 1, q & 1 ? x + r : x);
@@ -147,7 +149,7 @@ export function kuwahara(im: Img, r: number): Img {
  * moyenne et sa variance, combinées par des poids 1 / (1 + σ^q) : le secteur le plus homogène l'emporte, sans
  * choix brutal. `r` : rayon (px) ; `q` : netteté (8).
  */
-export function kuwaharaAniso(im: Img, r: number, q = 8): Img {
+export function kuwaharaAniso(im: Img, r: number, q = 8, tick?: (f: number) => void): Img {
   const { w, h } = im;
   const N = w * h;
   r = Math.max(2, r);
@@ -166,7 +168,8 @@ export function kuwaharaAniso(im: Img, r: number, q = 8): Img {
     E[i] = e; F[i] = f; G[i] = g;
   }
   const sig = Math.max(1, r / 3);
-  const T = blurImg({ w, h, r: E, g: F, b: G }, sig);
+  // Tenseur et son flou : ≈ 5 % du temps du filtre.
+  const T = blurImg({ w, h, r: E, g: F, b: G }, sig, tick ? (f) => tick(0.05 * f) : undefined);
   // 2–3) Filtre.
   const NS = 8;
   const alpha = 1;
@@ -178,6 +181,7 @@ export function kuwaharaAniso(im: Img, r: number, q = 8): Img {
   const m = new Float64Array(NS * 3), s2 = new Float64Array(NS * 3), ws = new Float64Array(NS);
   const R = Math.ceil(r * (1 + alpha) / alpha);
   for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    if (tick && x === 0 && (y & 7) === 0) tick(0.05 + (0.95 * y) / h);
     const i = y * w + x;
     const e = T.r[i], f = T.g[i], g = T.b[i];
     const disc = Math.sqrt((e - g) * (e - g) + 4 * f * f);
@@ -232,7 +236,7 @@ export function kuwaharaAniso(im: Img, r: number, q = 8): Img {
  * avec `dither`, tramage de Floyd–Steinberg (parcours en serpentin) : l'erreur de chaque pixel est reportée sur
  * ses voisins, les dégradés restent continus à l'œil au lieu de faire des marches.
  */
-export function quantize(im: Img, k: number, dither = false): Img {
+export function quantize(im: Img, k: number, dither = false, tick?: (f: number) => void): Img {
   const { w, h } = im;
   const N = w * h;
   const step = Math.max(1, Math.floor(N / 20000));
@@ -254,7 +258,10 @@ export function quantize(im: Img, k: number, dither = false): Img {
   }
   const out = { w, h, r: new Float32Array(N), g: new Float32Array(N), b: new Float32Array(N) };
   if (!dither) {
-    for (let i = 0; i < N; i++) { const c = near(im.r[i], im.g[i], im.b[i]); out.r[i] = C[c * 3]; out.g[i] = C[c * 3 + 1]; out.b[i] = C[c * 3 + 2]; }
+    for (let i = 0; i < N; i++) {
+      if (tick && (i & 8191) === 0) tick(i / N);
+      const c = near(im.r[i], im.g[i], im.b[i]); out.r[i] = C[c * 3]; out.g[i] = C[c * 3 + 1]; out.b[i] = C[c * 3 + 2];
+    }
     return out;
   }
   const er = Float32Array.from(im.r), eg = Float32Array.from(im.g), eb = Float32Array.from(im.b);
@@ -264,6 +271,7 @@ export function quantize(im: Img, k: number, dither = false): Img {
     er[j] += dr * k2; eg[j] += dg * k2; eb[j] += db * k2;
   };
   for (let y = 0; y < h; y++) {
+    if (tick && (y & 7) === 0) tick(y / h);
     const ltr = (y & 1) === 0, sx = ltr ? 1 : -1;
     for (let n = 0; n < w; n++) {
       const x = ltr ? n : w - 1 - n, i = y * w + x;
@@ -302,39 +310,73 @@ export function autoFilter(style: string | undefined): PrepareFilter {
   return "aucun";
 }
 
-/** Prépare l'image selon les options (et le style pour `auto`). */
-export function prepareImage(im: Img, opts: PrepareOptions & { style?: string }): Img {
+/*
+ * Coût des filtres, par pixel, dans l'unité de l'avancement de la peinture (≈ 10 ns ; mesuré sur une image de
+ * 800 × 1000 px et de 320 × 400 px) : `prepareCost` sert à pondérer l'avancement de la préparation.
+ */
+type PrepareStep = { cost: number; run: (im: Img, tick?: (f: number) => void) => Img };
+
+function prepareSteps(w: number, h: number, opts: PrepareOptions & { style?: string }): PrepareStep[] {
   const f = opts.prepare && PREPARE_FILTERS.includes(opts.prepare) ? opts.prepare : "auto";
   const filter = f === "auto" ? autoFilter(opts.style) : f;
   const force = clamp01(opts.prepareForce ?? 0.4);
-  const u = unit(im);
-  let out = opts.contrast ? autoContrast(im) : im;
+  const u = Math.max(w, h) / 360;
+  const N = w * h;
+  const steps: PrepareStep[] = [];
+  const med = (r: number): PrepareStep => ({ cost: N * (50 + 1.15 * (2 * Math.max(1, Math.round(r)) + 1) ** 2), run: (im, t) => median(im, r, t) });
+  const kuw = (r: number): PrepareStep => ({ cost: N * 15, run: (im, t) => kuwahara(im, r, t) });
+  const aniso = (r: number): PrepareStep => ({ cost: N * (160 + 17.9 * Math.max(2, r) ** 2), run: (im, t) => kuwaharaAniso(im, r, 8, t) });
+  const quant = (k: number, dither: boolean): PrepareStep => ({ cost: N * (20 + 0.3 * k), run: (im, t) => quantize(im, k, dither, t) });
+  if (opts.contrast) steps.push({ cost: N * 3, run: (im) => autoContrast(im) });
   switch (filter) {
     case "median":
-      out = median(out, u * (1 + 2 * force));
+      steps.push(med(u * (1 + 2 * force)));
       break;
-    case "bilateral":
+    case "bilateral": {
       // Un médian fin d'abord (points isolés), puis le lissage qui garde les bords.
-      out = median(out, u);
-      out = bilateral(out, u * (1 + 3 * force), 0.05 + 0.12 * force);
+      steps.push(med(u));
+      const sigmaS = u * (1 + 3 * force), R = Math.max(1, Math.ceil(2 * sigmaS));
+      steps.push({ cost: N * (45 + 0.92 * (2 * R + 1) ** 2), run: (im, t) => bilateral(im, sigmaS, 0.05 + 0.12 * force, t) });
       break;
+    }
     case "kuwahara":
-      out = kuwahara(out, u * (2 + 4 * force));
+      steps.push(kuw(u * (2 + 4 * force)));
       break;
     case "kuwahara-aniso":
-      out = kuwaharaAniso(out, u * (2 + 4 * force));
+      steps.push(aniso(u * (2 + 4 * force)));
       break;
     case "trame-aniso":
       // Assez de couleurs pour garder les teintes (16 à 48), rayon assez grand pour fondre la trame (3 à 6).
-      out = quantize(out, Math.round(48 - 32 * force), true);
-      out = kuwaharaAniso(out, u * (3 + 3 * force));
+      steps.push(quant(Math.round(48 - 32 * force), true));
+      steps.push(aniso(u * (3 + 3 * force)));
       break;
     case "aplats":
-      out = kuwahara(out, u * (2 + 3 * force));
-      out = quantize(out, Math.round(24 - 16 * force), !!opts.dither);
+      steps.push(kuw(u * (2 + 3 * force)));
+      steps.push(quant(Math.round(24 - 16 * force), !!opts.dither));
       // Le médian effacerait la trame : seulement sans tramage.
-      if (!opts.dither) out = median(out, u * 1.5);
+      if (!opts.dither) steps.push(med(u * 1.5));
       break;
+  }
+  return steps;
+}
+
+/** Coût estimé de `prepareImage` pour une image de `w` × `h` px (unité de l'avancement, ≈ 10 ns). */
+export function prepareCost(w: number, h: number, opts: PrepareOptions & { style?: string }): number {
+  return prepareSteps(w, h, opts).reduce((a, s) => a + s.cost, 0);
+}
+
+/**
+ * Prépare l'image selon les options (et le style pour `auto`) ; `tick` (facultatif) reçoit l'avancement 0..1,
+ * sans effet sur le résultat.
+ */
+export function prepareImage(im: Img, opts: PrepareOptions & { style?: string }, tick?: (f: number) => void): Img {
+  const steps = prepareSteps(im.w, im.h, opts);
+  const total = steps.reduce((a, s) => a + s.cost, 0);
+  let out = im, done = 0;
+  for (const s of steps) {
+    const d = done;
+    out = s.run(out, tick ? (f) => tick((d + s.cost * f) / total) : undefined);
+    done += s.cost;
   }
   return out;
 }

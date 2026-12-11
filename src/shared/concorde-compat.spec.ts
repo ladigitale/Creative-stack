@@ -8,8 +8,13 @@ import {
   popShouldClose,
   fillNeedsGuard,
   fillShadowsMethod,
+  installConcordeCompat,
+  progressHasTransition,
+  PROGRESS_TRANSITION,
 } from "./concorde-compat";
 import jsonata from "./jsonata-shim";
+import { css } from "lit";
+import "@supersoniks/concorde/progress";
 
 type LitEl = HTMLElement & { updateComplete: Promise<boolean> };
 
@@ -250,5 +255,35 @@ describe("remplissage par un DataProvider : une clé ne remplace pas une méthod
   it("ne complète pas un code qui a déjà sa garde", () => {
     expect(fillNeedsGuard(function (this: { _templateFillListeners_: unknown }) { return typeof this._templateFillListeners_ === "function"; })).toBe(false);
     expect(fillNeedsGuard(() => 1)).toBe(false);
+  });
+});
+
+describe("sonic-progress : la barre glisse d'une valeur à la suivante", () => {
+  type ProgressCtor = CustomElementConstructor & { elementStyles: unknown[] };
+  const ctor = () => customElements.get("sonic-progress") as ProgressCtor;
+
+  it("la transition (180 ms, variable, sans animation si mouvement réduit) est ajoutée une fois aux styles de la classe", async () => {
+    await customElements.whenDefined("sonic-progress");
+    await tick();
+    const styles = ctor().elementStyles;
+    expect(styles.filter((st) => st === PROGRESS_TRANSITION)).toHaveLength(1);
+    installConcordeCompat();
+    expect(ctor().elementStyles.filter((st) => st === PROGRESS_TRANSITION)).toHaveLength(1);
+    const text = PROGRESS_TRANSITION.cssText;
+    expect(text).toMatch(/prefers-reduced-motion: no-preference/);
+    expect(text).toMatch(/::-webkit-progress-value\s*\{[^}]*transition: width var\(--sc-progress-transition, 180ms\)/);
+    expect(text).toMatch(/::-moz-progress-bar\s*\{[^}]*transition: width var\(--sc-progress-transition, 180ms\)/);
+  });
+
+  it("un élément rendu porte la feuille ; Concorde d'origine n'a pas de transition (sinon rien n'est ajouté)", async () => {
+    const el = await mount(`<sonic-progress value="40" max="100"></sonic-progress>`);
+    const root = el.shadowRoot!;
+    const adopted = (root as ShadowRoot & { adoptedStyleSheets?: CSSStyleSheet[] }).adoptedStyleSheets ?? [];
+    const inStyle = [...root.querySelectorAll("style")].some((st) => /progress-value[^{]*\{[^}]*transition/.test(st.textContent ?? ""));
+    expect(inStyle || adopted.includes(PROGRESS_TRANSITION.styleSheet!)).toBe(true);
+    expect(progressHasTransition(ctor().elementStyles.filter((st) => st !== PROGRESS_TRANSITION))).toBe(false);
+    expect(progressHasTransition([css`progress::-webkit-progress-value { transition: width 0.3s; }`])).toBe(true);
+    expect(progressHasTransition([css`progress::-webkit-progress-value { background: red; }`])).toBe(false);
+    el.parentElement!.remove();
   });
 });
