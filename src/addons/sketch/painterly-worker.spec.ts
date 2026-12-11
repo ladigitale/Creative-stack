@@ -91,6 +91,19 @@ describe("sonic-painterly : Web Worker", () => {
     }
   });
 
+  it("huile : avancement régulier (pondéré par le coût des étapes), sans recul ni saut de plus de 0,15", () => {
+    for (const opts of [{ maxSide: 120, seed: 3 }, { maxSide: 120, seed: 3, detail: 1, layers: 7 }]) {
+      const seen: number[] = [];
+      runPainterly(image(), { ...opts, style: "huile" }, { progress: (p) => seen.push(p) });
+      expect(seen[0]).toBe(0);
+      expect(seen[seen.length - 1]).toBe(1);
+      for (let i = 1; i < seen.length; i++) {
+        expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1]);
+        expect(seen[i] - seen[i - 1]).toBeLessThanOrEqual(0.15);
+      }
+    }
+  });
+
   it("publie l'avancement, croissant de 0 à 1", () => {
     const seen: number[] = [];
     runPainterly(image(), { maxSide: 120, seed: 3, style: "huile" }, { progress: (p) => seen.push(p) });
