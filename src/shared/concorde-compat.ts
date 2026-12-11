@@ -14,11 +14,13 @@
  *   d'une valeur identique ignorée) ; défilement, focus et saisie sont conservés.
  * - Remplissage des propriétés par un DataProvider (Subscriber : `sonic-subscriber`, `sonic-value`…) :
  *   une clé de la donnée ne remplace plus une méthode de l'élément (`render`, `update`, `focus`…).
+ * - `sonic-progress` : la barre glisse d'une valeur à la suivante (transition de ~180 ms, réglable par
+ *   `--sc-progress-transition`, aucune si l'utilisateur réduit les animations).
  *
  * Les classes sont lues dans `customElements` (pas via l'import) : en mode bundle autonome,
  * c'est la classe de Concorde core de la page qui est complétée, pas la copie embarquée.
  */
-import { html, nothing, type ReactiveController, type TemplateResult } from "lit";
+import { css, html, nothing, type CSSResult, type ReactiveController, type TemplateResult } from "lit";
 import { repeat } from "lit/directives/repeat.js";
 import { templateContent } from "lit/directives/template-content.js";
 import { HTML } from "@supersoniks/concorde/utils";
@@ -622,6 +624,65 @@ function patchSubscriberFill(ctor: CustomElementConstructor): void {
 
 const FILLED_TAGS = ["sonic-subscriber", "sonic-value", "sonic-states", "sonic-list", "sonic-if"];
 
+// --------------------------------------------------------------------------- sonic-progress : transition
+
+/**
+ * `sonic-progress` est un `<progress>` natif dans son shadow DOM, sans transition : publiée par paliers (calcul
+ * en worker, ~120 ms), la barre saute. Les artefacts ne peuvent pas la styler (pas de `::part`), d'où cette
+ * feuille ajoutée aux styles de la classe. Durée : `--sc-progress-transition` (180 ms par défaut, `0s` pour
+ * aucune) ; rien si l'utilisateur réduit les animations. Règles séparées : un sélecteur inconnu (pseudo-élément
+ * d'un autre moteur) invaliderait toute la règle.
+ */
+export const PROGRESS_TRANSITION: CSSResult = css`
+  @media (prefers-reduced-motion: no-preference) {
+    progress::-webkit-progress-value {
+      transition: width var(--sc-progress-transition, 180ms) ease-out, inline-size var(--sc-progress-transition, 180ms) ease-out;
+    }
+    progress::-moz-progress-bar {
+      transition: width var(--sc-progress-transition, 180ms) ease-out, inline-size var(--sc-progress-transition, 180ms) ease-out;
+    }
+  }
+`;
+
+/** Vrai si les styles donnent déjà une transition à la valeur de la barre (Concorde l'a fait en amont). */
+export function progressHasTransition(styles: unknown): boolean {
+  const list = (Array.isArray(styles) ? styles.flat(Infinity) : [styles]) as unknown[];
+  return list.some((st) => {
+    if (st === PROGRESS_TRANSITION) return true;
+    let text = "";
+    try {
+      text = typeof (st as { cssText?: unknown })?.cssText === "string" ? (st as { cssText: string }).cssText
+        : typeof CSSStyleSheet !== "undefined" && st instanceof CSSStyleSheet ? [...st.cssRules].map((r) => r.cssText).join("\n") : "";
+    } catch { /* feuille illisible */ }
+    return /(-webkit-progress-value|-moz-progress-bar)[^{]*\{[^}]*transition/.test(text);
+  });
+}
+
+const PATCHED_PROGRESS = Symbol.for("creative-stack.compat.progress");
+
+/** Ajoute la transition aux styles de la classe (éléments à venir) et aux éléments déjà rendus du document. */
+function patchProgress(ctor: CustomElementConstructor, tag = "sonic-progress"): void {
+  const c = ctor as unknown as { elementStyles?: unknown[]; [PATCHED_PROGRESS]?: boolean };
+  if (Object.prototype.hasOwnProperty.call(c, PATCHED_PROGRESS)) return;
+  c[PATCHED_PROGRESS] = true;
+  if (!Array.isArray(c.elementStyles) || progressHasTransition(c.elementStyles)) return;
+  c.elementStyles.push(PROGRESS_TRANSITION);
+  if (typeof document === "undefined") return;
+  for (const el of document.querySelectorAll(tag)) {
+    const root = el.shadowRoot;
+    const sheet = PROGRESS_TRANSITION.styleSheet;
+    if (!root) continue;
+    if (sheet && "adoptedStyleSheets" in root) {
+      if (!root.adoptedStyleSheets.includes(sheet)) root.adoptedStyleSheets = [...root.adoptedStyleSheets, sheet];
+    } else if (!root.querySelector("style[data-progress-transition]")) {
+      const st = document.createElement("style");
+      st.setAttribute("data-progress-transition", "");
+      st.textContent = PROGRESS_TRANSITION.cssText;
+      root.append(st);
+    }
+  }
+}
+
 // ---------------------------------------------------------------------------
 
 let installed = false;
@@ -648,6 +709,9 @@ export function installConcordeCompat(): void {
   const statesCtor = customElements.get("sonic-states");
   if (statesCtor) patchStates(statesCtor);
   else void customElements.whenDefined("sonic-states").then((c) => patchStates(c));
+  const progressCtor = customElements.get("sonic-progress");
+  if (progressCtor) patchProgress(progressCtor);
+  else void customElements.whenDefined("sonic-progress").then((c) => patchProgress(c));
 }
 
 installConcordeCompat();

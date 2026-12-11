@@ -91,16 +91,33 @@ describe("sonic-painterly : Web Worker", () => {
     }
   });
 
+  /** Avancement : de 0 à 1, sans recul ni saut de plus de 0,15 ; le plan d'étapes va jusqu'au bout (≥ 0,9 avant 1). */
+  const expectSmooth = (seen: number[]) => {
+    expect(seen[0]).toBe(0);
+    expect(seen[seen.length - 1]).toBe(1);
+    for (let i = 1; i < seen.length; i++) {
+      expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1]);
+      expect(seen[i] - seen[i - 1]).toBeLessThanOrEqual(0.15);
+    }
+    expect(seen[seen.length - 2]).toBeGreaterThanOrEqual(0.9);
+  };
+
   it("huile : avancement régulier (pondéré par le coût des étapes), sans recul ni saut de plus de 0,15", () => {
     for (const opts of [{ maxSide: 120, seed: 3 }, { maxSide: 120, seed: 3, detail: 1, layers: 7 }]) {
       const seen: number[] = [];
       runPainterly(image(), { ...opts, style: "huile" }, { progress: (p) => seen.push(p) });
-      expect(seen[0]).toBe(0);
-      expect(seen[seen.length - 1]).toBe(1);
-      for (let i = 1; i < seen.length; i++) {
-        expect(seen[i]).toBeGreaterThanOrEqual(seen[i - 1]);
-        expect(seen[i] - seen[i - 1]).toBeLessThanOrEqual(0.15);
-      }
+      expectSmooth(seen);
+    }
+  });
+
+  it("réaliste et illustration : avancement régulier (réglages par défaut, préparation comprise)", () => {
+    for (const opts of [
+      { style: "realiste" as const }, { style: "realiste" as const, optimizeMs: 0 }, { style: "illustration" as const },
+      { style: "illustration" as const, detail: 1 }, { style: "realiste" as const, prepare: "bilateral" as const, optimizeMs: 0 },
+    ]) {
+      const seen: number[] = [];
+      runPainterly(image(), { maxSide: 120, seed: 3, ...opts }, { progress: (p) => seen.push(p) });
+      expectSmooth(seen);
     }
   });
 
