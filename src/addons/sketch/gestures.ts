@@ -100,6 +100,10 @@ export function readGestures(v: unknown): Gestures | null {
 
 /** Empreinte stable d'un jeu de gestes (pour ne rejouer qu'un nouveau jeu). */
 export function gesturesKey(v: unknown): string {
+  // Une source en URL (chaîne, `{url}`, état de `sonic-painterly`) est le même jeu tant que l'URL ne change pas :
+  // l'avancement ou le statut publiés à côté ne le font pas rejouer.
+  const url = gesturesUrl(v);
+  if (url) return `url:${url}`;
   try {
     const s = JSON.stringify(v) ?? "";
     let h = 2166136261;

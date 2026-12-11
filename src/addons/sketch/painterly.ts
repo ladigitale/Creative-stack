@@ -67,6 +67,9 @@ export type PainterlyResult = {
   preview?: { width: number; height: number; data: Uint8ClampedArray };
 };
 
+/** Suivi d'un calcul : `progress` reçoit l'avancement (0..1), sans effet sur le résultat. */
+export type PaintHooks = { progress?: (p: number) => void };
+
 export type Img = { w: number; h: number; r: Float32Array; g: Float32Array; b: Float32Array };
 
 export function rng(seed: number): () => number {
@@ -128,7 +131,9 @@ export const hex = (r: number, g: number, b: number) =>
   "#" + [r, g, b].map((v) => Math.round(Math.max(0, Math.min(1, v)) * 255).toString(16).padStart(2, "0")).join("");
 
 /** Peint l'image en gestes. */
-export function paintImage(src: PaintSource, opts: PainterlyOptions = {}): PainterlyResult {
+export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks: PaintHooks = {}): PainterlyResult {
+  const tick = hooks.progress;
+  tick?.(0);
   const detail = Math.max(0, Math.min(1, opts.detail ?? 0.6));
   const im = prepareImage(toFloat(src, Math.max(32, Math.min(1200, opts.maxSide ?? 360))), { ...opts, style: "huile" });
   const { w, h } = im;
@@ -202,6 +207,9 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}): Paint
 
   for (let li = 0; li < radii.length && out.length < maxStrokes; li++) {
     const R = radii[li];
+    // Avancement : chaque couche, moitié analyse de la grille, moitié pose des traits.
+    const at0 = li / radii.length, span = 1 / radii.length;
+    tick?.(at0);
     const ref = blurImg(im, Math.max(0.4, R * 0.5));
     // Gradient de clarté de la référence.
     const L = new Float32Array(N);
@@ -219,6 +227,7 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}): Paint
     const hard = Math.max(0.15, Math.min(0.85, 0.25 + 0.6 * (li / Math.max(1, radii.length - 1))));
     const layer: { pts: number[]; color: [number, number, number] }[] = [];
     for (let gy0 = 0; gy0 < h; gy0 += step) for (let gx0 = 0; gx0 < w; gx0 += step) {
+      if (gx0 === 0) tick?.(at0 + span * 0.5 * (gy0 / h));
       let sum = 0, cnt = 0, worst = -1, wi = 0;
       for (let y = gy0; y < Math.min(h, gy0 + step); y++) for (let x = gx0; x < Math.min(w, gx0 + step); x++) {
         const i = y * w + x;
@@ -259,6 +268,7 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}): Paint
     let n = 0;
     for (const s of layer) {
       if (out.length >= maxStrokes) break;
+      if ((n & 63) === 0) tick?.(at0 + span * (0.5 + 0.5 * (n / layer.length)));
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (let k = 0; k < s.pts.length; k += 3) { x0 = Math.min(x0, s.pts[k]); y0 = Math.min(y0, s.pts[k + 1]); x1 = Math.max(x1, s.pts[k]); y1 = Math.max(y1, s.pts[k + 1]); }
       const X0 = Math.max(0, Math.floor(x0 - R)), Y0 = Math.max(0, Math.floor(y0 - R)), X1 = Math.min(w - 1, Math.ceil(x1 + R)), Y1 = Math.min(h - 1, Math.ceil(y1 + R));
@@ -274,6 +284,7 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}): Paint
     }
     layersInfo.push({ radius: Math.round(R * scale * 10) / 10, strokes: n });
   }
+  tick?.(1);
   let err = 0;
   for (let i = 0; i < N; i++) err += Math.hypot(im.r[i] - cr[i], im.g[i] - cg[i], im.b[i] - cb[i]);
   let preview: PainterlyResult["preview"];

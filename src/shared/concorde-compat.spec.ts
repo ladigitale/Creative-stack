@@ -6,6 +6,8 @@ import {
   isUnparsableJsonLike,
   pathGet,
   popShouldClose,
+  fillNeedsGuard,
+  fillShadowsMethod,
 } from "./concorde-compat";
 import jsonata from "./jsonata-shim";
 
@@ -208,5 +210,45 @@ describe("sonic-pop imbriqués : data-on-select par pop", () => {
     const { outer, free, pathOf } = build();
     free.setAttribute("data-on-select", "close");
     expect(popShouldClose(outer, pathOf(free), "click")).toBe(true);
+  });
+});
+
+describe("remplissage par un DataProvider : une clé ne remplace pas une méthode", () => {
+  it("startTemplateFilling et les mises à jour ignorent `render` (donnée), remplissent le reste", () => {
+    const pub = PublisherManager.get("compatFillRender") as unknown as {
+      set(v: unknown): void;
+      startTemplateFilling(h: object): void;
+      stopTemplateFilling(h: object): void;
+    };
+    pub.set({ render: { engine: "gl" }, label: "a", focus: 3 });
+    const handler = { render() { return "ok"; }, focus() { return 1; }, label: "", propertyMap: null };
+    pub.startTemplateFilling(handler);
+    expect(typeof handler.render).toBe("function");
+    expect(typeof handler.focus).toBe("function");
+    expect(handler.label).toBe("a");
+    pub.set({ render: { engine: "2d" }, label: "b", focus: 4 });
+    expect(typeof handler.render).toBe("function");
+    expect(handler.label).toBe("b");
+    pub.stopTemplateFilling(handler);
+    expect(fillShadowsMethod({ render() {} }, "render", { a: 1 })).toBe(true);
+    expect(fillShadowsMethod({ label: "x" }, "label", "y")).toBe(false);
+  });
+
+  it("sonic-subscriber branché sur un état avec une clé `render` (sonic-sketch) se rend toujours", async () => {
+    await import("@supersoniks/concorde/subscriber");
+    PublisherManager.get("compatSubRender").set({ render: { mode: "auto", engine: "gl" }, strokes: 3 });
+    const el = await mount(`<sonic-subscriber dataProvider="compatSubRender"><span>x</span></sonic-subscriber>`);
+    expect(typeof (el as unknown as { render: unknown }).render).toBe("function");
+    PublisherManager.get("compatSubRender").set({ render: { mode: "cpu" }, strokes: 4 });
+    (el as unknown as { requestUpdate(): void }).requestUpdate();
+    await expect(el.updateComplete).resolves.toBeDefined();
+    expect(typeof (el as unknown as { render: unknown }).render).toBe("function");
+    expect(el.textContent).toContain("x");
+    el.parentElement?.remove();
+  });
+
+  it("ne complète pas un code qui a déjà sa garde", () => {
+    expect(fillNeedsGuard(function (this: { _templateFillListeners_: unknown }) { return typeof this._templateFillListeners_ === "function"; })).toBe(false);
+    expect(fillNeedsGuard(() => 1)).toBe(false);
   });
 });

@@ -1,7 +1,7 @@
 import { describe, expect, it } from "vitest";
 import { set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import "./index";
-import type { SonicSketch } from "./sketch";
+import type { GesturesState, SketchState, SonicSketch } from "./sketch";
 import { densify, fitFrame, gesturesKey, readGestures } from "./gestures";
 
 const wait = (ms: number) => new Promise((r) => setTimeout(r, ms));
@@ -45,6 +45,9 @@ describe("gestes : lecture", () => {
     expect(fitFrame(100, 50, 400, 300)).toEqual({ k: 3.6, ox: 20, oy: 60 });
     expect(gesturesKey({ a: 1 })).toBe(gesturesKey({ a: 1 }));
     expect(gesturesKey({ a: 1 })).not.toBe(gesturesKey({ a: 2 }));
+    // Une source en URL (état de sonic-painterly) : seul le changement d'URL compte, pas l'avancement publié à côté.
+    expect(gesturesKey({ url: "blob:a", status: "ready", progress: 1 })).toBe(gesturesKey({ url: "blob:a", status: "working", progress: 0.3 }));
+    expect(gesturesKey({ url: "blob:a" })).not.toBe(gesturesKey({ url: "blob:b" }));
   });
 });
 
@@ -108,6 +111,92 @@ describe("sonic-sketch : gestes rejoués", () => {
     expect(svg).toMatch(/#00ff00/i); // jaune × cyan en produit
     // Le pinceau de l'interface n'a pas bougé.
     expect(el.brush().color).not.toBe("#00ffff");
+    el.remove();
+  });
+
+  /** Toile branchée sur `gestures-from=<src>` et `control=<ctl>`, avec l'historique des états publiés. */
+  async function canvas(src: string, ctl: string) {
+    set(src, null);
+    set(ctl, { stopGestures: 0 });
+    const el = document.createElement("sonic-sketch") as SonicSketch;
+    for (const [k, v] of Object.entries({ width: "400", height: "300", background: "#ffffff", "gestures-from": src, control: ctl, "out-data-provider": `${src}State` })) el.setAttribute(k, v);
+    const states: GesturesState[] = [];
+    el.addEventListener("sketch-state", (e) => { const g = (e as CustomEvent<SketchState>).detail.gestures; if (g) states.push({ ...g }); });
+    document.body.appendChild(el);
+    await el.updateComplete;
+    return { el, states };
+  }
+  const lines = (n: number, color = "#ff0000") => ({ width: 100, height: 100, strokes: Array.from({ length: n }, (_, i) => ({ color, size: 4, hardness: 1, pts: [5, 5 + (i % 90), 1, 95, 5 + (i % 90), 1] })) });
+  const until = async (ok: () => boolean) => { for (let i = 0; i < 300 && !ok(); i++) await wait(10); };
+
+  it("un jeu entier est UNE étape d'annulation, et se rétablit", async () => {
+    const { el } = await canvas("skGestUndo", "skGestUndoCtl");
+    // Un trait à la main d'abord : il doit survivre à l'annulation du jeu.
+    set("skGestUndo", lines(1, "#0000ff"));
+    await until(() => el.getState().gestures?.playing === false && el.getState().gestures?.total === 1);
+    set("skGestUndo", lines(40));
+    await until(() => el.getState().gestures?.playing === false && el.getState().gestures?.total === 40);
+    expect(el.getState().gestures).toMatchObject({ done: 40, total: 40, stopped: false });
+    const svg = () => el.toSvg() ?? "";
+    expect(svg()).toMatch(/#ff0000/i);
+    el.undo();
+    expect(svg()).not.toMatch(/#ff0000/i);
+    expect(svg()).toMatch(/#0000ff/i);
+    expect(el.getState().canRedo).toBe(true);
+    el.redo();
+    expect(svg()).toMatch(/#ff0000/i);
+    el.undo(); el.undo();
+    expect(el.getState().strokes).toBe(0);
+    expect(el.getState().canUndo).toBe(false);
+    el.remove();
+  });
+
+  it("control.stopGestures arrête le jeu : état publié playing:false, stopped:true ; les traits posés font une étape", async () => {
+    const { vi } = await import("vitest");
+    // Chaque lecture de l'horloge avance de 30 ms : le jeu rend la main après chaque trait.
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 30));
+    const { el, states } = await canvas("skGestStop", "skGestStopCtl");
+    set("skGestStop", lines(200));
+    await until(() => (el.getState().gestures?.done ?? 0) >= 5);
+    set("skGestStopCtl", { stopGestures: 1 });
+    const st = el.getState().gestures!;
+    expect(st).toMatchObject({ playing: false, stopped: true, total: 200 });
+    expect(st.done).toBeGreaterThanOrEqual(5);
+    expect(st.done).toBeLessThan(200);
+    expect(states[states.length - 1]).toMatchObject({ playing: false, stopped: true, done: st.done });
+    await wait(50);
+    expect(el.getState().gestures!.done).toBe(st.done); // plus rien ne se pose
+    const painted = el.getState().strokes;
+    expect(painted).toBeGreaterThan(0);
+    el.undo();
+    expect(el.getState().strokes).toBe(0);
+    el.redo();
+    expect(el.getState().strokes).toBe(painted);
+    now.mockRestore();
+    el.remove();
+  });
+
+  it("un nouveau jeu interrompt le précédent en publiant son arrêt ; annuler pendant le jeu l'arrête", async () => {
+    const { vi } = await import("vitest");
+    let clock = 0;
+    const now = vi.spyOn(performance, "now").mockImplementation(() => (clock += 30));
+    const { el, states } = await canvas("skGestNew", "skGestNewCtl");
+    set("skGestNew", lines(200));
+    await until(() => (el.getState().gestures?.done ?? 0) >= 3);
+    set("skGestNew", lines(150, "#00ff00"));
+    await until(() => el.getState().gestures?.total === 150 && (el.getState().gestures?.done ?? 0) >= 3);
+    const i = states.findIndex((s) => s.total === 200 && !s.playing);
+    expect(states[i]).toMatchObject({ playing: false, stopped: true });
+    expect(states.slice(i + 1).some((s) => s.total === 150 && s.playing)).toBe(true);
+    // Annuler pendant le second jeu : il s'arrête, ses traits partent ensemble ; ceux du premier restent.
+    el.undo();
+    expect(el.getState().gestures).toMatchObject({ playing: false, stopped: true, total: 150 });
+    const left = el.getState().strokes;
+    expect(left).toBeGreaterThan(0);
+    el.undo();
+    expect(el.getState().strokes).toBe(0);
+    now.mockRestore();
     el.remove();
   });
 });

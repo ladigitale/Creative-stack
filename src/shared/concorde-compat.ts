@@ -12,6 +12,8 @@
  *   (« [Espace] pause ») ne fait plus planter le setter `props` du Subscriber.
  * - `sonic-states` : le contenu affiché n'est plus recréé à chaque rendu (clé stable, assignation
  *   d'une valeur identique ignorée) ; défilement, focus et saisie sont conservés.
+ * - Remplissage des propriétés par un DataProvider (Subscriber : `sonic-subscriber`, `sonic-value`…) :
+ *   une clé de la donnée ne remplace plus une méthode de l'élément (`render`, `update`, `focus`…).
  *
  * Les classes sont lues dans `customElements` (pas via l'import) : en mode bundle autonome,
  * c'est la classe de Concorde core de la page qui est complétée, pas la copie embarquée.
@@ -22,6 +24,7 @@ import { templateContent } from "lit/directives/template-content.js";
 import { HTML } from "@supersoniks/concorde/utils";
 import Objects from "@supersoniks/concorde/core/utils/Objects";
 import UrlPattern from "@supersoniks/concorde/core/utils/url-pattern";
+import { PublisherProxy } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import "@supersoniks/concorde/if";
 import "@supersoniks/concorde/value";
 import { publisherAt } from "./dp-path";
@@ -537,6 +540,89 @@ function patchStates(ctor: CustomElementConstructor): void {
 }
 
 // ---------------------------------------------------------------------------
+// Remplissage des propriétés : une clé de donnée ne remplace pas une méthode.
+//
+// Le Subscriber se fait remplir par son publisher (`startTemplateFilling` puis `_publishTemplateFilling_`) :
+// toute clé de la donnée qui existe déjà sur l'élément y est assignée. Une donnée qui a une clé `render` (état de
+// `sonic-sketch`), `update`, `focus`… écrasait alors la méthode de l'élément par un objet (« this.render is not a
+// function » au rendu suivant). Une donnée n'est jamais une fonction : ces clés-là sont ignorées, les autres
+// sont remplies comme avant. Copie fidèle des deux méthodes de PublisherProxy (Concorde 5 à 7), garde en plus ;
+// rien n'est fait si leur code ne ressemble plus à celui attendu (correction ou refonte en amont).
+
+const PATCHED_FILL = Symbol.for("creative-stack.compat.fill");
+
+type FillHandler = Record<string, unknown> & { propertyMap?: Record<string, string> | null };
+type FillProto = {
+  _templateFillListeners_: Set<FillHandler>;
+  _value_: unknown;
+  startTemplateFilling(handler: FillHandler): void;
+  _publishTemplateFilling_(key: string, value: unknown): void;
+  [PATCHED_FILL]?: boolean;
+};
+
+/** Vrai si remplir `handler[key]` avec `value` remplacerait une méthode par une donnée. */
+export function fillShadowsMethod(handler: object, key: string, value: unknown): boolean {
+  return typeof (handler as Record<string, unknown>)[key] === "function" && typeof value !== "function";
+}
+
+/** Le code de cette méthode est-il celui, sans garde, que l'on sait compléter ? */
+export function fillNeedsGuard(fn: unknown): boolean {
+  if (typeof fn !== "function") return false;
+  const src = Function.prototype.toString.call(fn);
+  return src.includes("_templateFillListeners_") && !/["']function["']/.test(src);
+}
+
+/** Complète le prototype de PublisherProxy (idempotent). Vrai s'il est (ou était déjà) complété. */
+export function guardTemplateFilling(proto: object | null | undefined): boolean {
+  const p = proto as FillProto | null | undefined;
+  if (!p || typeof p !== "object") return false;
+  if (Object.prototype.hasOwnProperty.call(p, PATCHED_FILL)) return true;
+  if (!fillNeedsGuard(p.startTemplateFilling) || !fillNeedsGuard(p._publishTemplateFilling_)) return false;
+  p[PATCHED_FILL] = true;
+  p.startTemplateFilling = function (this: FillProto, handler: FillHandler) {
+    this._templateFillListeners_.add(handler);
+    if (typeof this._value_ != "object") return;
+    const v = this._value_ as Record<string, unknown>;
+    for (const z in v) {
+      let valueKey = z;
+      const value = v[z];
+      if (handler.propertyMap && handler.propertyMap[z]) valueKey = handler.propertyMap[z];
+      if (fillShadowsMethod(handler, valueKey, value)) continue;
+      if (typeof handler[z] != "undefined" && handler[z] !== value) handler[valueKey] = value;
+    }
+  };
+  p._publishTemplateFilling_ = function (this: FillProto, key: string, value: unknown) {
+    this._templateFillListeners_.forEach((handler) => {
+      const desc = Object.getOwnPropertyDescriptor(handler, key);
+      if (desc && !desc.set && !desc.writable) return;
+      const k = handler.propertyMap && handler.propertyMap[key] ? handler.propertyMap[key] : key;
+      if (fillShadowsMethod(handler, k, value)) return;
+      if (typeof handler[k] != "undefined" && handler[k] !== value) handler[k] = value;
+    });
+  };
+  return true;
+}
+
+const PATCHED_SUB = Symbol.for("creative-stack.compat.subscriber");
+
+/**
+ * Le publisher d'un élément de la page peut venir d'une autre copie de Concorde que celle importée ici (bundle
+ * autonome) : son prototype est complété juste avant le premier remplissage (`startPublisher`).
+ */
+function patchSubscriberFill(ctor: CustomElementConstructor): void {
+  const proto = ctor.prototype as { startPublisher?: () => void; publisher?: unknown; [PATCHED_SUB]?: boolean };
+  if (typeof proto.startPublisher !== "function" || Object.prototype.hasOwnProperty.call(proto, PATCHED_SUB)) return;
+  proto[PATCHED_SUB] = true;
+  const start = proto.startPublisher;
+  proto.startPublisher = function (this: { publisher?: unknown }) {
+    if (this.publisher && typeof this.publisher === "object") guardTemplateFilling(Object.getPrototypeOf(this.publisher));
+    return start.call(this);
+  };
+}
+
+const FILLED_TAGS = ["sonic-subscriber", "sonic-value", "sonic-states", "sonic-list", "sonic-if"];
+
+// ---------------------------------------------------------------------------
 
 let installed = false;
 
@@ -553,6 +639,12 @@ export function installConcordeCompat(): void {
   const popCtor = customElements.get("sonic-pop");
   if (popCtor) patchPop(popCtor as PopCtor);
   else void customElements.whenDefined("sonic-pop").then((c) => patchPop(c as PopCtor));
+  guardTemplateFilling(PublisherProxy.prototype);
+  for (const tag of FILLED_TAGS) {
+    const c = customElements.get(tag);
+    if (c) patchSubscriberFill(c);
+    else void customElements.whenDefined(tag).then((d) => patchSubscriberFill(d));
+  }
   const statesCtor = customElements.get("sonic-states");
   if (statesCtor) patchStates(statesCtor);
   else void customElements.whenDefined("sonic-states").then((c) => patchStates(c));

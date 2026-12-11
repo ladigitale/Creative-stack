@@ -5,13 +5,23 @@ import { get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { listenDp, plain } from "../../shared/audio/dp";
 import { CounterTrigger } from "../../shared/media/control";
 import { isFrameSource } from "../../shared/mediaRef";
-import { STROKES_DEFAULT, illustrateImage } from "./illustrate";
-import { paintImage, type PainterlyOptions } from "./painterly";
+import { STROKES_DEFAULT } from "./illustrate";
+import type { PainterlyOptions } from "./painterly";
+import { CancelledError, PainterlyRunner } from "./painterly-worker";
 
 export type PainterlyState = {
-  /** `idle` : rien à peindre ; `loading` : image en cours de chargement ; `working` ; `ready` ; `error`. */
-  status: "idle" | "loading" | "working" | "ready" | "error";
+  /**
+   * `idle` : rien à peindre ; `loading` : image en cours de chargement ; `working` : calcul ; `ready` ; `error` ;
+   * `cancelled` : calcul arrêté (`control.cancel`).
+   */
+  status: "idle" | "loading" | "working" | "ready" | "error" | "cancelled";
   error: string | null;
+  /** Étape en cours : `chargement` (image), `calcul` (gestes), `""` sinon. */
+  phase: "" | "chargement" | "calcul";
+  /** Avancement du calcul (0..1), publié au plus toutes les ~120 ms ; 1 quand le jeu est prêt. */
+  progress: number;
+  /** Où le dernier calcul a tourné : `worker` (page fluide) ou `main` (repli, page figée le temps du calcul). */
+  engine: "worker" | "main" | null;
   /** Jeu de gestes (JSON) en URL `blob:` : à brancher sur `sonic-sketch gestures-from="<dp>.url"` ou `gestures-from="<dp>"`. */
   url: string | null;
   width: number;
@@ -24,7 +34,7 @@ export type PainterlyState = {
   runs: number;
 };
 
-const IDLE: PainterlyState = { status: "idle", error: null, url: null, width: 0, height: 0, strokes: 0, layers: [], residual: 0, ms: 0, runs: 0 };
+const IDLE: PainterlyState = { status: "idle", error: null, phase: "", progress: 0, engine: null, url: null, width: 0, height: 0, strokes: 0, layers: [], residual: 0, ms: 0, runs: 0 };
 const OPTION_KEYS = ["maxSide", "detail", "layers", "threshold", "maxLength", "curvature", "opacity", "jitter", "maxStrokes", "frame", "seed", "background", "style", "focus", "optimizeMs", "prepare", "prepareForce", "contrast", "dither"] as const;
 
 /** URL d'image acceptée (`https:`, `blob:`, `data:image/…` ; `http:` pour localhost), ou null. */
@@ -62,7 +72,11 @@ export function readPainterlyOptions(v: unknown): PainterlyOptions {
  * détail), rejoués ensuite par `sonic-sketch` avec ses vrais pinceaux. N'importe quelle image : une source
  * d'images de la page (`source="#id"`, ex. `sonic-still`, `sonic-camera`) ou une URL d'image (`src-from`, DP d'une
  * chaîne ou de `{url}` : asset d'artefact, fichier ouvert). Réglages `max-side`, `detail`, `max-strokes` ou DP
- * `params` ; peint à chaque nouvelle image avec `auto`, ou sur demande (`control`, compteur `paint`).
+ * `params` ; peint à chaque nouvelle image avec `auto`, ou sur demande (`control`, compteur `paint`) ; le compteur
+ * `cancel` du même `control` arrête le calcul en cours (état `cancelled`).
+ * Le calcul tourne dans un Web Worker (repli sur le fil principal sans Worker) : la page reste fluide, l'avancement
+ * est publié (`phase: "calcul"`, `progress` 0..1) au plus toutes les ~120 ms. Même image, réglages et graine :
+ * même jeu de gestes, worker ou non.
  * Le jeu de gestes est publié en URL `blob:` (pas de gros volume dans les DataProviders) dans `out-data-provider`.
  */
 @customElement("sonic-painterly")
@@ -87,6 +101,8 @@ export class SonicPainterly extends LitElement {
   private state: PainterlyState = { ...IDLE };
   private unsubs: (() => void)[] = [];
   private trigger = new CounterTrigger();
+  private cancelTrigger = new CounterTrigger();
+  private runner = new PainterlyRunner();
   private live: PainterlyOptions = {};
   private srcUrl: string | null = null;
   private job = 0;
@@ -108,6 +124,7 @@ export class SonicPainterly extends LitElement {
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     this.job++;
+    this.runner.dispose();
     if (this.blobUrl) URL.revokeObjectURL(this.blobUrl);
     this.blobUrl = null;
     super.disconnectedCallback();
@@ -121,11 +138,13 @@ export class SonicPainterly extends LitElement {
     this.unsubs.forEach((u) => u());
     this.unsubs = [];
     this.trigger.reset();
+    this.cancelTrigger.reset();
     if (this.timer) clearInterval(this.timer);
     this.timer = null;
     if (this.params) this.unsubs.push(listenDp(this.params, (v) => { this.live = readPainterlyOptions(v); }));
     if (this.control) this.unsubs.push(listenDp(this.control, (v) => {
       const c = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+      if (this.cancelTrigger.feed(c.cancel)) this.cancel();
       if (this.trigger.feed(c.paint)) void this.paint();
     }));
     if (this.srcFrom) {
@@ -163,16 +182,17 @@ export class SonicPainterly extends LitElement {
     return o;
   }
 
-  /** Charge l'image (URL ou source de la page) et la peint. Retourne le nombre de traits. */
+  /** Charge l'image (URL ou source de la page) et la peint. Retourne le nombre de traits (0 si arrêté ou en erreur). */
   async paint(): Promise<number> {
     const job = ++this.job;
+    this.runner.cancel();
     const t0 = performance.now();
     let pixels: ImageData | null = null;
     try {
       const maxSide = Math.max(32, Math.min(1200, Number(this.options().maxSide) || 360));
       let src: CanvasImageSource | null = null, sw = 0, sh = 0;
       if (this.srcUrl) {
-        this.publish({ ...this.state, status: "loading", error: null });
+        this.publish({ ...this.state, status: "loading", phase: "chargement", progress: 0, error: null });
         const img = await loadImage(this.srcUrl);
         src = img; sw = img.naturalWidth; sh = img.naturalHeight;
       } else {
@@ -193,26 +213,54 @@ export class SonicPainterly extends LitElement {
       ctx.drawImage(src, 0, 0, w, h);
       pixels = ctx.getImageData(0, 0, w, h);
     } catch (e) {
-      if (job === this.job) this.publish({ ...this.state, status: "error", error: e instanceof Error ? e.message : "image illisible" });
+      if (job === this.job) this.publish({ ...this.state, status: "error", phase: "", error: e instanceof Error ? e.message : "image illisible" });
       return 0;
     }
-    this.publish({ ...this.state, status: "working", error: null });
-    // Laisse l'état s'afficher avant le calcul (quelques centaines de ms à quelques secondes).
+    return this.compute(job, pixels, t0);
+  }
+
+  /** Peint des pixels déjà lus (RGBA), sans chargement : même calcul que `paint()`. */
+  paintPixels(pixels: { width: number; height: number; data: Uint8ClampedArray }): Promise<number> {
+    const job = ++this.job;
+    this.runner.cancel();
+    return this.compute(job, pixels, performance.now());
+  }
+
+  /** Arrête le chargement ou le calcul en cours (état `cancelled`). Vrai s'il y avait quelque chose à arrêter. */
+  cancel(): boolean {
+    const busy = this.state.status === "loading" || this.state.status === "working";
+    this.job++;
+    this.runner.cancel();
+    if (busy) this.publish({ ...this.state, status: "cancelled", phase: "", error: null });
+    return busy;
+  }
+
+  /** Calcule le jeu de gestes de ces pixels (worker si possible) et le publie. */
+  private async compute(job: number, pixels: { width: number; height: number; data: Uint8ClampedArray }, t0: number): Promise<number> {
+    this.publish({ ...this.state, status: "working", phase: "calcul", progress: 0, error: null });
+    // Laisse l'état s'afficher avant le calcul (utile au repli sur le fil principal, qui fige la page).
     await new Promise((r) => setTimeout(r, 0));
     if (job !== this.job) return 0;
+    let shown = 0;
+    const onProgress = (p: number) => {
+      const now = performance.now();
+      if (job !== this.job || now - shown < 120) return;
+      shown = now;
+      this.publish({ ...this.state, progress: Math.round(p * 1000) / 1000 });
+    };
     try {
-      const o = this.options();
-      const res = o.style === "huile" ? paintImage(pixels, o) : illustrateImage(pixels, o);
-      const doc = JSON.stringify({ width: res.width, height: res.height, strokes: res.strokes });
+      const res = await this.runner.run(pixels, this.options(), onProgress);
+      if (job !== this.job) return 0;
       if (this.blobUrl) URL.revokeObjectURL(this.blobUrl);
-      this.blobUrl = URL.createObjectURL(new Blob([doc], { type: "application/json" }));
+      this.blobUrl = URL.createObjectURL(new Blob([res.doc], { type: "application/json" }));
       this.publish({
-        status: "ready", error: null, url: this.blobUrl, width: res.width, height: res.height, strokes: res.strokes.length,
+        status: "ready", error: null, phase: "", progress: 1, engine: this.runner.engine, url: this.blobUrl, width: res.width, height: res.height, strokes: res.strokes,
         layers: res.layers, residual: Math.round(res.error * 1e4) / 1e4, ms: Math.round(performance.now() - t0), runs: this.state.runs + 1,
       });
-      return res.strokes.length;
+      return res.strokes;
     } catch (e) {
-      this.publish({ ...this.state, status: "error", error: e instanceof Error ? e.message : "peinture impossible" });
+      if (e instanceof CancelledError || job !== this.job) return 0;
+      this.publish({ ...this.state, status: "error", phase: "", error: e instanceof Error ? e.message : "peinture impossible" });
       return 0;
     }
   }
