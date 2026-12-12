@@ -114,6 +114,27 @@ describe("sonic-sketch : gestes rejoués", () => {
     el.remove();
   });
 
+  it("flatten: false : un trait plein rejoué reste un trait (tracé net à l'export), sans aplatissement", async () => {
+    set("skGestFlat", null);
+    const el = document.createElement("sonic-sketch") as SonicSketch;
+    for (const [k, v] of Object.entries({ width: "400", height: "300", background: "#ffffff", "gestures-from": "skGestFlat", "out-data-provider": "skGestFlatState" })) el.setAttribute(k, v);
+    document.body.appendChild(el);
+    await el.updateComplete;
+    set("skGestFlat", { width: 100, height: 100, strokes: [
+      { color: "#ff0000", size: 6, hardness: 1, opacity: 1, pressure: false, pts: [10, 20, 1, 90, 20, 1] },
+      { flatten: false, color: "#0000ff", pts: [10, 60, 1, 90, 60, 1] },
+      { color: "#00aa00", pts: [10, 80, 1, 90, 80, 1] },
+    ] });
+    for (let i = 0; i < 100 && el.getState().gestures?.playing !== false; i++) await wait(20);
+    expect(el.getState()).toMatchObject({ strokes: 3, flattened: 1 });
+    const svg = el.toSvg() ?? "";
+    // Rouge aplati (région remplie) ; bleu et vert (réglage gardé) restent des tracés.
+    expect(svg).toMatch(/fill="#ff0000"/i);
+    expect(svg).toMatch(/stroke="#0000ff"/i);
+    expect(svg).toMatch(/stroke="#00aa00"/i);
+    el.remove();
+  });
+
   /** Toile branchée sur `gestures-from=<src>` et `control=<ctl>`, avec l'historique des états publiés. */
   async function canvas(src: string, ctl: string) {
     set(src, null);

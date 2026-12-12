@@ -20,9 +20,16 @@ export type PainterlyOptions = PrepareOptions & SubjectOptions & {
    * Manière de peindre : `realiste` (défaut de `sonic-painterly`, `illustrate.ts`) reconstruit l'image par touches
    * posées fondues (aérographe, glacis en Produit et Écran, dureté selon la netteté de l'image) ; `illustration`
    * (`illustrate.ts`) la construit en passes visibles avec les outils (pinceau plat, glacis, craie, contours,
-   * reflets) ; `huile` (cette fonction) accumule des touches opaques du gros au fin.
+   * reflets) ; `huile` (cette fonction) accumule des touches opaques du gros au fin ; `hachures` (`hatch.ts`)
+   * dessine l'image en traits droits parallèles et croisés, comme une gravure ou un dessin à la plume.
    */
-  style?: "realiste" | "illustration" | "huile";
+  style?: "realiste" | "illustration" | "huile" | "hachures";
+  /** Hachures : encre (#rrggbb, défaut sombre) ou `image` (couleur de l'image sous chaque trait, assombrie). */
+  ink?: string;
+  /** Hachures : la première couche suit les contours de l'image (défaut) ; faux : direction fixe `hatchAngle`. */
+  hatchFollow?: boolean;
+  /** Hachures : direction de la première couche, en degrés (0 horizontale, 45 montante ; défaut 45). */
+  hatchAngle?: number;
   /** Point focal (coordonnées 0..1 de l'image, rayon relatif) : les détails et l'ajustement s'y concentrent. */
   focus?: { x: number; y: number; r?: number };
   /** Temps d'ajustement des touches posées, en ms (réaliste : 4000 par défaut ; 0 pour s'en passer). */

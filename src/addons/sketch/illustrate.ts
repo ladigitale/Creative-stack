@@ -42,7 +42,7 @@ const SQUARE = "M0,0 L100,0 L100,100 L0,100 Z";
 const CHALK = "M10,30 L35,5 L70,12 L95,40 L88,75 L60,95 L25,88 L5,62 Z";
 
 /** Nombre de traits par défaut de chaque manière : peu de coups de pinceau, chacun utile. */
-export const STROKES_DEFAULT = { realiste: 5000, illustration: 3000, huile: 12000 } as const;
+export const STROKES_DEFAULT = { realiste: 5000, illustration: 3000, huile: 12000, hachures: 6000 } as const;
 
 /** Direction de touche par défaut (légère diagonale montante). */
 const DEF_X = Math.cos(-0.4), DEF_Y = Math.sin(-0.4);
