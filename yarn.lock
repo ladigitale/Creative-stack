@@ -743,6 +743,11 @@
   resolved "https://registry.yarnpkg.com/@sinclair/typebox/-/typebox-0.34.52.tgz#62f8a686e4ab28a8944902e2ad2d648312ef11cb"
   integrity sha512-XiMQh7qqVlxZzcVD+kkGMNGMzcTrDMLWI7S4x7z1MkCkbDPrekpZXEUK0eZqZFMuHQg2a2DZOcDIh9o5v3Gonw==
 
+"@sparkjsdev/spark@2.4.0":
+  version "2.4.0"
+  resolved "https://registry.yarnpkg.com/@sparkjsdev/spark/-/spark-2.4.0.tgz#465990d1aa43c0222c56eb6ed235494019ec8382"
+  integrity sha512-aUjgBfhwDRcF3nUwiAD6Nh7IwvxEmW9liz2qrAXIm2BlPYBmn81QbXIpGFLBSr/o0TKGvEXbNIsKujgPGV/7QQ==
+
 "@supersoniks/concorde@^7.0.1":
   version "7.0.1"
   resolved "https://registry.yarnpkg.com/@supersoniks/concorde/-/concorde-7.0.1.tgz#b17d342e2f521e6f2905af5ea687bfa9e4097b20"

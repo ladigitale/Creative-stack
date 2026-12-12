@@ -1,5 +1,6 @@
 import type * as THREE from "three";
 import { load, type LoadCtx } from "./load";
+import { splats } from "./splats";
 import { orbit } from "./orbit";
 import { pick, type HighlightCtx, type SceneHit } from "./pick";
 import { snapshot } from "./snapshot";
@@ -103,6 +104,7 @@ function dispose(ctx: OpsCtx, loseContext = false) {
   ctx.controls?.dispose();
   ctx.controls = null;
   load.clearContent(ctx);
+  splats.disposeRenderer(ctx);
   load.revokeBlob(ctx);
   for (const light of ctx.lights) ctx.scene.remove(light);
   ctx.lights = [];
