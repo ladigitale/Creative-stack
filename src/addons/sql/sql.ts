@@ -8,7 +8,8 @@ import { createSqlEngine, DUCKDB_VERSION, type SqlColumn, type SqlEngine } from 
 import { DEFAULT_MAX_BYTES, fetchBytes, formatOf, HARD_MAX_BYTES, inputOf, parseTables, sniffText, type TableFormat, type TableInput, type TableSpec } from "./inputs";
 
 export type SqlResult = { rows: Record<string, unknown>[]; columns: SqlColumn[]; count: number; truncated: boolean; error: string | null };
-export type SqlTableInfo = { rows: number; columns: SqlColumn[]; error: string | null };
+/** `empty` : source pas encore disponible (fichier à ouvrir, DataProvider vide) ; la table n'existe pas encore. */
+export type SqlTableInfo = { rows: number; columns: SqlColumn[]; error: string | null; empty?: boolean };
 
 export type SqlState = {
   status: "idle" | "loading" | "running" | "ready" | "error";
@@ -76,6 +77,8 @@ export class SonicSql extends LitElement {
   /** `{"nom": "cheminDataProvider" | {"url": "https://…", "format": "parquet"} | {"rows": [...]}}`. */
   @property({ type: String }) tables = "";
   @property({ type: String }) query = "";
+  /** DataProvider d'une requête saisie (texte, ou `{query}` / `{sql}`) : remplace `query` quand elle n'est pas vide. */
+  @property({ type: String, attribute: "query-from" }) queryFrom = "";
   /** `{"nom": "SELECT …"}` : plusieurs résultats nommés. */
   @property({ type: String }) queries = "";
   /** DataProvider des valeurs des paramètres `$nom`. */
@@ -105,6 +108,9 @@ export class SonicSql extends LitElement {
   private paramValues: Record<string, unknown> = {};
   private unsubs: Array<() => void> = [];
   private ctrlUnsub: (() => void) | null = null;
+  private queryUnsub: (() => void) | null = null;
+  /** Dernière requête lue dans `query-from`. */
+  private liveQuery = "";
   private trigger = new CounterTrigger();
   private busy = false;
   private again = false;
@@ -128,6 +134,8 @@ export class SonicSql extends LitElement {
     this.unsubs = [];
     this.ctrlUnsub?.();
     this.ctrlUnsub = null;
+    this.queryUnsub?.();
+    this.queryUnsub = null;
     if (this.pending) clearTimeout(this.pending);
     this.pending = null;
     this.abort?.abort();
@@ -138,6 +146,7 @@ export class SonicSql extends LitElement {
   protected updated(c: Map<string | number | symbol, unknown>): void {
     if (c.has("tables") || c.has("params")) this.listenSources();
     if (c.has("control")) this.listenControl();
+    if (c.has("queryFrom")) this.listenQuery();
     if (["query", "queries", "maxRows", "manual"].some((k) => c.has(k))) this.schedule();
     if (c.has("maxBytes")) {
       for (const s of this.specs) if (s.url) this.dirty.add(s.name);
@@ -191,6 +200,31 @@ export class SonicSql extends LitElement {
     });
   }
 
+  private listenQuery(): void {
+    this.queryUnsub?.();
+    this.queryUnsub = null;
+    this.liveQuery = "";
+    if (!this.queryFrom) return;
+    const read = (v: unknown): string => {
+      const o = plain(v);
+      if (typeof o === "string") return o;
+      if (o && typeof o === "object") {
+        const r = o as Record<string, unknown>;
+        const q = typeof r.query === "string" ? r.query : r.sql;
+        if (typeof q === "string") return q;
+      }
+      return "";
+    };
+    this.liveQuery = read(get(this.queryFrom));
+    this.queryUnsub = listenDp(this.queryFrom, (v) => {
+      const next = read(v);
+      if (next === this.liveQuery) return;
+      this.liveQuery = next;
+      this.schedule();
+    });
+    this.schedule();
+  }
+
   /** Relance après un court délai (changements groupés). `force` : même en mode `manual`. */
   schedule(force = false): void {
     if (this.gone || !this.isConnected) return;
@@ -211,7 +245,7 @@ export class SonicSql extends LitElement {
     if (this.gone) return;
     if (this.busy) { this.again = true; return; }
     const queries = parseQueries(this.queries);
-    const main = this.query.trim();
+    const main = (this.liveQuery.trim() || this.query).trim();
     if (!main && !queries.list.length) {
       this.publish({ ...IDLE, error: this.specErrors[0] ?? queries.errors[0] ?? null, status: this.specErrors.length || queries.errors.length ? "error" : "idle", tables: this.tableInfo, runs: this.runs });
       return;
@@ -270,7 +304,7 @@ export class SonicSql extends LitElement {
         if (!input) {
           await engine.drop(name);
           this.loaded.delete(name);
-          this.tableInfo[name] = { rows: 0, columns: [], error: null };
+          this.tableInfo[name] = { rows: 0, columns: [], error: null, empty: true };
         } else {
           const info = await engine.load(name, input);
           this.loaded.add(name);
@@ -296,7 +330,7 @@ export class SonicSql extends LitElement {
         const r = await engine.query(bound.sql, maxRows);
         return { ...r, error: null };
       } catch (e) {
-        return { rows: [], columns: [], count: 0, truncated: false, error: cleanError(e) };
+        return { rows: [], columns: [], count: 0, truncated: false, error: this.emptyTableError(cleanError(e)) };
       }
     };
     this.publish({ status: "running", step: "requête", error: null, tables: this.tableInfo });
@@ -325,6 +359,13 @@ export class SonicSql extends LitElement {
       ms: Math.round(performance.now() - t0),
       runs: this.runs,
     });
+  }
+
+  /** « Table with name x does not exist » sur une table déclarée encore vide : le dire simplement. */
+  private emptyTableError(msg: string): string {
+    const m = /Table with name ("?)(\w+)\1 does not exist/i.exec(msg);
+    if (m && this.tableInfo[m[2]]?.empty) return `table ${m[2]} : pas encore de données (fichier à ouvrir ou DataProvider vide)`;
+    return msg;
   }
 
   private async inputFor(spec: TableSpec, maxBytes: number, signal: AbortSignal): Promise<TableInput | null> {

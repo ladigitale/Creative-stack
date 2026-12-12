@@ -248,6 +248,37 @@ describe("sonic-sql", () => {
     expect(s.error).toBe("ko : Binder Error: colonne inconnue");
   });
 
+  it("lit la requête saisie dans query-from, sous le même garde", async () => {
+    const calls: Call[] = [];
+    set("sqlSaisie", { sql: "" });
+    const el = await mount({ tables: "{\"t\": {\"rows\": [{\"a\": 1}]}}", query: "SELECT 1 FROM t", "query-from": "sqlSaisie.sql" }, calls);
+    // Saisie vide : la requête de l'attribut.
+    expect(calls.filter((c) => c.op === "query").at(-1)?.sql).toMatch(/SELECT 1 FROM t/);
+    set("sqlSaisie", { sql: "SELECT a FROM t" });
+    await wait();
+    expect(calls.filter((c) => c.op === "query").at(-1)?.sql).toMatch(/SELECT a FROM t/);
+    const before = calls.length;
+    set("sqlSaisie", { sql: "DROP TABLE t" });
+    await wait();
+    expect(el.stateValue.status).toBe("error");
+    expect(calls.length).toBe(before);
+    set("sqlSaisie", { sql: { query: "x" } });
+    set("sqlTexte", "SELECT a, a FROM t");
+    el.setAttribute("query-from", "sqlTexte");
+    await el.updateComplete;
+    await wait();
+    expect(calls.filter((c) => c.op === "query").at(-1)?.sql).toMatch(/SELECT a, a FROM t/);
+  });
+
+  it("une table encore vide attend sans mettre la passe en erreur", async () => {
+    const calls: Call[] = [];
+    const el = await mount({ tables: "{\"t\": {\"rows\": [{\"a\": 1}]}, \"f\": \"sqlFichierVide\"}", query: "SELECT * FROM t" }, calls);
+    expect(el.stateValue.error).toBe(null);
+    expect(el.stateValue.status).toBe("ready");
+    expect(el.stateValue.tables.f).toMatchObject({ rows: 0, error: null, empty: true });
+    expect(calls.some((c) => c.op === "load" && c.name === "f")).toBe(false);
+  });
+
   it("en mode manuel, n'exécute que sur control", async () => {
     const calls: Call[] = [];
     set("sqlCtl", { n: 0 });

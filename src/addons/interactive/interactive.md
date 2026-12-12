@@ -229,6 +229,7 @@ Une valeur continue (luminosité, puissance, vitesse, tolérance…) se règle �
 - Écrit un **nombre** (pas une chaîne comme `sonic-input type="range"`) au chemin `formDataProvider.name` : réducteurs et JSONata calculent dessus sans `$number()`.
 - Suit la valeur si elle change ailleurs (préréglage, annulation) ; borne à `min..max`.
 - Libellé à gauche, valeur (format français, décimales du pas, `unit`) à droite, glissière pleine largeur aux couleurs `--sc-primary`.
+- `no-grouping` : valeur affichée sans séparateur de milliers (une année : 2024, pas 2 024).
 - Événement `sonic-slider` `{value}` à chaque mouvement.
 
 ## Out of scope (this pass)

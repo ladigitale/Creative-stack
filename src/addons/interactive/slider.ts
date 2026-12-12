@@ -34,6 +34,8 @@ export class SonicSlider extends LitElement {
   /** Décimales affichées (défaut : celles du pas). */
   @property({ type: Number }) decimals = -1;
   @property({ type: Boolean, reflect: true }) disabled = false;
+  /** Sans séparateur de milliers (année, code) : 2024 et non 2 024. */
+  @property({ type: Boolean, attribute: "no-grouping" }) noGrouping = false;
   /** Valeur montrée tant que le DataProvider n'en a pas (défaut d'un paramètre jamais réglé). */
   @property({ type: Number }) value = NaN;
 
@@ -101,7 +103,7 @@ export class SonicSlider extends LitElement {
   render() {
     const known = this.current ?? (Number.isFinite(this.value) ? this.value : null);
     const v = known === null ? this.clamp(this.min) : this.clamp(known);
-    const shown = known === null ? "–" : v.toLocaleString("fr-FR", { minimumFractionDigits: this.digits(), maximumFractionDigits: this.digits() });
+    const shown = known === null ? "–" : v.toLocaleString("fr-FR", { minimumFractionDigits: this.digits(), maximumFractionDigits: this.digits(), useGrouping: !this.noGrouping });
     return html`
       <div class="head" part="head">
         ${this.label ? html`<span class="lab" part="label">${this.label}</span>` : nothing}
