@@ -17,7 +17,7 @@ export class SonicSlider extends LitElement {
     .head { display: flex; align-items: baseline; gap: 8px; margin-bottom: 2px; }
     .lab { flex: 1; min-width: 0; font-size: var(--sonic-slider-label-size, 12.5px); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
     .val { font: 600 12px/1 var(--sonic-slider-value-font, ui-monospace, monospace); font-variant-numeric: tabular-nums; white-space: nowrap; }
-    .unit { opacity: 0.6; margin-left: 2px; font-size: 10px; }
+    .unit { opacity: 0.6; font-size: 10px; white-space: pre; }
     input { width: 100%; margin: 0; height: 28px; accent-color: var(--sc-primary, currentColor); cursor: pointer; touch-action: pan-y; }
     input:disabled { cursor: default; opacity: 0.5; }
   `;
@@ -38,6 +38,13 @@ export class SonicSlider extends LitElement {
   @property({ type: Boolean, attribute: "no-grouping" }) noGrouping = false;
   /** Valeur montrée tant que le DataProvider n'en a pas (défaut d'un paramètre jamais réglé). */
   @property({ type: Number }) value = NaN;
+  /**
+   * Affichage seulement : valeur montrée = valeur × `display-factor` + `display-offset` (une fraction 0..1 montrée en
+   * pour cent avec `display-factor="100"`, un quart de tour en degrés avec `90`). La valeur écrite, `min`, `max` et
+   * `step` restent dans l'unité du DataProvider.
+   */
+  @property({ type: Number, attribute: "display-factor" }) displayFactor = 1;
+  @property({ type: Number, attribute: "display-offset" }) displayOffset = 0;
 
   @state() private current: number | null = null;
   private stop: (() => void) | null = null;
@@ -93,24 +100,42 @@ export class SonicSlider extends LitElement {
     this.dispatchEvent(new CustomEvent("sonic-slider", { detail: { value: v }, bubbles: true, composed: true }));
   }
 
+  private factor(): number {
+    return Number.isFinite(this.displayFactor) && this.displayFactor !== 0 ? this.displayFactor : 1;
+  }
+
+  private offset(): number {
+    return Number.isFinite(this.displayOffset) ? this.displayOffset : 0;
+  }
+
+  /** Décimales affichées : `decimals`, sinon celles du pas mis à l'échelle de l'affichage (0,05 × 100 → 0). */
   private digits(): number {
     if (this.decimals >= 0) return Math.min(6, this.decimals);
-    const s = String(this.step);
+    const s = String(Number(Math.abs(this.step * this.factor()).toPrecision(12)));
     const i = s.indexOf(".");
     return i < 0 ? 0 : Math.min(6, s.length - i - 1);
+  }
+
+  /** Espace avant l'unité : insécable fine (« 10 % », « 6 têtes »), aucune pour les signes collés au nombre (« 45° »). */
+  private gap(): string {
+    return /^[°′″']/.test(this.unit) ? "" : "\u202f";
   }
 
   render() {
     const known = this.current ?? (Number.isFinite(this.value) ? this.value : null);
     const v = known === null ? this.clamp(this.min) : this.clamp(known);
-    const shown = known === null ? "–" : v.toLocaleString("fr-FR", { minimumFractionDigits: this.digits(), maximumFractionDigits: this.digits(), useGrouping: !this.noGrouping });
+    const d = this.digits();
+    // + 0 : pas de « -0 » affiché quand l'échelle arrondit une petite valeur négative.
+    const num = Number((v * this.factor() + this.offset()).toFixed(d)) + 0;
+    const shown = known === null ? "–" : num.toLocaleString("fr-FR", { minimumFractionDigits: d, maximumFractionDigits: d, useGrouping: !this.noGrouping });
+    const unit = this.unit ? this.gap() + this.unit : "";
     return html`
       <div class="head" part="head">
         ${this.label ? html`<span class="lab" part="label">${this.label}</span>` : nothing}
-        <span class="val" part="value">${shown}${this.unit ? html`<span class="unit">${this.unit}</span>` : nothing}</span>
+        <span class="val" part="value">${shown}${this.unit ? html`<span class="unit">${unit}</span>` : nothing}</span>
       </div>
       <input part="input" type="range" .min=${String(this.min)} .max=${String(this.max)} .step=${String(this.step)} .value=${String(v)}
-        ?disabled=${this.disabled} aria-label=${this.label || this.name} @input=${(e: Event) => this.onInput(e)} />
+        ?disabled=${this.disabled} aria-label=${this.label || this.name} aria-valuetext=${shown + unit} @input=${(e: Event) => this.onInput(e)} />
     `;
   }
 }
