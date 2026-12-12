@@ -26,7 +26,8 @@
  * long des formes (orientation du tenseur de structure). Fonction pure, utilisable dans le navigateur et dans Node.
  */
 import { prepareCost, prepareImage } from "./prefilter";
-import { blurImg, hex, PlanProgress, rng, toFloat, type Img, type PainterlyOptions, type PainterlyResult, type PaintSource, type PaintHooks } from "./painterly";
+import { blurImg, finish, hex, PlanProgress, rng, toFloat, type Img, type PainterlyOptions, type PainterlyResult, type PaintSource, type PaintHooks } from "./painterly";
+import { silhouette, simplifyBackground, subjectFirst, subjectOf } from "./subject";
 
 type Blend = "normal" | "multiply" | "screen";
 type Brush = {
@@ -130,7 +131,12 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
 
   // Préparation : lissage qui garde les bords (bruit et petits points ne coûtent plus de touches).
   prog.next();
-  const im = prepareImage(raw, opts, prog.f);
+  let im = prepareImage(raw, opts, prog.f);
+  // Sujet (masque) : sans masque, rien ne change.
+  const subj = subjectOf(opts, w, h);
+  const retire = subj?.mode === "retirer";
+  let bgOnly: Img | null = null;
+  if (subj?.mode === "simplifier") ({ im, bg: bgOnly } = simplifyBackground(im, subj, side / 40));
 
   // ---------------------------------------------------------------- toile simulée
   const cr = new Float32Array(N), cg = new Float32Array(N), cb = new Float32Array(N);
@@ -223,6 +229,8 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
     let sm = 1e-6;
     for (let i = 0; i < N; i++) if (s[i] > sm) sm = s[i];
     for (let i = 0; i < N; i++) s[i] = 0.25 + 0.75 * Math.min(1, s[i] / sm);
+    // Sujet donné : l'œil va d'abord au sujet.
+    if (subj) for (let i = 0; i < N; i++) s[i] = 0.25 + 0.75 * (0.75 * subj.m[i] + (s[i] - 0.25) / 3);
     void m;
     return s;
   })();
@@ -341,7 +349,31 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
 
   /** Trait émis dans le cadre des gestes ; `b` complet à chaque fois (seuls les changements sont écrits). */
   let keepUnder = false;
+  /** Pose du fond (tuiles) : hors des règles du sujet. */
+  let grounding = false;
   const stroke = (raw: number[], R: number, color: [number, number, number], b: Brush, extra: Record<string, unknown> = {}, spill = 0) => {
+    if (subj && !grounding) {
+      // Sujet : un trait du fond est retiré (`retirer`), adouci ou, s'il est fin, omis (`simplifier`) ; un trait du
+      // sujet ne déborde pas sur le fond (sauf `garder`).
+      const mid = (raw.length / 3) >> 1;
+      if (!subj.at(raw[mid * 3], raw[mid * 3 + 1])) {
+        if (retire) return;
+        if (bgOnly) {
+          if (R < side / 45) return;
+          b = { ...b, hardness: Math.round(b.hardness * 50) / 100 };
+          // Couleur du fond seul (la référence floutée de la passe mêlerait le sujet au fond près du bord).
+          if (b.blend === "normal") {
+            const i = at(raw[mid * 3], raw[mid * 3 + 1]);
+            color = [bgOnly.r[i], bgOnly.g[i], bgOnly.b[i]];
+          }
+        }
+      } else if (subj.mode !== "garder") {
+        const f = subj.fit(raw, R * (1 + (b.scatter ?? 0)) * (b.tip === SQUARE ? 1.42 : 1));
+        if (!f) return;
+        raw = f.pts;
+        if (f.scale < 1) { R *= f.scale; b = { ...b, size: b.size * f.scale }; }
+      }
+    }
     // Bords nets : près du cadre, la pression (donc la taille) baisse pour que la touche ne déborde pas (au plus
     // `spill` × le rayon pour une touche douce, dont le bord est presque transparent).
     const reach = R * (1 + (b.scatter ?? 0)) * (1 - spill);
@@ -430,11 +462,12 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   };
 
   /** Cellules d'une grille triées par besoin décroissant (seuil `T`), à revérifier avant chaque trait. */
-  const cells = (step: number, need: (i: number) => number, T: number) => {
+  const cells = (step: number, need: (i: number) => number, T: number, structure = false) => {
     const list: { i: number; e: number }[] = [];
     for (let gy = 0; gy < h; gy += step) for (let gx = 0; gx < w; gx += step) {
       let sum = 0, cnt = 0, worst = -1, wi = 0;
       for (let y = gy; y < Math.min(h, gy + step); y++) for (let x = gx; x < Math.min(w, gx + step); x++) {
+        if (retire && !subj!.inside(y * w + x)) continue;
         const i = y * w + x, e = need(i);
         sum += e; cnt++;
         if (e > worst) { worst = e; wi = i; }
@@ -443,7 +476,8 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
     }
     // Ordre : du plus besoin au moins, avec un peu de hasard (touches posées à la main).
     list.sort((a, b) => b.e * (0.85 + 0.3 * rand()) - a.e * (0.85 + 0.3 * rand()));
-    return list;
+    // Sujet : budget et détail au sujet (voir `subjectFirst`).
+    return subj ? subjectFirst(subj, list, (c) => c.i, structure, step < side / 45) : list;
   };
 
   /** Dureté d'un trait selon la netteté de l'image sous lui. */
@@ -460,12 +494,24 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   const bgm = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(opts.background ?? "");
   if (bgm) { mr = parseInt(bgm[1], 16) / 255; mg = parseInt(bgm[2], 16) / 255; mb = parseInt(bgm[3], 16) / 255; }
   cr.fill(mr); cg.fill(mg); cb.fill(mb);
-  {
+  if (subj && retire) {
+    // Sujet seul : ni fond ni papier. Toile « vide » (loin de toute couleur), puis une sous-couche opaque qui épouse
+    // la silhouette.
+    cr.fill(-1); cg.fill(-1); cb.fill(-1);
+    prog.next();
+    const soft = blurImg(im, Math.max(0.5, side / 120), prog.f);
+    const common = { reset: true, tool: "paint", pressure: true, angle: 0, angleFollow: false, tremble: 0 };
+    for (const d of silhouette(subj, side, (i) => [soft.r[i], soft.g[i], soft.b[i]])) {
+      stroke([d.x, d.y, 1], d.R, d.color, { size: 2 * d.R, hardness: d.hard, opacity: 1, blend: "normal", spacing: 0.25 }, recs.length ? {} : common, 0);
+    }
+    passes.push({ radius: Math.round((side / 22) * scale), strokes: recs.length, name: "silhouette" });
+  } else {
     // Imprimature en aplats : des tuiles carrées jointives (pointe carrée, une empreinte), chacune de la couleur
     // moyenne de l'image sous elle. Bords du cadre nets, et des bords déjà dans le bon ton.
     const { nx, ny, tw, th } = tiles;
     prog.next();
-    const soft0 = blurImg(im, Math.min(tw, th) * 0.35, prog.f);
+    // Fond simplifié : le fond seul (une tuile à cheval sur le sujet prendrait sa couleur, en carré autour de lui).
+    const soft0 = blurImg(bgOnly ?? im, Math.min(tw, th) * 0.35, prog.f);
     // Les réglages communs vont avec le premier trait.
     const common = { reset: true, tool: "paint", pressure: true, angle: 0, angleFollow: false, tremble: 0 };
     for (let j = 0; j < ny; j++) for (let k = 0; k < nx; k++) {
@@ -476,9 +522,21 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
       // débord hors du cadre).
       const R = (th * 1.1) / 2, ex = tw * 0.05, ey = th * 0.05;
       const cx = (k + 0.5) * tw + (k === 0 ? ex : k === nx - 1 ? -ex : 0), cy = (j + 0.5) * th + (j === 0 ? ey : j === ny - 1 ? -ey : 0);
+      grounding = true;
       stroke([nx === 1 ? w / 2 : cx, ny === 1 ? h / 2 : cy, 1], R, c, {
         size: 2 * R, hardness: 1, opacity: 1, blend: "normal", spacing: 0.25, tip: SQUARE, roundness: Math.round((tw / th) * 1000) / 1000, angle: 0,
       }, recs.length ? {} : common, 1);
+      grounding = false;
+    }
+    if (bgOnly) {
+      // Fond simplifié : un voile de grosses touches rondes et douces, posées aux coins des tuiles, fond leurs joints
+      // (pas de damier là où les passes fines du fond n'iront pas).
+      grounding = true;
+      for (let j = 0; j <= ny; j++) for (let k = 0; k <= nx; k++) {
+        const x = Math.min(w - 1, k * tw), y = Math.min(h - 1, j * th), i0 = at(x, y);
+        stroke([x, y, 1], th * 1.1, [soft0.r[i0], soft0.g[i0], soft0.b[i0]], { size: 2.2 * th, hardness: 0.35, opacity: 0.85, blend: "normal", spacing: 0.25 }, {}, 0.5);
+      }
+      grounding = false;
     }
     passes.push({ radius: Math.round(th * scale), strokes: recs.length, name: "fond" });
   }
@@ -510,7 +568,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
       const T = grid ? 0.012 : (0.03 + 0.035 * (1 - detail)) * (1 + 0.5 * (li / Math.max(1, radii.length - 1)));
       const step = Math.max(1, Math.round(R * (grid ? 0.7 : 0.8)));
       prog.next();
-      const list = cells(step, need, T);
+      const list = cells(step, need, T, grid);
       const cap = typeof shares === "function" ? shares(li) : budget(shares[li]);
       let n = 0, k = 0;
       for (const c of list) {
@@ -577,7 +635,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
       const T = 0.1 - 0.03 * li - 0.02 * detail;
       const diffC = (i: number) => Math.hypot(ref.r[i] - cr[i], ref.g[i] - cg[i], ref.b[i] - cb[i]);
       prog.next();
-      const list = cells(Math.max(2, Math.round(R)), diffC, T);
+      const list = cells(Math.max(2, Math.round(R)), diffC, T, li === 0);
       const cap = budget(share[li]);
       let n = 0, k = 0;
       for (const c of list) {
@@ -752,7 +810,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
     for (let i = 0; i < N; i++) if (edge[i]) order.push(i);
     order.sort((a, b) => mag[b] - mag[a]);
     prog.next();
-    for (const s of order) {
+    for (const s of subj ? subjectFirst(subj, order, (i) => i, false, true) : order) {
       // Un trait par arête, parfois très long : avancement à chaque arête.
       prog.at(Math.max(n / cap, ++k / order.length, workDone / contourWork));
       if (n >= cap || full()) break;
@@ -828,7 +886,7 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
     const cap = budget(0.015);
     let n = 0;
     const taken: number[] = [];
-    for (const i of cand) {
+    for (const i of subj ? subjectFirst(subj, cand, (i) => i, false, true) : cand) {
       if (n >= cap || full()) break;
       const x = i % w, y = Math.floor(i / w);
       if (taken.some((j) => Math.hypot((j % w) - x, Math.floor(j / w) - y) < R * 6)) continue;
@@ -958,8 +1016,15 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
           return t.pts[0] - r >= -0.5 && t.pts[1] - r >= -0.5 && t.pts[0] + r <= w - 0.5 && t.pts[1] + r <= h - 0.5;
         };
         const curIn = inFrame(cur);
+        // Sujet (sauf `garder`) : une retouche d'une touche du sujet ne déborde pas sur le fond.
+        const pinned = subj && subj.mode !== "garder" && subj.at(cur.pts[0], cur.pts[1]);
+        const fits = (t: Rec) => {
+          const f = subj!.fit(t.pts, t.R * (1 + (t.b.scatter ?? 0)));
+          return !!f && f.scale === 1;
+        };
         for (const t of tries) {
           if (curIn && !inFrame(t)) continue;
+          if (pinned && !fits(t)) continue;
           const box = union(cur.box, t.box);
           const e0 = box === cur.box ? base.e : region(box, k, cur).e;
           const e1 = region(box, k, t).e;
@@ -986,15 +1051,8 @@ export function illustrateImage(src: PaintSource, opts: PainterlyOptions = {}, h
   for (const r of recs) emitRec(r);
   hooks.progress?.(1);
 
-  let err = 0;
-  for (let i = 0; i < N; i++) err += Math.hypot(im.r[i] - cr[i], im.g[i] - cg[i], im.b[i] - cb[i]);
-  let preview: PainterlyResult["preview"];
-  if (opts.preview) {
-    const data = new Uint8ClampedArray(N * 4);
-    for (let i = 0; i < N; i++) { data[i * 4] = cr[i] * 255; data[i * 4 + 1] = cg[i] * 255; data[i * 4 + 2] = cb[i] * 255; data[i * 4 + 3] = 255; }
-    preview = { width: w, height: h, data };
-  }
-  return { width: Math.round(w * scale), height: Math.round(h * scale), strokes: out, error: err / N / Math.sqrt(3), layers: passes, preview };
+  const { error, preview } = finish(im, cr, cg, cb, retire ? subj!.inside : null, opts.preview);
+  return { width: Math.round(w * scale), height: Math.round(h * scale), strokes: out, error, layers: passes, preview, subject: subj?.coverage };
 }
 
 export type { Img };

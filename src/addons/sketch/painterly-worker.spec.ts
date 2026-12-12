@@ -23,6 +23,17 @@ function image(w = 120, h = 90) {
   return { width: w, height: h, data };
 }
 
+/** Masque alpha du disque blanc de `image()`. */
+function discMask(w = 120, h = 90) {
+  const data = new Uint8ClampedArray(w * h * 4);
+  for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+    const i = (y * w + x) * 4;
+    data[i] = data[i + 1] = data[i + 2] = 255;
+    data[i + 3] = Math.hypot(x - w / 2, y - h / 2) < 16 ? 255 : 0;
+  }
+  return { width: w, height: h, data };
+}
+
 const sha = (v: unknown) => createHash("sha256").update(JSON.stringify(v)).digest("hex");
 
 /**
@@ -86,6 +97,58 @@ describe("sonic-painterly : Web Worker", () => {
         expect((await runner.run(image(), c.opts)).doc).toBe(out.doc);
         runner.dispose();
       }
+    } finally {
+      restore();
+    }
+  });
+
+  it("masque du sujet : transféré au worker (ArrayBuffer), même jeu que le calcul synchrone, dans les trois styles", async () => {
+    const restore = withFakeWorker();
+    const posted: { mask?: { data: unknown }; opts: Record<string, unknown> }[] = [];
+    const post = FakeWorker.prototype.postMessage;
+    FakeWorker.prototype.postMessage = function (this: FakeWorker, m: unknown, transfer?: unknown[]) {
+      const job = m as { mask?: { data: unknown }; opts: Record<string, unknown> };
+      posted.push(job);
+      if (job.mask) expect(transfer).toContain(job.mask.data);
+      return post.call(this, m);
+    };
+    try {
+      for (const c of CASES) {
+        const mask = discMask();
+        const opts = { ...c.opts, backgroundMode: "retirer" as const, mask };
+        const sync = c.run(image(), opts);
+        const runner = new PainterlyRunner(true);
+        const out = await runner.run(image(), opts);
+        expect(runner.engine).toBe("worker");
+        expect(out.doc).toBe(JSON.stringify({ width: sync.width, height: sync.height, strokes: sync.strokes }));
+        expect(out.subject).toBeCloseTo(sync.subject!, 6);
+        // le masque voyage à part (pas dans les réglages), en ArrayBuffer ; celui de l'appelant reste intact
+        const job = posted[posted.length - 1];
+        expect(job.opts.mask).toBeUndefined();
+        expect(job.mask!.data).toBeInstanceOf(ArrayBuffer);
+        expect(mask.data.length).toBe(120 * 90 * 4);
+        runner.dispose();
+      }
+    } finally {
+      FakeWorker.prototype.postMessage = post;
+      restore();
+    }
+  });
+
+  it("l'élément lit background-mode et peint avec un masque : état subject", async () => {
+    const restore = withFakeWorker();
+    try {
+      const el = document.createElement("sonic-painterly") as SonicPainterly;
+      for (const [k, v] of Object.entries({ "paint-style": "huile", "max-side": "80", "background-mode": "retirer" })) el.setAttribute(k, v);
+      document.body.appendChild(el);
+      await el.updateComplete;
+      expect(el.options().backgroundMode).toBe("retirer");
+      const n = await el.paintPixels(image(), discMask());
+      expect(n).toBeGreaterThan(0);
+      expect(el.getState().subject).toBeGreaterThan(0.05);
+      await el.paintPixels(image());
+      expect(el.getState().subject).toBe(0);
+      el.remove();
     } finally {
       restore();
     }

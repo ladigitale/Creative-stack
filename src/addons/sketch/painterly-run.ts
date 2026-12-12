@@ -14,6 +14,8 @@ export type PainterlyOutput = {
   layers: { radius: number; strokes: number }[];
   /** Écart moyen restant (0..1). */
   error: number;
+  /** Part de l'image couverte par le sujet (absent : peint sans sujet). */
+  subject?: number;
 };
 
 export function runPainterly(src: PaintSource, opts: PainterlyOptions, hooks: PaintHooks = {}): PainterlyOutput {
@@ -21,5 +23,6 @@ export function runPainterly(src: PaintSource, opts: PainterlyOptions, hooks: Pa
   return {
     doc: JSON.stringify({ width: res.width, height: res.height, strokes: res.strokes }),
     width: res.width, height: res.height, strokes: res.strokes.length, layers: res.layers, error: res.error,
+    ...(res.subject !== undefined ? { subject: res.subject } : {}),
   };
 }
