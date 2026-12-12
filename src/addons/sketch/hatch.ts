@@ -163,6 +163,28 @@ function rdp(pts: [number, number][], eps: number): [number, number][] {
   return pts.filter((_, k) => keep[k]);
 }
 
+
+/** Diamètre maximal d'une empreinte rejouée (réglage `size` du pinceau, borné par `sanitizeBrush`). */
+export const MAX_STAMP_SIZE = 512;
+
+/**
+ * Tuiles de papier (pointe carrée, une empreinte chacune, coordonnées du cadre) qui couvrent un cadre de `w` × `h` px
+ * d'analyse à l'échelle `scale` : assez de tuiles pour qu'aucune ne dépasse `MAX_STAMP_SIZE` (une empreinte plus
+ * grande serait réduite et laisserait des trous), chacune écrasée au rapport de sa case (en largeur, angle 0, ou en
+ * hauteur, angle 90), avec un léger recouvrement.
+ */
+export function paperTiles(w: number, h: number, scale: number): { x: number; y: number; size: number; roundness: number; angle: number }[] {
+  const W = w * scale, H = h * scale, lim = MAX_STAMP_SIZE * 0.96;
+  const nx = Math.max(1, Math.ceil(W / lim)), ny = Math.max(1, Math.ceil(H / lim));
+  const tw = W / nx, th = H / ny;
+  const big = Math.min(MAX_STAMP_SIZE, Math.max(tw, th) * 1.02), small = Math.min(tw, th) * 1.02;
+  const out: { x: number; y: number; size: number; roundness: number; angle: number }[] = [];
+  for (let j = 0; j < ny; j++) for (let k = 0; k < nx; k++) {
+    out.push({ x: Math.round((k + 0.5) * tw * 10) / 10, y: Math.round((j + 0.5) * th * 10) / 10, size: Math.round(big * 10) / 10, roundness: Math.round(Math.min(1, small / big) * 1000) / 1000, angle: tw <= th ? 0 : 90 });
+  }
+  return out;
+}
+
 type Seg = { layer: number; a: number; t0: number; t1: number; c: number };
 
 export function hatchImage(src: PaintSource, opts: PainterlyOptions = {}, hooks: PaintHooks = {}): PainterlyResult {
@@ -456,19 +478,10 @@ export function hatchImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
     }
     layersInfo.push({ radius: Math.round((side / 22) * scale), strokes: n, name: "silhouette" });
   } else {
-    // Papier : quelques tuiles carrées jointives (pointe carrée, une empreinte chacune) qui couvrent le cadre.
-    const portrait = h >= w;
-    const nx = portrait ? 1 : Math.ceil(w / h), ny = portrait ? Math.ceil(h / w) : 1;
-    const tw = w / nx, th = h / ny;
-    const big = Math.max(tw, th), small = Math.min(tw, th);
-    let n = 0;
-    for (let j = 0; j < ny; j++) for (let k = 0; k < nx; k++) {
-      // La pointe s'écrase en largeur (angle 0) ou en hauteur (angle 90) : la tuile garde le rapport du cadre.
-      emit({ ...(n ? {} : common), tip: SQUARE, color: paperHex, size: Math.round(big * scale * 10) / 10, roundness: Math.round((small / big) * 1000) / 1000, angle: tw <= th ? 0 : 90, hardness: 1, opacity: 1 },
-        P3((k + 0.5) * tw, (j + 0.5) * th));
-      n++;
-    }
-    layersInfo.push({ radius: Math.round(big * scale), strokes: n, name: "papier" });
+    // Papier : quelques tuiles jointives (pointe carrée, une empreinte chacune) qui couvrent le cadre.
+    const tiles = paperTiles(w, h, scale);
+    tiles.forEach((t, n) => emit({ ...(n ? {} : common), tip: SQUARE, color: paperHex, size: t.size, roundness: t.roundness, angle: t.angle, hardness: 1, opacity: 1 }, [t.x, t.y, 1]));
+    layersInfo.push({ radius: Math.round(Math.max(...tiles.map((t) => t.size))), strokes: tiles.length, name: "papier" });
   }
 
   // Traits d'encre : couleur, épaisseur ; simulés sur la toile (disque net le long du segment, anticrénelé).

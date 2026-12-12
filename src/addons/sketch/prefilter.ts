@@ -306,7 +306,8 @@ export function autoContrast(im: Img): Img {
 /** Filtre retenu pour un style quand `prepare` vaut `auto`. */
 export function autoFilter(style: string | undefined): PrepareFilter {
   // Réaliste : la fidélité prime (un filtre l'éloigne un peu de la photo) ; au choix de l'utilisateur.
-  if (style === "illustration") return "kuwahara-aniso";
+  // Illustration et aquarelle : plages franches qui suivent les formes (les flaques de l'aquarelle en naissent).
+  if (style === "illustration" || style === "aquarelle") return "kuwahara-aniso";
   return "aucun";
 }
 

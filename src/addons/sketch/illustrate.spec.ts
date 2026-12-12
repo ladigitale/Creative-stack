@@ -51,7 +51,7 @@ describe("illustrateImage (peinture en passes avec les outils)", () => {
     const b = illustrateImage(scene(), { maxSide: 160, seed: 5, detail: 0.7 });
     expect(JSON.stringify(b.strokes)).toBe(JSON.stringify(r.strokes));
     expect(readPainterlyOptions({ style: "huile" }).style).toBe("huile");
-    expect(readPainterlyOptions({ style: "aquarelle" }).style).toBeUndefined();
+    expect(readPainterlyOptions({ style: "pastel" }).style).toBeUndefined();
   });
 });
 
