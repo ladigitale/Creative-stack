@@ -1,8 +1,8 @@
 {
   "$schema": "../../../schemas/addon-manifest.schema.json",
   "id": "tape",
-  "label": "Bande et platine (lecture à vitesse signée)",
-  "description": "Lit un son enregistré ou ouvert à vitesse variable, y compris à l'envers, pilotée en temps réel par DataProvider : rotation ou secousse de l'appareil (sonic-orientation), curseur, position visée (scrub)",
+  "label": "Bande, platine et étirement (vitesse et hauteur)",
+  "description": "Lit un son enregistré ou ouvert à vitesse variable, y compris à l'envers, pilotée en temps réel par DataProvider : rotation ou secousse de l'appareil (sonic-orientation), curseur, position visée (scrub) ; sonic-stretch règle vitesse et hauteur indépendamment (Signalsmith Stretch, WASM) : ralentir sans rendre grave, transposer sans changer le tempo, boucler un passage, transposer le micro en direct",
   "status": "experimental",
   "enabledByDefault": true,
   "requires": [],
@@ -13,20 +13,96 @@
       "name": "sonic-tape",
       "description": "Lecture à vitesse signée d'un son (URL ou SonicMediaRef d'un DataProvider) : control {rate, position 0..1, play, hold} + réglages {loop, loopStart, loopEnd, gain, pitch, rateMode, rateScale, rateDeadzone, rateSmooth} prioritaires sur les attributs, rate-from (capteur) avec rate-mode rate|omega|accel ; sortie master / none / #id ; état {status, error, duration, position, rate, playing, reversed, settings}",
       "props": {
-        "source": { "type": "string" },
-        "loop": { "type": "boolean" },
-        "loop-start": { "type": "number" },
-        "loop-end": { "type": "number" },
-        "gain": { "type": "number" },
-        "pitch": { "type": "number" },
-        "output": { "type": "string" },
-        "rate-from": { "type": "string" },
-        "rate-mode": { "type": "string" },
-        "rate-scale": { "type": "number" },
-        "rate-deadzone": { "type": "number" },
-        "rate-smooth": { "type": "number" },
-        "control": { "type": "string", "description": "DP {rate, position, play, hold, loop, loopStart, loopEnd, gain, pitch, rateMode, rateScale, rateDeadzone, rateSmooth}" },
-        "out-data-provider": { "type": "string" }
+        "source": {
+          "type": "string"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "loop-start": {
+          "type": "number"
+        },
+        "loop-end": {
+          "type": "number"
+        },
+        "gain": {
+          "type": "number"
+        },
+        "pitch": {
+          "type": "number"
+        },
+        "output": {
+          "type": "string"
+        },
+        "rate-from": {
+          "type": "string"
+        },
+        "rate-mode": {
+          "type": "string"
+        },
+        "rate-scale": {
+          "type": "number"
+        },
+        "rate-deadzone": {
+          "type": "number"
+        },
+        "rate-smooth": {
+          "type": "number"
+        },
+        "control": {
+          "type": "string",
+          "description": "DP {rate, position, play, hold, loop, loopStart, loopEnd, gain, pitch, rateMode, rateScale, rateDeadzone, rateSmooth}"
+        },
+        "out-data-provider": {
+          "type": "string"
+        }
+      }
+    },
+    {
+      "name": "sonic-stretch",
+      "description": "Lecture d'un son (URL ou SonicMediaRef d'un DataProvider) à vitesse et hauteur indépendantes (Signalsmith Stretch, WASM) : rate 0.05..8 sans changer la hauteur, semitones −36..36 sans changer la vitesse, formant (garde le timbre d'une voix), boucle ; input=\"#id\" transpose une source en direct (micro) ; control {play, position 0..1 | time s, rate, semitones, formant, loop, loopStart, loopEnd, gain} (commandes play/position/time appliquées quand leur valeur change) ; sortie master / none / #id ; état {status, error, mode buffer|live, duration, time, position, playing, settings}",
+      "props": {
+        "source": {
+          "type": "string"
+        },
+        "input": {
+          "type": "string",
+          "description": "#id d'une source audio (sonic-mic…) traitée en direct à la place de source"
+        },
+        "rate": {
+          "type": "number",
+          "description": "Vitesse sans changer la hauteur, 0.05..8 (1 = normal)"
+        },
+        "semitones": {
+          "type": "number",
+          "description": "Hauteur en demi-tons sans changer la vitesse, −36..36"
+        },
+        "formant": {
+          "type": "boolean",
+          "description": "Compense les formants : une voix transposée garde son timbre"
+        },
+        "loop": {
+          "type": "boolean"
+        },
+        "loop-start": {
+          "type": "number"
+        },
+        "loop-end": {
+          "type": "number"
+        },
+        "gain": {
+          "type": "number"
+        },
+        "output": {
+          "type": "string"
+        },
+        "control": {
+          "type": "string",
+          "description": "DP {play, position, time, rate, semitones, formant, loop, loopStart, loopEnd, gain}"
+        },
+        "out-data-provider": {
+          "type": "string"
+        }
       }
     }
   ]
