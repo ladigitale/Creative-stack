@@ -7,6 +7,7 @@ import { toMidi } from "../../shared/audio/notes";
 import { listenDp, plain } from "../../shared/audio/dp";
 import { num } from "../../shared/media/control";
 import { loadSample, safeSampleUrl } from "../../shared/audio/samples";
+import { rampParam } from "../../shared/audio/params";
 
 export { safeSampleUrl, loadSample };
 
@@ -465,9 +466,7 @@ export class SonicSampler extends LitElement implements SonicInstrument {
 
   private fade(v: Voice, t: number, s: number): void {
     if (v.end <= t) return;
-    v.gain.gain.cancelScheduledValues(t);
-    v.gain.gain.setValueAtTime(v.gain.gain.value, t);
-    v.gain.gain.linearRampToValueAtTime(0, t + s);
+    rampParam(v.gain.gain, 0, t, s);
     v.end = t + s;
     try {
       v.src.stop(t + s + 0.005);
