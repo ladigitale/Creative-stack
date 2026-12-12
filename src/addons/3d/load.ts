@@ -6,8 +6,9 @@ import { demoContent } from "./demo-content";
 import { DEFAULT_MAX_GLB_BYTES, HARD_MAX_GLB_BYTES } from "./constants";
 import { pick, type HighlightCtx } from "./pick";
 import { textures } from "./textures";
+import { splats, type SplatCtx } from "./splats";
 
-export type LoadCtx = HighlightCtx & {
+export type LoadCtx = HighlightCtx & SplatCtx & {
   root: THREE.Group;
   content: THREE.Object3D | null;
   bbox: THREE.Box3;
@@ -44,6 +45,7 @@ function clearContent(ctx: LoadCtx) {
   if (!ctx.content) return;
   ctx.root.remove(ctx.content);
   ctx.content.traverse((obj: THREE.Object3D) => {
+    splats.dispose(obj);
     const mesh = obj as THREE.Mesh;
     if (mesh.isMesh) {
       mesh.geometry?.dispose();
@@ -59,7 +61,13 @@ function clearContent(ctx: LoadCtx) {
 
 function updateBBox(ctx: LoadCtx) {
   ctx.bbox.makeEmpty();
-  if (ctx.content) ctx.bbox.setFromObject(ctx.content);
+  if (!ctx.content) return;
+  ctx.bbox.setFromObject(ctx.content);
+  // les splats n'ont pas de géométrie : leur boîte vient de leurs centres
+  ctx.content.traverse((obj) => {
+    const b = splats.boundingBox(obj);
+    if (b && !b.isEmpty()) ctx.bbox.union(b);
+  });
 }
 
 function applyMorphTargets(
@@ -137,7 +145,19 @@ async function asset(
       ctx.root.add(ctx.content);
     } else {
       const kind = asset?.kind ?? parse.guessKind(url);
-      if (kind === "obj" || kind === "ply") {
+      if (kind === "splat" || kind === "ply") {
+        const mesh = await splats.create(ctx, url, { format: asset?.format, flip: asset?.flip });
+        if (!isCurrent(token)) {
+          splats.dispose(mesh);
+          return { ready: false, error: null };
+        }
+        ctx.content = mesh;
+        ctx.root.add(mesh);
+        updateBBox(ctx);
+        if (ctx.fitEnabled) ctx.fitToContent();
+        return { ready: true, error: null };
+      }
+      if (kind === "obj") {
         throw new Error(
           `Format "${kind}" non supporté en V1 — utilisez glTF/GLB.`,
         );

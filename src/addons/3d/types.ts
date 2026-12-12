@@ -13,7 +13,10 @@ import type {
 export type { Sonic3dCameraMode, Sonic3dFormControlKey };
 
 /** Kind d’asset 3D (extension / hint — le loader se base surtout sur l’URL). */
-export type Sonic3dAssetKind = "gltf" | "glb" | "obj" | "ply" | "url";
+export type Sonic3dAssetKind = "gltf" | "glb" | "obj" | "ply" | "splat" | "url";
+
+/** Format d'un fichier de Gaussian splats (déduit de l'extension de l'URL ou du nom de fichier). */
+export type Sonic3dSplatFormat = "ply" | "spz" | "splat" | "ksplat" | "sog";
 
 /**
  * Asset publié vers / lu depuis un dataProvider.
@@ -31,6 +34,10 @@ export type Sonic3dAsset = {
   maxBytes?: number;
   /** Scène vide (pas de cube de démo) : le contenu vient d'un `monde`. */
   empty?: boolean;
+  /** Gaussian splats : format quand l'URL n'a pas d'extension (blob:). */
+  format?: Sonic3dSplatFormat;
+  /** Gaussian splats : retourne la scène (PLY 3DGS tête en bas). */
+  flip?: boolean;
 };
 
 /**

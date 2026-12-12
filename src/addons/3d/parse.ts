@@ -1,12 +1,14 @@
 import { Sonic3dCameraMode } from "./constants";
 import type { Sonic3dAsset, Sonic3dAssetKind } from "./types";
 import { toMediaUrl } from "../../shared/mediaRef";
+import { splats } from "./splats";
 
 const ASSET_KINDS: readonly Sonic3dAssetKind[] = [
   "gltf",
   "glb",
   "obj",
   "ply",
+  "splat",
   "url",
 ];
 
@@ -15,7 +17,8 @@ function guessKind(url: string): Sonic3dAssetKind {
   if (path.endsWith(".glb")) return "glb";
   if (path.endsWith(".gltf")) return "gltf";
   if (path.endsWith(".obj")) return "obj";
-  if (path.endsWith(".ply")) return "ply";
+  // un PLY est lu comme des Gaussian splats (les maillages PLY ne sont pas pris en charge)
+  if (splats.formatOf(path)) return "splat";
   return "url";
 }
 
@@ -72,15 +75,23 @@ function parseAsset(value: unknown): Sonic3dAsset | null {
   if (!url && !blob && !glb) return null;
   const kindRaw =
     typeof record.kind === "string" ? record.kind.trim().toLowerCase() : "";
+  // nom du fichier d'origine (`sonic-file-open`) : une URL blob: n'a pas d'extension
+  const name = typeof record.name === "string" ? record.name.trim() : "";
+  const formatRaw = typeof record.format === "string" ? record.format.trim().toLowerCase() : "";
+  const format = splats.formatOf(`.${formatRaw}`) ?? (name ? splats.formatOf(name) : null);
   let kind: Sonic3dAssetKind;
   if (ASSET_KINDS.includes(kindRaw as Sonic3dAssetKind)) {
     kind = kindRaw as Sonic3dAssetKind;
+  } else if (format) {
+    kind = "splat";
   } else if (url) {
     kind = guessKind(url);
   } else {
     kind = "url";
   }
   const asset: Sonic3dAsset = { kind };
+  if (format) asset.format = format;
+  if (record.flip === true) asset.flip = true;
   if (glb) {
     asset.kind = "glb";
     asset.glb = glb;
