@@ -18,6 +18,7 @@ Ici `ventes` est un DataProvider qui tient un tableau de lignes, et `filtres` un
 |---|---|
 | `tables` | JSON `{"nom": source}`. Source : chemin d'un DataProvider, `{"url": "https://…", "format": "parquet"}` ou `{"rows": [...]}` (16 tables au plus, noms en lettres, chiffres et `_`) |
 | `query` | Une requête de lecture → `rows`, `columns`, `count`, `truncated` |
+| `query-from` | DataProvider d'une requête saisie par le visiteur (texte, ou `{query}` / `{sql}`, par exemple la clé d'un `sonic-textarea`) : remplace `query` tant qu'elle n'est pas vide, sous le même garde (lecture seule des tables déclarées) |
 | `queries` | JSON `{"nom": "SELECT …"}` → `results.nom` (12 au plus) ; avec ou sans `query` |
 | `params` | DataProvider `{nom: valeur}` : chaque `$nom` de la requête est remplacé par la valeur échappée (texte, nombre, booléen, liste ; absente : `NULL`, nom listé dans `missing`) |
 | `manual` | Ne relance que sur `control` (sinon : à chaque changement d'une table, d'une requête ou d'un paramètre) |
@@ -26,7 +27,7 @@ Ici `ventes` est un DataProvider qui tient un tableau de lignes, et `filtres` un
 | `max-bytes` | Taille maximale d'un fichier ou d'une adresse (défaut 50 Mo, 200 Mo au plus) |
 | `timeout-ms` | Durée maximale d'une passe (défaut 20 s) : au-delà, le moteur est arrêté puis rechargé à la passe suivante |
 
-État : `{ status: idle | loading | running | ready | error, error, step, rows, columns [{name, type}], count, truncated, results, tables {nom: {rows, columns, error}}, missing, ms, runs, engine }`.
+État : `{ status: idle | loading | running | ready | error, error, step, rows, columns [{name, type}], count, truncated, results, tables {nom: {rows, columns, error, empty}}, missing, ms, runs, engine }`.
 
 ## Sources
 

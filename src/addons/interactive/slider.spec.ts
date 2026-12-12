@@ -47,6 +47,18 @@ describe("sonic-slider", () => {
     expect((PublisherManager.get("slJob2").get() as { g: number }).g).toBe(3);
   });
 
+  it("no-grouping : une année sans séparateur de milliers", async () => {
+    PublisherManager.get("slAn").set({ depuis: 1958 });
+    const el = document.createElement("sonic-slider") as SonicSlider;
+    el.setAttribute("formDataProvider", "slAn"); el.setAttribute("name", "depuis"); el.setAttribute("min", "1950"); el.setAttribute("max", "2030");
+    document.body.append(el);
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".val")!.textContent).toMatch(/\u202f|\s/);
+    el.setAttribute("no-grouping", "");
+    await el.updateComplete;
+    expect(el.shadowRoot!.querySelector(".val")!.textContent!.trim()).toBe("1958");
+  });
+
   it("montre `value` tant que le chemin est vide, puis crée la clé au premier mouvement", async () => {
     PublisherManager.get("slJob3").set({ vals: {} });
     const el = await mount({ formDataProvider: "slJob3", name: "vals.grille.pas", min: "1", max: "50", value: "12" });

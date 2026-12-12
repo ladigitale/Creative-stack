@@ -495,6 +495,10 @@
         "disabled": {
           "type": "boolean"
         },
+        "no-grouping": {
+          "type": "boolean",
+          "description": "valeur affichée sans séparateur de milliers (année : 2024)"
+        },
         "value": {
           "type": "number",
           "description": "valeur montrée tant que le DP n'en a pas (défaut d'un paramètre jamais réglé)"

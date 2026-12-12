@@ -130,6 +130,7 @@ export function inputOf(v: unknown, format?: TableFormat): { input: TableInput }
   }
   if (typeof v !== "object") return { error: "source illisible (lignes, texte CSV / JSON ou fichier attendus)" };
   const o = v as Record<string, unknown>;
+  if (!Object.keys(o).length) return null; // DataProvider jamais écrit
   for (const k of ["rows", "items", "data"]) {
     if (Array.isArray(o[k])) return { input: { kind: "rows", rows: (o[k] as unknown[]).filter(isRow).slice(0, MAX_DP_ROWS) } };
   }
