@@ -47,6 +47,8 @@ export function extensionFor(mime: string): string {
   if (m === "application/json") return "json";
   if (m === "application/pdf") return "pdf";
   if (m === "model/gltf-binary") return "glb";
+  if (m === "model/stl" || m === "application/sla") return "stl";
+  if (m === "model/3mf") return "3mf";
   if (m === "text/plain") return "txt";
   if (m === "text/csv") return "csv";
   if (m === "text/markdown") return "md";

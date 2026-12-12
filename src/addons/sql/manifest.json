@@ -1,0 +1,29 @@
+{
+  "$schema": "../../../schemas/addon-manifest.schema.json",
+  "id": "sql",
+  "label": "Requêtes SQL (DuckDB)",
+  "description": "Requêtes SQL dans le navigateur (DuckDB-wasm, rien n'est envoyé) sur des tables déclarées : lignes d'un DataProvider, fichier ouvert (CSV, TSV, JSON, Parquet), adresse https ; filtres, jointures, regroupements, fenêtres, PIVOT, SUMMARIZE ; résultats en lignes JSON dans un DataProvider, relancés à chaque changement de données ou de paramètre",
+  "status": "experimental",
+  "enabledByDefault": true,
+  "requires": [],
+  "docs": "sql.md",
+  "examples": [],
+  "components": [
+    {
+      "name": "sonic-sql",
+      "description": "Base SQL locale : tables (JSON {\"nom\": \"cheminDataProvider\" | {url: \"https://…\", format: csv|tsv|json|parquet} | {rows: [...]}} ; un DataProvider peut tenir un tableau de lignes, {rows}, un texte CSV / JSON, l'état ou le ref-provider de sonic-file-open), query (une lecture : SELECT, WITH, FROM, PIVOT, SUMMARIZE, DESCRIBE ; jamais de fichier ni d'adresse dans la requête), queries (JSON {nom: sql} → results.nom, 12 au plus), params (DataProvider {nom: valeur} : $nom dans la requête, valeur échappée, absent = NULL), manual + control {n} (sinon relance à chaque changement), max-rows (défaut 1000, 50000 au plus), max-bytes, timeout-ms ; état {status idle|loading|running|ready|error, error, step, rows, columns [{name, type}], count, truncated, results {nom: {rows, columns, count, truncated, error}}, tables {nom: {rows, columns, error}}, missing, ms, runs, engine} ; dates et horodatages rendus en texte ISO, décimaux en nombres ; premier usage : moteur d'environ 7 Mo téléchargé (jsDelivr), Parquet et fonctions JSON chargés à la demande (extensions officielles DuckDB)",
+      "props": {
+        "tables": { "type": "string" },
+        "query": { "type": "string" },
+        "queries": { "type": "string" },
+        "params": { "type": "string" },
+        "control": { "type": "string" },
+        "manual": { "type": "boolean" },
+        "max-rows": { "type": "number" },
+        "max-bytes": { "type": "number" },
+        "timeout-ms": { "type": "number" },
+        "out-data-provider": { "type": "string" }
+      }
+    }
+  ]
+}

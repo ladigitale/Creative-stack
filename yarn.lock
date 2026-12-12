@@ -1475,6 +1475,11 @@ magic-string@^1.4.5:
   dependencies:
     "@jridgewell/sourcemap-codec" "^1.6.0"
 
+manifold-3d@4.0.0:
+  version "4.0.0"
+  resolved "https://registry.yarnpkg.com/manifold-3d/-/manifold-3d-4.0.0.tgz#38a12e88224c7f3872f93993e661b6333f649744"
+  integrity sha512-6N7Deai6HFLLBGp/wUiXgnj3FqWyRi0+H3iLKXM2IjnDjzQmSZnr2UgpR0iKNskxdWAj3R0Uh1sstOKi5rwv0w==
+
 maplibre-gl@5.24.0:
   version "5.24.0"
   resolved "https://registry.yarnpkg.com/maplibre-gl/-/maplibre-gl-5.24.0.tgz#a8059371cdbeb04a62850ccc22cb37783928a10d"
