@@ -67,4 +67,35 @@ describe("sonic-slider", () => {
     input(el).dispatchEvent(new Event("input"));
     expect((PublisherManager.get("slJob3").get() as { vals: { grille: { pas: number } } }).vals.grille.pas).toBe(20);
   });
+
+  it("display-factor / display-offset : affichage mis à l'échelle, écriture dans l'unité du DataProvider", async () => {
+    PublisherManager.get("slEch").set({ op: 0.35, yaw: -0.3, grain: 9 });
+    const op = await mount({ formDataProvider: "slEch", name: "op", min: "0.05", max: "1", step: "0.05", "display-factor": "100", unit: "%" });
+    const val = (el: SonicSlider) => el.shadowRoot!.querySelector(".val")!.textContent!;
+    expect(val(op)).toBe("35\u202f%");
+    expect(input(op).getAttribute("aria-valuetext")).toBe("35\u202f%");
+    input(op).value = "0.6";
+    input(op).dispatchEvent(new Event("input"));
+    expect((PublisherManager.get("slEch").get() as { op: number }).op).toBe(0.6);
+    await op.updateComplete;
+    expect(val(op)).toBe("60\u202f%");
+    // Degrés : collés au nombre ; décimales déduites du pas mis à l'échelle (0,1 × 90 = 9 → 0).
+    const yaw = await mount({ formDataProvider: "slEch", name: "yaw", min: "-1", max: "1", step: "0.1", "display-factor": "90", unit: "°" });
+    expect(val(yaw)).toBe("-27°");
+    // Demi-unités : 9 × 0,5 = 4,5 ; decimals explicite.
+    const g = await mount({ formDataProvider: "slEch", name: "grain", min: "1", max: "16", step: "1", "display-factor": "0.5", decimals: "1" });
+    expect(val(g)).toBe("4,5");
+    // Décalage : 0 → 1 (numérotation à partir de 1).
+    PublisherManager.get("slEch").set({ i: 0 });
+    const i = await mount({ formDataProvider: "slEch", name: "i", min: "0", max: "9", "display-offset": "1" });
+    expect(val(i)).toBe("1");
+  });
+
+  it("unité séparée par une espace insécable fine, pas de « -0 »", async () => {
+    PublisherManager.get("slU").set({ h: 6, t: -0.004 });
+    const h = await mount({ formDataProvider: "slU", name: "h", min: "6", max: "9", step: "0.5", unit: "têtes" });
+    expect(h.shadowRoot!.querySelector(".val")!.textContent).toBe("6,0\u202ftêtes");
+    const t = await mount({ formDataProvider: "slU", name: "t", min: "-1", max: "1", step: "0.1" });
+    expect(t.shadowRoot!.querySelector(".val")!.textContent).toBe("0,0");
+  });
 });

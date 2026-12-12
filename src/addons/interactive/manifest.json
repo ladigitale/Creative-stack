@@ -474,7 +474,8 @@
           "type": "string"
         },
         "unit": {
-          "type": "string"
+          "type": "string",
+          "description": "unité affichée après une espace insécable fine (« 10 % », « 6 têtes ») ; collée pour °, ′, ″"
         },
         "min": {
           "type": "number",
@@ -490,7 +491,7 @@
         },
         "decimals": {
           "type": "number",
-          "description": "décimales affichées (défaut : celles du pas)"
+          "description": "décimales affichées (défaut : celles du pas × display-factor)"
         },
         "disabled": {
           "type": "boolean"
@@ -502,6 +503,16 @@
         "value": {
           "type": "number",
           "description": "valeur montrée tant que le DP n'en a pas (défaut d'un paramètre jamais réglé)"
+        },
+        "display-factor": {
+          "type": "number",
+          "default": 1,
+          "description": "affichage seulement : valeur montrée = valeur × display-factor + display-offset (fraction 0..1 en % : 100 ; quart de tour en degrés : 90). Écriture, min, max et step restent dans l'unité du DP ; décimales par défaut = celles de step × display-factor"
+        },
+        "display-offset": {
+          "type": "number",
+          "default": 0,
+          "description": "affichage seulement : ajouté après display-factor"
         }
       }
     },

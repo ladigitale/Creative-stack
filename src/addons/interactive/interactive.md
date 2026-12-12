@@ -230,6 +230,8 @@ Une valeur continue (luminosité, puissance, vitesse, tolérance…) se règle �
 - Suit la valeur si elle change ailleurs (préréglage, annulation) ; borne à `min..max`.
 - Libellé à gauche, valeur (format français, décimales du pas, `unit`) à droite, glissière pleine largeur aux couleurs `--sc-primary`.
 - `no-grouping` : valeur affichée sans séparateur de milliers (une année : 2024, pas 2 024).
+- `display-factor` / `display-offset` : **affichage seulement**, valeur montrée = valeur × facteur + décalage. Une fraction 0..1 se montre en pour cent (`"display-factor": "100", "unit": "%"` → « 35 % »), un réglage −1..1 qui vaut un quart de tour en degrés (`"90"`, `"unit": "°"` → « −27° »). La valeur écrite, `min`, `max` et `step` restent dans l'unité du DataProvider : rien à convertir dans le réducteur ni dans les états enregistrés. Décimales par défaut : celles de `step × display-factor` (0,05 × 100 → 0).
+- `unit` est séparée du nombre par une espace insécable fine (« 10 % », « 6,0 têtes ») et collée pour `°`, `′`, `″`.
 - Événement `sonic-slider` `{value}` à chaque mouvement.
 
 ## Out of scope (this pass)
