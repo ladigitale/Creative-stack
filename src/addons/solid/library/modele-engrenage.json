@@ -1,0 +1,91 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "engrenage",
+  "title": "Engrenages",
+  "category": "Mécanique",
+  "description": "Roue dentée droite (dents approchées), alésage, moyeu et évidements ; un pignon optionnel engrené à côté.",
+  "params": [
+    {
+      "name": "dents",
+      "label": "Dents de la roue",
+      "min": 8,
+      "max": 80,
+      "step": 1,
+      "default": 30,
+      "group": "Denture"
+    },
+    {
+      "name": "pignon",
+      "label": "Dents du pignon (0 : aucun)",
+      "min": 0,
+      "max": 40,
+      "step": 1,
+      "default": 12,
+      "group": "Denture"
+    },
+    {
+      "name": "module",
+      "label": "Module",
+      "min": 0.8,
+      "max": 4,
+      "step": 0.1,
+      "default": 2,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Denture"
+    },
+    {
+      "name": "epaisseur",
+      "label": "Épaisseur",
+      "min": 3,
+      "max": 25,
+      "step": 0.5,
+      "default": 8,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Roue"
+    },
+    {
+      "name": "alesage",
+      "label": "Alésage",
+      "min": 0,
+      "max": 20,
+      "step": 0.5,
+      "default": 5,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Roue"
+    },
+    {
+      "name": "moyeu",
+      "label": "Hauteur du moyeu",
+      "min": 0,
+      "max": 15,
+      "step": 0.5,
+      "default": 4,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Roue"
+    },
+    {
+      "name": "evidements",
+      "label": "Évidements",
+      "min": 0,
+      "max": 8,
+      "step": 1,
+      "default": 5,
+      "group": "Roue"
+    }
+  ],
+  "defaults": {
+    "dents": 30,
+    "pignon": 12,
+    "module": 2,
+    "epaisseur": 8,
+    "alesage": 5,
+    "moyeu": 4,
+    "evidements": 5
+  },
+  "expression": "(\n  $m := $input.module; $e := $input.epaisseur; $b := $input.alesage; $hub := $input.moyeu;\n  $off := [-0.5, -0.32, -0.25, -0.16, 0.16, 0.25, 0.32];\n  $gear := function($z, $holes) { (\n    $p := 360 / $z; $rp := $m * $z / 2; $ra := $rp + $m; $rf := $rp - 1.25 * $m;\n    $rad := [$rf, $rf, $rp, $ra, $ra, $rp, $rf];\n    $pts := $map([0..($z * 7 - 1)], function($k) { $polar($rad[$k % 7], ($floor($k / 7) + $off[$k % 7]) * $p) });\n    $rh := $max([$b / 2 + 3, $m * 2]);\n    $in := $rf - 1.5 * $m;\n    $room := $in - $rh;\n    $hd := $min([$room * 0.8, 2 * 3.14159 * ($rh + $room / 2) / $max([$holes, 1]) * 0.7]);\n    {\"difference\": $append([\n      {\"union\": [\n        {\"extrude\": {\"shape\": {\"polygon\": $pts}, \"h\": $e}},\n        {\"cylinder\": {\"h\": $e + $hub, \"r\": $rh}}\n      ]}],\n      $append(\n        $b > 0 ? [{\"cylinder\": {\"h\": $e + $hub + 2, \"d\": $b}, \"at\": [0, 0, -1]}] : [],\n        $holes > 0 and $hd > 3 ? [{\"repeat\": {\"node\": {\"cylinder\": {\"h\": $e + 2, \"d\": $hd}, \"at\": [$rh + $room / 2, 0, -1]}, \"count\": $holes, \"rotate\": [0, 0, 360 / $holes]}}] : []\n      ))}\n  ) };\n  $z1 := $input.dents; $z2 := $input.pignon;\n  {\"name\": \"engrenage\", \"model\": {\"segments\": 48, \"parts\": $append(\n    [{\"name\": \"roue\", \"color\": \"#7a8b99\", \"shape\": $gear($z1, $input.evidements)}],\n    $z2 >= 6 ? [{\"name\": \"pignon\", \"color\": \"#e0a030\", \"shape\": $gear($z2, $z2 >= 24 ? $input.evidements : 0),\n      \"rotate\": [0, 0, 180 + 180 / $z2], \"at\": [$m * ($z1 + $z2) / 2 + 0.2, 0, 0]}] : []\n  )}}\n)",
+  "notes": "Dents trapézoïdales approchant la développante : pour un usage léger (jouets, maquettes). Même module pour la roue et le pignon."
+}

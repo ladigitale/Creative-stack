@@ -47,6 +47,10 @@ describe("sonic-media-download auto", () => {
     await el.updateComplete;
     expect(click).not.toHaveBeenCalled();
     expect(el.shadowRoot?.querySelector("a[part=link]")?.getAttribute("download")).toBe("creation.svg");
+    PublisherManager.get("dlManuel").set({ last: { url: "blob:y", mime: "model/stl", name: "vase torsadé.stl" } });
+    await flush();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("a[part=link]")?.getAttribute("download")).toBe("vase-torsad-.stl");
   });
 
   it("wait : seul le média demandé par un clic sur le contenu est téléchargé", async () => {

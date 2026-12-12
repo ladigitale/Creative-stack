@@ -86,6 +86,7 @@ export class SonicSolid extends LitElement {
   private gone = false;
   private runs = 0;
   private lastSig = "";
+  private fileName = "objet";
 
   createRenderRoot(): HTMLElement | ShadowRoot { return this; }
 
@@ -174,7 +175,9 @@ export class SonicSolid extends LitElement {
       this.publish({ status: "error", error: read.error });
       return;
     }
-    const sig = JSON.stringify([read.model, this.svgText?.length ?? 0, this.svgSeq, this.section, this.name, this.formats]);
+    const fileName = (this.modelFrom && nameOfDp(this.fromDp)) || this.name;
+    const sig = JSON.stringify([read.model, this.svgText?.length ?? 0, this.svgSeq, this.section, fileName, this.formats]);
+    this.fileName = fileName;
     if (sig === this.lastSig && this.stateValue.status === "ready") return;
     this.busy = true;
     const t0 = performance.now();
@@ -223,7 +226,7 @@ export class SonicSolid extends LitElement {
       const empty = all.isEmpty();
       const bbox = empty ? null : { min: b.min.map((x) => round(x)) as [number, number, number], max: b.max.map((x) => round(x)) as [number, number, number] };
       const triangles = infos.reduce((s, p) => s + p.triangles, 0);
-      const base = safeName(this.name);
+      const base = safeName(this.fileName);
       this.revoke();
       const file = (data: Uint8Array, ext: string, mime: string): SolidFile => {
         const url = URL.createObjectURL(new Blob([data as BlobPart], { type: mime }));
@@ -301,6 +304,12 @@ function totalGenus(m: { genus(): number; decompose(): { delete(): void }[] }): 
 }
 
 let wasmReady = false;
+
+/** Nom de fichier donné avec le modèle : `{model, name}` (prioritaire sur l'attribut `name`). */
+function nameOfDp(v: unknown): string {
+  const n = v && typeof v === "object" && !Array.isArray(v) ? (v as Record<string, unknown>).name : undefined;
+  return typeof n === "string" ? n.trim() : "";
+}
 
 /** Valeur de `model-from` : le modèle lui-même, ou `{model}` (état d'un store). */
 function modelOfDp(v: unknown): unknown {

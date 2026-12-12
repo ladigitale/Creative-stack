@@ -1,0 +1,67 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "tour-echecs",
+  "title": "Tour d’échecs",
+  "category": "Jeux",
+  "description": "Tour tournée à créneaux : hauteur, carrure, nombre et profondeur des créneaux.",
+  "params": [
+    {
+      "name": "hauteur",
+      "label": "Hauteur",
+      "min": 30,
+      "max": 120,
+      "step": 1,
+      "default": 58,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "diametre",
+      "label": "Diamètre du socle",
+      "min": 20,
+      "max": 60,
+      "step": 1,
+      "default": 32,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "creneaux",
+      "label": "Créneaux",
+      "min": 4,
+      "max": 10,
+      "step": 1,
+      "default": 6,
+      "group": "Créneaux"
+    },
+    {
+      "name": "profondeur",
+      "label": "Profondeur des créneaux",
+      "min": 2,
+      "max": 14,
+      "step": 0.5,
+      "default": 6,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Créneaux"
+    },
+    {
+      "name": "largeur",
+      "label": "Largeur des créneaux",
+      "min": 15,
+      "max": 60,
+      "step": 5,
+      "default": 40,
+      "unit": "%",
+      "group": "Créneaux"
+    }
+  ],
+  "defaults": {
+    "hauteur": 58,
+    "diametre": 32,
+    "creneaux": 6,
+    "profondeur": 6,
+    "largeur": 40
+  },
+  "expression": "(\n  $H := $input.hauteur; $R := $input.diametre / 2; $n := $input.creneaux; $d := $input.profondeur;\n  $rt := $R * 0.68;\n  $profil := [[0, 0], [$R, 0], [$R, 0.07 * $H], [0.9 * $R, 0.11 * $H], [0.9 * $R, 0.15 * $H], [0.62 * $R, 0.21 * $H],\n    [0.52 * $R, 0.7 * $H], [$rt, 0.76 * $H], [$rt, $H], [0.46 * $R, $H], [0.46 * $R, $H - $d - 2], [0, $H - $d - 2]];\n  $w := 2 * 3.14159 * $rt / $n * $input.largeur / 100;\n  {\"name\": \"tour\", \"model\": {\"segments\": 64, \"parts\": [{\"name\": \"tour\", \"color\": \"#2f2f35\", \"shape\": {\"difference\": [\n    {\"revolve\": {\"shape\": {\"polygon\": $profil}}},\n    {\"repeat\": {\"node\": {\"box\": [$rt + 2, $w, $d + 1], \"at\": [0, -$w / 2, $H - $d]}, \"count\": $n, \"rotate\": [0, 0, 360 / $n]}}\n  ]}}]}}\n)"
+}

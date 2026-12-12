@@ -1,0 +1,277 @@
+{
+  "schema": "library/1",
+  "entries": [
+    {
+      "id": "modele-boite-couvercle",
+      "kind": "data",
+      "file": "modele-boite-couvercle.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : boîte à couvercle",
+      "description": "Boîte à couvercle emboîtant, coins arrondis et compartiments ; deux pièces (boîte, couvercle) posées côte à côte. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "rangement"
+      ]
+    },
+    {
+      "id": "modele-vase-torsade",
+      "kind": "data",
+      "file": "modele-vase-torsade.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : vase torsadé",
+      "description": "Vase creux à section polygonale, tordu et évasé ou resserré vers le haut ; paroi d’épaisseur constante. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "maison"
+      ]
+    },
+    {
+      "id": "modele-pot-soucoupe",
+      "kind": "data",
+      "file": "modele-pot-soucoupe.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : pot de fleur et soucoupe",
+      "description": "Pot conique à rebord, trous de drainage en couronne, et sa soucoupe ; deux pièces. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "maison"
+      ]
+    },
+    {
+      "id": "modele-engrenage",
+      "kind": "data",
+      "file": "modele-engrenage.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : engrenages",
+      "description": "Roue dentée droite (dents approchées), alésage, moyeu et évidements ; un pignon optionnel engrené à côté. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "mécanique"
+      ]
+    },
+    {
+      "id": "modele-nid-abeille",
+      "kind": "data",
+      "file": "modele-nid-abeille.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : pot à crayons nid d’abeille",
+      "description": "Alvéoles hexagonales jointives de hauteurs variées, à fond plein. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "bureau"
+      ]
+    },
+    {
+      "id": "modele-bol",
+      "kind": "data",
+      "file": "modele-bol.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : bol galbé",
+      "description": "Bol tourné au profil galbé réglable, sur un pied annulaire ; peu de facettes donnent un bol à pans. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "cuisine"
+      ]
+    },
+    {
+      "id": "modele-tour-echecs",
+      "kind": "data",
+      "file": "modele-tour-echecs.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : tour d’échecs",
+      "description": "Tour tournée à créneaux : hauteur, carrure, nombre et profondeur des créneaux. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "jeux"
+      ]
+    },
+    {
+      "id": "modele-de-a-jouer",
+      "kind": "data",
+      "file": "modele-de-a-jouer.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : dé à jouer",
+      "description": "Dé à six faces aux arêtes arrondies et points creusés (faces opposées : total 7). JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "jeux"
+      ]
+    },
+    {
+      "id": "modele-crochet-mural",
+      "kind": "data",
+      "file": "modele-crochet-mural.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : crochet mural",
+      "description": "Crochet en J à visser, profil arrondi ; s’imprime couché pour que les couches suivent la courbe. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "maison"
+      ]
+    },
+    {
+      "id": "modele-support-telephone",
+      "kind": "data",
+      "file": "modele-support-telephone.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : support de téléphone",
+      "description": "Support incliné avec butée avant, jambe de force et passage de câble ; imprimé sur le flanc. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "bureau"
+      ]
+    },
+    {
+      "id": "modele-bac-grille",
+      "kind": "data",
+      "file": "modele-bac-grille.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : bac à cases",
+      "description": "Bac de tiroir divisé en cases régulières aux coins arrondis. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "rangement"
+      ]
+    },
+    {
+      "id": "modele-sous-verre",
+      "kind": "data",
+      "file": "modele-sous-verre.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : sous-verre à motif",
+      "description": "Disque à bord relevé et motif creusé : anneaux, rayons ou alvéoles. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "cuisine"
+      ]
+    },
+    {
+      "id": "modele-photophore",
+      "kind": "data",
+      "file": "modele-photophore.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : photophore ajouré",
+      "description": "Cylindre percé de rangées de trous décalées (ronds, losanges ou hexagones), avec logement de bougie chauffe-plat. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "maison"
+      ]
+    },
+    {
+      "id": "modele-bague",
+      "kind": "data",
+      "file": "modele-bague.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : bague à facettes",
+      "description": "Anneau au profil bombé, lisse ou à facettes. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "bijoux"
+      ]
+    },
+    {
+      "id": "modele-etoile",
+      "kind": "data",
+      "file": "modele-etoile.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : étoile à suspendre",
+      "description": "Étoile à branches, en pointe de diamant ou plate, avec anneau d’accroche. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "fêtes"
+      ]
+    },
+    {
+      "id": "modele-toupie",
+      "kind": "data",
+      "file": "modele-toupie.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : toupie",
+      "description": "Toupie tournée : disque lesté, pointe et tige ; peu de facettes donnent un disque à pans. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "jeux"
+      ]
+    },
+    {
+      "id": "modele-tasse",
+      "kind": "data",
+      "file": "modele-tasse.json",
+      "version": 1,
+      "license": "MIT",
+      "title": "Modèle paramétrique : tasse à anse",
+      "description": "Tasse cylindrique à fond épais et anse en demi-anneau. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "tags": [
+        "3d",
+        "impression 3d",
+        "paramétrique",
+        "sonic-solid",
+        "cuisine"
+      ]
+    }
+  ]
+}

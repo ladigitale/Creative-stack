@@ -1,0 +1,69 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "toupie",
+  "title": "Toupie",
+  "category": "Jeux",
+  "description": "Toupie tournée : disque lesté, pointe et tige ; peu de facettes donnent un disque à pans.",
+  "params": [
+    {
+      "name": "diametre",
+      "label": "Diamètre",
+      "min": 25,
+      "max": 70,
+      "step": 1,
+      "default": 42,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "hauteur",
+      "label": "Hauteur totale",
+      "min": 25,
+      "max": 80,
+      "step": 1,
+      "default": 46,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "pointe",
+      "label": "Hauteur de la pointe",
+      "min": 5,
+      "max": 30,
+      "step": 0.5,
+      "default": 13,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Forme"
+    },
+    {
+      "name": "tige",
+      "label": "Diamètre de la tige",
+      "min": 4,
+      "max": 12,
+      "step": 0.5,
+      "default": 7,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Forme"
+    },
+    {
+      "name": "facettes",
+      "label": "Facettes",
+      "min": 6,
+      "max": 96,
+      "step": 1,
+      "default": 96,
+      "group": "Forme"
+    }
+  ],
+  "defaults": {
+    "diametre": 42,
+    "hauteur": 46,
+    "pointe": 13,
+    "tige": 7,
+    "facettes": 96
+  },
+  "expression": "(\n  $R := $input.diametre / 2; $hp := $input.pointe; $rs := $input.tige / 2;\n  $hd := $max([4, $R * 0.3]);\n  $epaule := $hp + $hd + $R * 0.3;\n  $H := $max([$input.hauteur, $epaule + 8]);\n  $profil := [[0, 0], [1, 0.4], [$R, $hp], [$R, $hp + $hd], [$R * 0.55, $hp + $hd + $R * 0.25], [$rs, $epaule], [$rs, $H - 1], [$rs - 1, $H], [0, $H]];\n  {\"name\": \"toupie\", \"model\": {\"parts\": [{\"name\": \"toupie\", \"color\": \"#9b5de5\", \"shape\": {\"revolve\": {\"shape\": {\"polygon\": $profil}}, \"segments\": $input.facettes}}]}}\n)",
+  "notes": "Pointe en bas : imprimer à l’envers (tige sur le plateau) avec un support léger, ou couper en deux dans le trancheur."
+}

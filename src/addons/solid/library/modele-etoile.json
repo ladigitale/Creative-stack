@@ -1,0 +1,77 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "etoile",
+  "title": "Étoile à suspendre",
+  "category": "Fêtes",
+  "description": "Étoile à branches, en pointe de diamant ou plate, avec anneau d’accroche.",
+  "params": [
+    {
+      "name": "branches",
+      "label": "Branches",
+      "min": 4,
+      "max": 12,
+      "step": 1,
+      "default": 5,
+      "group": "Forme"
+    },
+    {
+      "name": "rayon",
+      "label": "Rayon",
+      "min": 20,
+      "max": 80,
+      "step": 1,
+      "default": 40,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "creux",
+      "label": "Creux des branches",
+      "min": 25,
+      "max": 75,
+      "step": 1,
+      "default": 45,
+      "unit": "%",
+      "group": "Forme"
+    },
+    {
+      "name": "epaisseur",
+      "label": "Épaisseur",
+      "min": 3,
+      "max": 15,
+      "step": 0.5,
+      "default": 6,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Forme"
+    },
+    {
+      "name": "pointe",
+      "label": "Pointe de diamant",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "default": 60,
+      "unit": "%",
+      "group": "Forme"
+    },
+    {
+      "name": "attache",
+      "label": "Anneau d’accroche",
+      "min": 0,
+      "max": 1,
+      "step": 1,
+      "default": 1,
+      "group": "Accroche"
+    }
+  ],
+  "defaults": {
+    "branches": 5,
+    "rayon": 40,
+    "creux": 45,
+    "epaisseur": 6,
+    "pointe": 60,
+    "attache": 1
+  },
+  "expression": "(\n  $n := $input.branches; $R := $input.rayon; $r := $R * $input.creux / 100; $e := $input.epaisseur;\n  $pts := $map([0..(2 * $n - 1)], function($k) { $polar($k % 2 = 0 ? $R : $r, 90 + $k * 180 / $n) });\n  $etoile := {\"extrude\": {\"shape\": {\"polygon\": $pts}, \"h\": $e, \"scaleTop\": 1 - 0.95 * $input.pointe / 100}};\n  $anneau := {\"difference\": [{\"cylinder\": {\"h\": $min([$e, 3]), \"r\": 4.5}}, {\"cylinder\": {\"h\": 9, \"r\": 2.5}, \"at\": [0, 0, -1]}], \"at\": [0, $R + 3, 0]};\n  {\"name\": \"etoile\", \"model\": {\"segments\": 40, \"parts\": [{\"name\": \"etoile\", \"color\": \"#e63946\",\n    \"shape\": $input.attache >= 1 ? {\"union\": [$etoile, $anneau]} : $etoile}]}}\n)"
+}

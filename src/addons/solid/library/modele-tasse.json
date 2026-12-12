@@ -1,0 +1,82 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "tasse",
+  "title": "Tasse à anse",
+  "category": "Cuisine",
+  "description": "Tasse cylindrique à fond épais et anse en demi-anneau.",
+  "params": [
+    {
+      "name": "diametre",
+      "label": "Diamètre",
+      "min": 60,
+      "max": 100,
+      "step": 1,
+      "default": 80,
+      "unit": "mm",
+      "group": "Corps"
+    },
+    {
+      "name": "hauteur",
+      "label": "Hauteur",
+      "min": 60,
+      "max": 120,
+      "step": 1,
+      "default": 95,
+      "unit": "mm",
+      "group": "Corps"
+    },
+    {
+      "name": "paroi",
+      "label": "Paroi",
+      "min": 2,
+      "max": 5,
+      "step": 0.1,
+      "default": 3,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Corps"
+    },
+    {
+      "name": "fond",
+      "label": "Fond",
+      "min": 2,
+      "max": 8,
+      "step": 0.5,
+      "default": 4,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Corps"
+    },
+    {
+      "name": "anse",
+      "label": "Hauteur de l’anse",
+      "min": 25,
+      "max": 70,
+      "step": 1,
+      "default": 48,
+      "unit": "mm",
+      "group": "Anse"
+    },
+    {
+      "name": "prise",
+      "label": "Épaisseur de l’anse",
+      "min": 6,
+      "max": 14,
+      "step": 0.5,
+      "default": 9,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Anse"
+    }
+  ],
+  "defaults": {
+    "diametre": 80,
+    "hauteur": 95,
+    "paroi": 3,
+    "fond": 4,
+    "anse": 48,
+    "prise": 9
+  },
+  "expression": "(\n  $R := $input.diametre / 2; $H := $input.hauteur; $t := $input.paroi; $a := $input.anse / 2; $p := $input.prise;\n  $zc := $input.fond + ($H - $input.fond) / 2;\n  $anse := {\"revolve\": {\"shape\": {\"circle\": $p / 2, \"at\": [$a, 0]}, \"degrees\": 180}, \"segments\": 64, \"rotate\": [90, 90, 0], \"at\": [$R - $t / 2, 0, $zc]};\n  {\"name\": \"tasse\", \"model\": {\"segments\": 96, \"parts\": [{\"name\": \"tasse\", \"color\": \"#264653\", \"shape\": {\"difference\": [\n    {\"union\": [{\"cylinder\": {\"h\": $H, \"r\": $R}}, $anse]},\n    {\"cylinder\": {\"h\": $H, \"r\": $R - $t}, \"at\": [0, 0, $input.fond]}\n  ]}}]}}\n)",
+  "notes": "Le PLA n’est pas alimentaire : objet décoratif ou pot à crayons, sauf résine ou émail adaptés."
+}

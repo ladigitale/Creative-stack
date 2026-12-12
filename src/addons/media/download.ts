@@ -32,9 +32,9 @@ export class SonicMediaDownload extends LitElement {
   @property({ type: String })
   source = "";
 
-  /** Nom du fichier, sans extension (déduite du format). */
+  /** Nom du fichier, sans extension (déduite du format). Absent : nom porté par le média (`name`), sinon « creation ». */
   @property({ type: String })
-  filename = "creation";
+  filename = "";
 
   @property({ type: String })
   label = "Télécharger";
@@ -61,7 +61,7 @@ export class SonicMediaDownload extends LitElement {
   private seen: string | null | undefined = undefined;
 
   @state()
-  private ref: { url: string; mime: string } | null = null;
+  private ref: { url: string; mime: string; name?: string } | null = null;
 
   private unsub: (() => void) | null = null;
 
@@ -86,8 +86,10 @@ export class SonicMediaDownload extends LitElement {
     this.unsub?.();
     this.unsub = this.source
       ? listenDp(this.source, (v) => {
-          const r = v as { url?: unknown; mime?: unknown } | null;
-          this.ref = r && typeof r.url === "string" && /^blob:/.test(r.url) ? { url: r.url, mime: String(r.mime ?? "") } : null;
+          const r = v as { url?: unknown; mime?: unknown; name?: unknown } | null;
+          this.ref = r && typeof r.url === "string" && /^blob:/.test(r.url)
+            ? { url: r.url, mime: String(r.mime ?? ""), name: typeof r.name === "string" ? r.name : undefined }
+            : null;
           const url = this.ref?.url ?? null;
           const first = this.seen === undefined;
           const fresh = url !== this.seen;
@@ -101,16 +103,17 @@ export class SonicMediaDownload extends LitElement {
       : null;
   }
 
-  private fileName(mime: string): string {
-    return `${(this.filename || "creation").replace(/[^\w.-]+/g, "-")}.${extensionFor(mime)}`;
+  private fileName(mime: string, name?: string): string {
+    const own = name ? name.replace(/\.[a-z0-9]{1,5}$/i, "") : "";
+    return `${(this.filename || own || "creation").replace(/[^\w.-]+/g, "-")}.${extensionFor(mime)}`;
   }
 
   /** Lance le téléchargement d'un média (lien temporaire, hors du DOM visible). */
-  download(ref: { url: string; mime: string } | null = this.ref): void {
+  download(ref: { url: string; mime: string; name?: string } | null = this.ref): void {
     if (!ref) return;
     const a = document.createElement("a");
     a.href = ref.url;
-    a.download = this.fileName(ref.mime);
+    a.download = this.fileName(ref.mime, ref.name);
     a.style.display = "none";
     (this.shadowRoot ?? this).appendChild(a);
     a.click();
@@ -120,7 +123,7 @@ export class SonicMediaDownload extends LitElement {
   render() {
     if (this.wait) return html`<slot></slot>`;
     if (!this.ref || this.auto) return nothing;
-    const name = this.fileName(this.ref.mime);
+    const name = this.fileName(this.ref.mime, this.ref.name);
     return html`<a part="link" href=${this.ref.url} download=${name}><slot>${this.label}</slot></a>`;
   }
 }

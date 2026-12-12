@@ -217,9 +217,11 @@ describe("sonic-solid", () => {
     set("solidModele", { model: { box: [10, 10, 10] } });
     const el = await mount({ "model-from": "solidModele", debounce: "0" });
     expect(el.stateValue.volume).toBe(1000);
-    set("solidModele", { model: { box: [10, 10, 20] } });
+    expect(el.stateValue.stl?.name).toBe("objet.stl");
+    set("solidModele", { model: { box: [10, 10, 20] }, name: "cale" });
     await wait();
     expect(el.stateValue.volume).toBe(2000);
+    expect(el.stateValue.stl?.name).toBe("cale.stl");
     set("solidModele", { model: { union: [{ box: 1 }, { sphere: -1 }] } });
     await wait();
     expect(el.stateValue.status).toBe("error");

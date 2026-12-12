@@ -1,0 +1,81 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "crochet-mural",
+  "title": "Crochet mural",
+  "category": "Maison",
+  "description": "Crochet en J à visser, profil arrondi ; s’imprime couché pour que les couches suivent la courbe.",
+  "params": [
+    {
+      "name": "hauteur",
+      "label": "Hauteur du dos",
+      "min": 30,
+      "max": 120,
+      "step": 1,
+      "default": 60,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "avancee",
+      "label": "Avancée",
+      "min": 15,
+      "max": 60,
+      "step": 1,
+      "default": 30,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "retour",
+      "label": "Retour",
+      "min": 8,
+      "max": 40,
+      "step": 1,
+      "default": 18,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "largeur",
+      "label": "Largeur",
+      "min": 10,
+      "max": 40,
+      "step": 1,
+      "default": 20,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "epaisseur",
+      "label": "Épaisseur",
+      "min": 3,
+      "max": 10,
+      "step": 0.5,
+      "default": 5,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    },
+    {
+      "name": "vis",
+      "label": "Diamètre des vis (0 : aucune)",
+      "min": 0,
+      "max": 6,
+      "step": 0.5,
+      "default": 4,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    }
+  ],
+  "defaults": {
+    "hauteur": 60,
+    "avancee": 30,
+    "retour": 18,
+    "largeur": 20,
+    "epaisseur": 5,
+    "vis": 4
+  },
+  "expression": "(\n  $H := $input.hauteur; $A := $input.avancee; $L := $input.retour; $W := $input.largeur; $e := $input.epaisseur; $v := $input.vis;\n  $trait := function($a, $b) { {\"hull\": [{\"circle\": $e / 2, \"at\": $a}, {\"circle\": $e / 2, \"at\": $b}]} };\n  $profil := {\"union\": [$trait([0, 0], [0, $H]), $trait([0, 0], [$A, 0]), $trait([$A, 0], [$A, $L])]};\n  $vis := function($y) { [\n    {\"cylinder\": {\"h\": $e + 2, \"d\": $v, \"center\": true}, \"rotate\": [0, 90, 0], \"at\": [0, $y, $W / 2]},\n    {\"cylinder\": {\"h\": $v * 0.6, \"r1\": $v / 2, \"r2\": $v}, \"rotate\": [0, 90, 0], \"at\": [$e / 2 - $v * 0.6 + 0.01, $y, $W / 2]}\n  ] };\n  {\"name\": \"crochet\", \"model\": {\"segments\": 48, \"parts\": [{\"name\": \"crochet\", \"color\": \"#6a5acd\", \"shape\": {\"difference\": $append(\n    [{\"extrude\": {\"shape\": $profil, \"h\": $W}}],\n    $v > 0 ? $append($vis($H * 0.82), $vis($H * 0.45)) : []\n  )}}]}}\n)",
+  "notes": "Vis à tête fraisée ; le dos se plaque au mur (côté opposé au crochet)."
+}

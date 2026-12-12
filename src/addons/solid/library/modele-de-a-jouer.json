@@ -1,0 +1,43 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "de-a-jouer",
+  "title": "Dé à jouer",
+  "category": "Jeux",
+  "description": "Dé à six faces aux arêtes arrondies et points creusés (faces opposées : total 7).",
+  "params": [
+    {
+      "name": "taille",
+      "label": "Taille",
+      "min": 10,
+      "max": 40,
+      "step": 1,
+      "default": 20,
+      "unit": "mm"
+    },
+    {
+      "name": "arrondi",
+      "label": "Arrondi des arêtes",
+      "min": 0,
+      "max": 100,
+      "step": 5,
+      "default": 60,
+      "unit": "%"
+    },
+    {
+      "name": "points",
+      "label": "Taille des points",
+      "min": 10,
+      "max": 24,
+      "step": 1,
+      "default": 17,
+      "unit": "%"
+    }
+  ],
+  "defaults": {
+    "taille": 20,
+    "arrondi": 60,
+    "points": 17
+  },
+  "expression": "(\n  $s := $input.taille; $a := $s * 0.27; $pr := $s * $input.points / 200;\n  $R := $s * (0.866 - 0.2 * $input.arrondi / 100);\n  $motifs := [[[0, 0]], [[-1, -1], [1, 1]], [[-1, -1], [0, 0], [1, 1]], [[-1, -1], [1, -1], [-1, 1], [1, 1]],\n    [[-1, -1], [1, -1], [0, 0], [-1, 1], [1, 1]], [[-1, -1], [-1, 0], [-1, 1], [1, -1], [1, 0], [1, 1]]];\n  $place := function($face, $u, $v) {\n    $face = 1 ? [$u, $v, $s / 2] : $face = 6 ? [$u, $v, -$s / 2] : $face = 2 ? [$s / 2, $u, $v] :\n    $face = 5 ? [-$s / 2, $u, $v] : $face = 3 ? [$u, $s / 2, $v] : [$u, -$s / 2, $v]\n  };\n  $trous := $reduce([1..6], function($acc, $f) { $append($acc, $map($motifs[$f - 1], function($p) {\n    {\"sphere\": $pr, \"segments\": 20, \"at\": $place($f, $p[0] * $a, $p[1] * $a)} })) }, []);\n  {\"name\": \"de\", \"model\": {\"parts\": [{\"name\": \"de\", \"color\": \"#f4f1e8\", \"shape\": {\"difference\": [\n    {\"intersection\": [{\"box\": $s, \"center\": true}, {\"sphere\": $R, \"segments\": 96}]},\n    {\"union\": $trous}\n  ]}, \"at\": [0, 0, $s / 2]}]}}\n)",
+  "notes": "À imprimer face 1 vers le haut ; les points du dessous restent lisibles avec un support léger ou sans."
+}

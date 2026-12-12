@@ -1,0 +1,78 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "bac-grille",
+  "title": "Bac à cases",
+  "category": "Rangement",
+  "description": "Bac de tiroir divisé en cases régulières aux coins arrondis.",
+  "params": [
+    {
+      "name": "colonnes",
+      "label": "Colonnes",
+      "min": 1,
+      "max": 6,
+      "step": 1,
+      "default": 3,
+      "group": "Cases"
+    },
+    {
+      "name": "rangees",
+      "label": "Rangées",
+      "min": 1,
+      "max": 6,
+      "step": 1,
+      "default": 2,
+      "group": "Cases"
+    },
+    {
+      "name": "case",
+      "label": "Taille d’une case",
+      "min": 20,
+      "max": 80,
+      "step": 1,
+      "default": 42,
+      "unit": "mm",
+      "group": "Cases"
+    },
+    {
+      "name": "hauteur",
+      "label": "Hauteur",
+      "min": 15,
+      "max": 80,
+      "step": 1,
+      "default": 32,
+      "unit": "mm",
+      "group": "Cases"
+    },
+    {
+      "name": "paroi",
+      "label": "Paroi",
+      "min": 0.8,
+      "max": 3,
+      "step": 0.1,
+      "default": 1.2,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    },
+    {
+      "name": "arrondi",
+      "label": "Arrondi",
+      "min": 0,
+      "max": 10,
+      "step": 0.5,
+      "default": 4,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    }
+  ],
+  "defaults": {
+    "colonnes": 3,
+    "rangees": 2,
+    "case": 42,
+    "hauteur": 32,
+    "paroi": 1.2,
+    "arrondi": 4
+  },
+  "expression": "(\n  $nc := $input.colonnes; $nr := $input.rangees; $c := $input.case; $t := $input.paroi; $H := $input.hauteur;\n  $ra := $min([$input.arrondi, $c / 2 - 1]);\n  $W := $nc * $c + ($nc + 1) * $t; $D := $nr * $c + ($nr + 1) * $t;\n  $arr := function($w, $d, $r) { $r > 0 ? {\"rect\": [$w - 2 * $r, $d - 2 * $r], \"center\": true, \"offset\": $r, \"join\": \"round\"} : {\"rect\": [$w, $d], \"center\": true} };\n  $case := {\"extrude\": {\"shape\": $arr($c, $c, $ra), \"h\": $H}, \"at\": [-$W / 2 + $t + $c / 2, -$D / 2 + $t + $c / 2, $t]};\n  {\"name\": \"bac\", \"model\": {\"segments\": 32, \"parts\": [{\"name\": \"bac\", \"color\": \"#4c8bf5\", \"shape\": {\"difference\": [\n    {\"extrude\": {\"shape\": $arr($W, $D, $ra + $t), \"h\": $H}},\n    {\"repeat\": {\"node\": {\"repeat\": {\"node\": $case, \"count\": $nc, \"step\": [$c + $t, 0, 0]}}, \"count\": $nr, \"step\": [0, $c + $t, 0]}}\n  ]}}]}}\n)"
+}
