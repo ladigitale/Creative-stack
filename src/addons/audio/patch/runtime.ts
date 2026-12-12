@@ -5,6 +5,7 @@
 import { midiToFreq } from "../../../shared/audio/notes";
 import { ACTIVE_PARAM, MODULES, type VoiceExpression } from "./modules";
 import { baseValue, buildModule, type Built } from "./nodes";
+import { holdParam, rampParam } from "../../../shared/audio/params";
 import { parseActive, type CompiledMod, type CompiledModule, type CompiledPatch } from "./compile";
 
 export type RuntimeOptions = {
@@ -69,16 +70,6 @@ const MIN_RELEASE = 0.01;
 /** Fondu de sortie d'une voix volée ou relancée (s) : assez long pour éviter le clic, assez court pour rester instantané. */
 const STEAL_FADE_S = 0.012;
 
-/** Fige un AudioParam à sa valeur au temps `t` (cancelAndHoldAtTime si disponible), sans saut. */
-function holdAt(p: AudioParam, t: number): void {
-  const h = (p as AudioParam & { cancelAndHoldAtTime?: (t: number) => AudioParam }).cancelAndHoldAtTime;
-  if (typeof h === "function") {
-    h.call(p, t);
-  } else {
-    p.cancelScheduledValues(t);
-    p.setValueAtTime(p.value, t);
-  }
-}
 
 export class PatchRuntime {
   readonly output: GainNode;
@@ -460,7 +451,7 @@ export class PatchRuntime {
     const g = v.out.gain;
     if (fast === undefined) g.cancelScheduledValues(t);
     if (fast !== undefined) {
-      holdAt(g, t);
+      holdParam(g, t);
       g.linearRampToValueAtTime(0, t + fast);
     } else {
       // l'enveloppe fait le relâchement ; on coupe proprement à la fin
@@ -546,7 +537,7 @@ export class PatchRuntime {
       if ((param !== "amount" && param !== "depth") || (!okList && (typeof value !== "number" || !Number.isFinite(value)))) return false;
       this.overrides.set(`${module}.${param}`, value);
       const retarget = (list: { mod: CompiledMod; gain: GainNode }[]) => {
-        for (const { mod, gain } of list) if (mod.name === module) ramp(gain.gain, this.modGain(mod), when, rampS);
+        for (const { mod, gain } of list) if (mod.name === module) rampParam(gain.gain, this.modGain(mod), when, rampS);
       };
       retarget(this.globalModGains);
       for (const v of this.voices) if (!v.disposed) retarget(v.modGains);
@@ -572,7 +563,7 @@ export class PatchRuntime {
     const apply = (b: Built | undefined, jit?: Map<string, Jitter>) => {
       if (!b) return;
       const ap = b.params[param];
-      if (ap && typeof v === "number") ramp(ap, this.jittered(mod, param, v, jit?.get(`${module}.${param}`)), when, rampS);
+      if (ap && typeof v === "number") rampParam(ap, this.jittered(mod, param, v, jit?.get(`${module}.${param}`)), when, rampS);
       else b.setters[param]?.(v, when, rampS);
     };
     if (mod.scope === "global") apply(this.global.get(module));
@@ -647,12 +638,6 @@ export class PatchRuntime {
   }
 }
 
-function ramp(p: AudioParam, v: number, when: number, rampS: number): void {
-  p.cancelScheduledValues(when);
-  p.setValueAtTime(p.value, when);
-  if (rampS > 0) p.linearRampToValueAtTime(v, when + rampS);
-  else p.setValueAtTime(v, when);
-}
 
 function clampNum(v: number, min: number, max: number): number {
   return Math.min(max, Math.max(min, v));

@@ -7,6 +7,7 @@ import { MODULES, loopOn, tempoToSeconds } from "./modules";
 import { midiToFreq, toMidi } from "../../../shared/audio/notes";
 import type { CompiledModule } from "./compile";
 import { SampleBank } from "../../../shared/audio/samples";
+import { rampParam } from "../../../shared/audio/params";
 
 export type Built = {
   /** Entrée audio (null pour une source ou un module de contrôle). */
@@ -294,12 +295,7 @@ function seconds(value: number | string | number[], bpm: number, fallback: numbe
   return fallback;
 }
 
-const ramp = (p: AudioParam, v: number, t: number, r: number) => {
-  p.cancelScheduledValues(t);
-  p.setValueAtTime(p.value, t);
-  if (r > 0) p.linearRampToValueAtTime(v, t + r);
-  else p.setValueAtTime(v, t);
-};
+const ramp = rampParam;
 
 /* ------------------------------------------------------------------ */
 
@@ -425,8 +421,10 @@ export function buildModule(ac: BaseAudioContext, mod: CompiledModule, ctx: Buil
         },
         release: (t) => {
           const o = env.offset;
+          // rampe jusqu'au niveau courant (pas setValueAtTime) : l'attaque ou la décroissance
+          // retirée par cancelScheduledValues est rejouée à l'identique, sans saut
           o.cancelScheduledValues(t);
-          o.setValueAtTime(levelAt(t - t0), t);
+          o.linearRampToValueAtTime(levelAt(t - t0), t);
           o.linearRampToValueAtTime(0, t + Math.max(r, 0.003));
           return Math.max(r, 0.003);
         },
