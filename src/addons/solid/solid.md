@@ -10,12 +10,12 @@ Unités : millimètres. Repère : Z vers le haut, le plan XY est le plateau de l
   "name": "support",
   "out-data-provider": "piece"
 } }
-{ "tagName": "sonic-3d", "attributes": { "data-provider": "piece", "style": "height: 360px" } }
+{ "tagName": "sonic-3d", "attributes": { "dataProvider": "piece", "out-data-provider": "vue", "style": "display: block; height: 360px" } }
 { "tagName": "sonic-media-download", "attributes": { "source": "piece.stl", "filename": "support", "label": "Télécharger le STL" } }
 { "tagName": "sonic-media-download", "attributes": { "source": "piece.threemf", "filename": "support", "label": "Télécharger le 3MF" } }
 ```
 
-`sonic-3d` lit la clé `asset` (`{kind: "glb", url}`) du même DataProvider et recharge l'aperçu à chaque calcul.
+`sonic-3d` lit la clé `asset` (`{kind: "glb", url}`) du DataProvider nommé par son attribut `dataProvider` et recharge l'aperçu à chaque nouveau calcul. Toujours lui donner un `out-data-provider` à lui : sans, il écrit son propre `status` et sa caméra dans l'état de `sonic-solid`.
 
 | Attribut | Rôle |
 |---|---|
@@ -27,11 +27,11 @@ Unités : millimètres. Repère : Z vers le haut, le plan XY est le plateau de l
 | `formats` | Fichiers à produire en plus du GLB : `stl`, `3mf` (défaut : les deux) |
 | `debounce` | Délai de regroupement des changements, en ms (défaut 120) |
 
-État : `{ status: idle | loading | working | ready | error, error, warnings, volume (mm³), area (mm²), size [x, y, z], bbox, triangles, genus, parts [{name, color, volume, triangles, size}], asset, glb, stl, threemf, section, sectionFile, ms, runs, engine }`. `stl`, `threemf`, `glb` et `sectionFile` sont des SonicMediaRef (`{url: "blob:…", name, mime, size}`) pour `sonic-media-download` ou `sonic-share`. `genus` compte les trous traversants. Une erreur nomme le nœud fautif : `parts[0].shape.difference[1].cylinder : r (ou d, r1 / r2) manquant`.
+État : `{ status: idle | loading | working | ready | error, error, warnings, volume (mm³), area (mm²), size [x, y, z], bbox, triangles, genus, parts [{name, color, volume, triangles, size}], asset, minDistance, glb, stl, threemf, section, sectionFile, ms, runs, engine }`. `stl`, `threemf`, `glb` et `sectionFile` sont des SonicMediaRef (`{url: "blob:…", name, mime, size}`) pour `sonic-media-download` ou `sonic-share`. `genus` compte les trous traversants. `asset` et `minDistance` (distance mini de la caméra, adaptée à la taille de l'objet) sont lus par `sonic-3d`. Une erreur nomme le nœud fautif : `parts[0].shape.difference[1].cylinder : r (ou d, r1 / r2) manquant`.
 
 ## Modèle
 
-Racine : un nœud seul, ou `{ "parts": [{ "name", "color", "shape" }], "defs": { "nom": nœud }, "segments": 48 }`. Chaque pièce garde son nom et sa couleur dans le 3MF et l'aperçu (32 pièces au plus).
+Racine : un nœud seul, ou `{ "parts": [{ "name", "color", "shape" }], "defs": { "nom": nœud }, "segments": 48 }`. Chaque pièce garde son nom et sa couleur dans le 3MF et l'aperçu (32 pièces au plus) ; elle accepte aussi les transformations 3D (`"at": [0, 60, 0]` pour la poser à côté des autres).
 
 ### Nœuds 3D
 

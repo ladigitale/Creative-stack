@@ -41,6 +41,15 @@ describe("modèle", () => {
     free(parts);
   });
 
+  it("transformations posées sur une pièce", () => {
+    const { parts } = evaluate(M, { parts: [{ name: "a", shape: { box: 10 } }, { name: "b", shape: { box: 10 }, rotate: [0, 0, 90], at: [0, 60, 0] }] });
+    expect(parts[0].shape.boundingBox()).toEqual({ min: [0, 0, 0], max: [10, 10, 10] });
+    const b = parts[1].shape.boundingBox();
+    close(b.min[0], -10);
+    close(b.min[1], 60);
+    free(parts);
+  });
+
   it("extrusion d'un chemin SVG, retourné pour rester à l'endroit", () => {
     const { parts } = evaluate(M, { extrude: { shape: { path: "M0 0 H10 V20 H0 Z" }, h: 5 } });
     const s = parts[0].shape;

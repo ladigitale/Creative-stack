@@ -46,6 +46,7 @@ export interface Man {
   volume(): number;
   surfaceArea(): number;
   genus(): number;
+  decompose(): Man[];
   numTri(): number;
   isEmpty(): boolean;
   status(): string;
@@ -155,7 +156,7 @@ export function evaluate(m: ManifoldModule, model: unknown, inputs: SolidInputs 
       ctx.defs = root.defs as Record<string, unknown>;
     }
     if (root.segments !== undefined) ctx.segments = segs(root.segments, "segments");
-    const list: { name: string; color: string; shape: unknown; at: string }[] = [];
+    const list: { name: string; color: string; shape: unknown; at: string; xf: Record<string, unknown> | null; xfAt: string }[] = [];
     if (Array.isArray(root.parts)) {
       if (root.parts.length > LIMITS.parts) throw new ModelError("parts", `${LIMITS.parts} pièces au plus`);
       root.parts.forEach((p, i) => {
@@ -163,15 +164,17 @@ export function evaluate(m: ManifoldModule, model: unknown, inputs: SolidInputs 
         if (!p || typeof p !== "object") throw new ModelError(at, "objet {name, color, shape} attendu");
         const o = p as Record<string, unknown>;
         if (o.shape === undefined) throw new ModelError(at, "shape manquant");
-        list.push({ name: typeof o.name === "string" && o.name.trim() ? o.name.trim().slice(0, 60) : `piece${i + 1}`, color: cleanColor(o.color, COLORS[i % COLORS.length]), shape: o.shape, at: `${at}.shape` });
+        list.push({ name: typeof o.name === "string" && o.name.trim() ? o.name.trim().slice(0, 60) : `piece${i + 1}`, color: cleanColor(o.color, COLORS[i % COLORS.length]), shape: o.shape, at: `${at}.shape`, xf: o, xfAt: at });
       });
       if (!list.length) throw new ModelError("parts", "aucune pièce");
     } else {
-      list.push({ name: "piece1", color: cleanColor(root.color, COLORS[0]), shape: root, at: "" });
+      list.push({ name: "piece1", color: cleanColor(root.color, COLORS[0]), shape: root, at: "", xf: null, xfAt: "" });
     }
     let tris = 0;
     for (const p of list) {
-      const shape = node3(ctx, p.shape, p.at);
+      let shape = node3(ctx, p.shape, p.at);
+      // Transformations posées sur la pièce elle-même (`{"name", "shape", "at": [0, 60, 0]}`).
+      if (p.xf) shape = transform3(ctx, shape, p.xf, p.xfAt);
       const st = shape.status();
       if (st && st !== "NoError") throw new ModelError(p.at, `opération impossible (${st})`);
       tris += shape.numTri();

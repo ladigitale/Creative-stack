@@ -27,6 +27,8 @@ export type SolidState = {
   parts: SolidPartInfo[];
   /** Pour `sonic-3d data-provider="…"` : `{kind: "glb", url}`. */
   asset: { kind: "glb"; url: string } | null;
+  /** Pour `sonic-3d` : distance mini de la caméra (m) adaptée à l'objet, sinon un objet de 5 cm reste un point au fond de l'aperçu. */
+  minDistance: number;
   stl: SolidFile | null;
   threemf: SolidFile | null;
   glb: SolidFile | null;
@@ -39,7 +41,7 @@ export type SolidState = {
 };
 
 const IDLE: SolidState = {
-  status: "idle", error: null, warnings: [], volume: 0, area: 0, size: [0, 0, 0], bbox: null, triangles: 0, genus: 0, parts: [], asset: null,
+  status: "idle", error: null, warnings: [], volume: 0, area: 0, size: [0, 0, 0], bbox: null, triangles: 0, genus: 0, parts: [], asset: null, minDistance: 0.02,
   stl: null, threemf: null, glb: null, section: null, sectionFile: null, ms: 0, runs: 0, engine: `manifold-3d@${MANIFOLD_VERSION}`,
 };
 /** Au-delà, pas de 3MF (fichier texte trop lourd) : le STL reste. */
@@ -261,8 +263,8 @@ export class SonicSolid extends LitElement {
         status: "ready", error: null, warnings,
         volume: round(all.volume()), area: round(all.surfaceArea()),
         size: bbox ? [round(bbox.max[0] - bbox.min[0]), round(bbox.max[1] - bbox.min[1]), round(bbox.max[2] - bbox.min[2])] : [0, 0, 0],
-        bbox, triangles, genus: all.genus(), parts: infos,
-        asset: { kind: "glb", url: glb.url }, glb, stl, threemf, section, sectionFile,
+        bbox, triangles, genus: totalGenus(all), parts: infos,
+        asset: { kind: "glb", url: glb.url }, minDistance: previewMinDistance(bbox), glb, stl, threemf, section, sectionFile,
         ms: Math.round(performance.now() - t0), runs: this.runs,
       });
     } finally {
@@ -282,6 +284,20 @@ export class SonicSolid extends LitElement {
     if (this.outDataProvider) set(this.outDataProvider, this.stateValue);
     this.dispatchEvent(new CustomEvent("solid-state", { detail: this.stateValue, bubbles: true, composed: true }));
   }
+}
+
+/** L'aperçu est en mètres : laisser la caméra s'approcher à la moitié de la plus grande dimension (2 cm au moins). */
+function previewMinDistance(bbox: { min: number[]; max: number[] } | null): number {
+  if (!bbox) return 0.02;
+  const d = Math.max(bbox.max[0] - bbox.min[0], bbox.max[1] - bbox.min[1], bbox.max[2] - bbox.min[2]) / 1000;
+  return Math.round(Math.max(0.02, d * 0.5) * 1000) / 1000;
+}
+
+/** Somme des genres des corps séparés : `genus()` d'un maillage à n corps vaut cette somme moins n - 1. */
+function totalGenus(m: { genus(): number; decompose(): { delete(): void }[] }): number {
+  const bodies = m.decompose();
+  bodies.forEach((b) => b.delete());
+  return m.genus() + Math.max(0, bodies.length - 1);
 }
 
 let wasmReady = false;
