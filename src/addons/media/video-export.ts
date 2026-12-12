@@ -7,13 +7,27 @@ import { num } from "../../shared/media/control";
 import { isFrameConsumerHost, isFrameSource, revokeMediaUrls } from "../../shared/mediaRef";
 import { installVirtualTime, nextRealFrame, nextTask, type VirtualClock } from "../../shared/virtual-time";
 import { WebmMuxer, type WebmCodec } from "./webm-mux";
+import { loadMediabunny, Mp4Muxer, type Mp4AudioCodec, type Mp4VideoCodec } from "./mp4-mux";
 
 const tagName = "sonic-video-export";
 
-/** Codecs essayés dans l'ordre : VP9 (profil 0, 8 bits), puis VP8. */
-const CODECS: { webcodecs: string; webm: WebmCodec }[] = [
+/** Codecs WebM essayés dans l'ordre : VP9 (profil 0, 8 bits), puis VP8. */
+const WEBM_CODECS: { webcodecs: string; webm: WebmCodec }[] = [
   { webcodecs: "vp09.00.10.08", webm: "V_VP9" },
   { webcodecs: "vp8", webm: "V_VP8" },
+];
+/** Codecs MP4 essayés dans l'ordre : H.264 High (niveaux 4.0 puis 5.1), Main, Baseline, puis VP9. */
+const MP4_CODECS: { webcodecs: string; mp4: Mp4VideoCodec }[] = [
+  { webcodecs: "avc1.640028", mp4: "avc" },
+  { webcodecs: "avc1.640033", mp4: "avc" },
+  { webcodecs: "avc1.4d0028", mp4: "avc" },
+  { webcodecs: "avc1.42001f", mp4: "avc" },
+  { webcodecs: "vp09.00.10.08", mp4: "vp9" },
+];
+/** Son du MP4 : AAC-LC si le navigateur l'encode, sinon Opus. */
+const MP4_AUDIO: { webcodecs: string; mp4: Mp4AudioCodec }[] = [
+  { webcodecs: "mp4a.40.2", mp4: "aac" },
+  { webcodecs: "opus", mp4: "opus" },
 ];
 /** Images en attente dans l'encodeur au-delà desquelles on attend (frames) ou on saute une image (live). */
 const MAX_QUEUE = 6;
@@ -26,7 +40,10 @@ const MAX_AUDIO_QUEUE = 64;
 
 export type VideoExportMode = "live" | "frames" | "offline";
 
-export type VideoExportFile = { url: string; name: string; type: "video/webm"; mime: "video/webm"; size: number };
+export type VideoContainer = "webm" | "mp4";
+type VideoMime = "video/webm" | "video/mp4";
+
+export type VideoExportFile = { url: string; name: string; type: VideoMime; mime: VideoMime; size: number };
 
 export type VideoExportState = DeviceBaseState & {
   mode: VideoExportMode;
@@ -37,8 +54,10 @@ export type VideoExportState = DeviceBaseState & {
   seconds: number;
   /** 0..1 quand la durée est connue (`duration` ou `frames`), sinon null. */
   progress: number | null;
-  /** Codec WebCodecs retenu (`vp09.00.10.08` ou `vp8`). */
+  /** Codec WebCodecs retenu (`vp09.00.10.08`, `vp8`, `avc1.640028`…). */
   codec: string | null;
+  /** Conteneur du fichier : `webm` ou `mp4`. */
+  container: VideoContainer | null;
   width: number;
   height: number;
   bytes: number;
@@ -64,13 +83,18 @@ type Encoder = {
   readonly state?: string;
 };
 type EncoderCtor = {
-  new (init: { output: (chunk: Chunk) => void; error: (e: unknown) => void }): Encoder;
+  new (init: { output: (chunk: Chunk, meta?: { decoderConfig?: Record<string, unknown> }) => void; error: (e: unknown) => void }): Encoder;
   isConfigSupported(c: Record<string, unknown>): Promise<{ supported?: boolean }>;
 };
-type Chunk = { type: "key" | "delta"; timestamp: number; byteLength: number; copyTo(dest: Uint8Array): void };
+type Chunk = { type: "key" | "delta"; timestamp: number; duration?: number | null; byteLength: number; copyTo(dest: Uint8Array): void };
+
+/** Options d'encodeur propres au codec : H.264 en format « avc » (description avcC, attendue par le MP4). */
+function encoderExtra(codec: string): Record<string, unknown> {
+  return codec.startsWith("avc1.") ? { avc: { format: "avc" } } : {};
+}
 type FrameCtor = new (src: CanvasImageSource, init: { timestamp: number; duration?: number }) => { close(): void };
 
-type AudioChunkMeta = { decoderConfig?: { description?: ArrayBuffer | ArrayBufferView } };
+type AudioChunkMeta = { decoderConfig?: { description?: ArrayBuffer | ArrayBufferView } & Record<string, unknown> };
 type AudioEnc = {
   configure(c: Record<string, unknown>): void;
   encode(data: AudioDataLike): void;
@@ -202,9 +226,94 @@ type AudioJob = {
   failed: boolean;
 };
 
+type ChunkMeta = { decoderConfig?: Record<string, unknown> } | undefined;
+
+/** Ce que l'export attend d'un conteneur (WebM intégré ou MP4 Mediabunny). */
+interface Sink {
+  readonly container: VideoContainer;
+  readonly mime: VideoMime;
+  readonly frames: number;
+  readonly audioPackets: number;
+  readonly size: number;
+  add(data: Uint8Array, timeMs: number, key: boolean, meta: ChunkMeta): void;
+  addAudio(data: Uint8Array, timeMs: number, durationMs: number, meta: AudioChunkMeta | undefined): void;
+  /** Format réel du son (premier paquet reçu de la prise). */
+  setAudioFormat(channels: number, sampleRate: number): void;
+  finish(durationMs: number): Promise<BlobPart[]>;
+  cancel(): void;
+}
+
+class WebmSink implements Sink {
+  readonly container = "webm";
+  readonly mime = "video/webm";
+  constructor(readonly muxer: WebmMuxer) {}
+  get frames(): number {
+    return this.muxer.frames;
+  }
+  get audioPackets(): number {
+    return this.muxer.audioPackets;
+  }
+  get size(): number {
+    return this.muxer.size;
+  }
+  add(data: Uint8Array, timeMs: number, key: boolean): void {
+    this.muxer.add(data, timeMs, key);
+  }
+  addAudio(data: Uint8Array, timeMs: number, _durationMs: number, meta: AudioChunkMeta | undefined): void {
+    const desc = meta?.decoderConfig?.description;
+    if (desc) {
+      this.muxer.setAudioCodecPrivate(
+        desc instanceof ArrayBuffer ? new Uint8Array(desc.slice(0)) : new Uint8Array(desc.buffer.slice(desc.byteOffset, desc.byteOffset + desc.byteLength)),
+      );
+    }
+    this.muxer.addAudio(data, timeMs);
+  }
+  setAudioFormat(channels: number, sampleRate: number): void {
+    this.muxer.opts.audio = { channels, inputRate: sampleRate };
+  }
+  async finish(durationMs: number): Promise<BlobPart[]> {
+    return this.muxer.finishParts(durationMs) as BlobPart[];
+  }
+  cancel(): void {
+    /* rien à libérer */
+  }
+}
+
+class Mp4Sink implements Sink {
+  readonly container = "mp4";
+  readonly mime = "video/mp4";
+  constructor(readonly muxer: Mp4Muxer) {}
+  get frames(): number {
+    return this.muxer.frames;
+  }
+  get audioPackets(): number {
+    return this.muxer.audioPackets;
+  }
+  get size(): number {
+    return this.muxer.size;
+  }
+  add(data: Uint8Array, timeMs: number, key: boolean, meta: ChunkMeta): void {
+    this.muxer.add(data, timeMs, key, meta);
+  }
+  addAudio(data: Uint8Array, timeMs: number, durationMs: number, meta: AudioChunkMeta | undefined): void {
+    this.muxer.addAudio(data, timeMs, durationMs, meta);
+  }
+  setAudioFormat(): void {
+    /* donné par decoderConfig */
+  }
+  finish(): Promise<BlobPart[]> {
+    return this.muxer.finish();
+  }
+  cancel(): void {
+    this.muxer.cancel();
+  }
+}
+
 type Job = {
   encoder: Encoder;
-  muxer: WebmMuxer;
+  muxer: Sink;
+  /** Codec WebCodecs du son (`opus`, `mp4a.40.2`). */
+  audioCodec: string;
   codec: string;
   width: number;
   height: number;
@@ -228,7 +337,7 @@ type Job = {
 };
 
 /**
- * Export vidéo image par image (WebCodecs + muxer WebM intégré, sans dépendance) d'une source
+ * Export vidéo image par image (WebCodecs + muxer WebM intégré, ou MP4 par Mediabunny chargé à la demande) d'une source
  * d'images (`source="#id"` : sonic-shader, sonic-3d, sonic-2d, sonic-camera, sonic-video…).
  *
  * - `mode="live"` : une image par rafraîchissement, horodatée à l'instant réel ; son possible
@@ -267,6 +376,8 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
   @property({ type: Number, attribute: "keyframe-every" }) keyframeEvery = 2;
   /** Taille maximale du fichier en Mo (défaut 200) : l'export s'arrête et garde ce qui est fait. */
   @property({ type: Number, attribute: "max-mb" }) maxMb = 200;
+  /** Conteneur : `webm` (défaut, VP9 / VP8 + Opus) ou `mp4` (H.264 + AAC, repli VP9 / Opus ; lisible sur iPhone et par les réseaux sociaux). */
+  @property({ type: String }) container: VideoContainer = "webm";
   /** Nom du fichier, sans extension. */
   @property({ type: String }) filename = "video";
   /** Store qui reçoit l'action de fin. */
@@ -278,7 +389,7 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
   protected readonly defaultCommand = "toggle";
   protected state: VideoExportState = {
     status: "idle", error: null, supported: false, allowed: "unknown", active: false,
-    mode: "frames", encoding: false, frames: 0, seconds: 0, progress: null, codec: null,
+    mode: "frames", encoding: false, frames: 0, seconds: 0, progress: null, codec: null, container: null,
     width: 0, height: 0, bytes: 0, audio: false, warning: null, file: null,
   };
 
@@ -343,51 +454,78 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
     const fps = num(this.fps, 1, 120) ?? 30;
     const bitrate = Math.round(num(this.bitrate, 100_000, 100_000_000) ?? 6_000_000);
     const config = { width, height, bitrate, framerate: fps };
-    let chosen: (typeof CODECS)[number] | null = null;
-    for (const c of CODECS) {
+    const supported = async (codec: string) => {
       try {
-        const r = await api.Encoder.isConfigSupported({ codec: c.webcodecs, ...config });
-        if (r?.supported) {
-          chosen = c;
-          break;
-        }
+        return !!(await api.Encoder.isConfigSupported({ codec, ...config, ...encoderExtra(codec) }))?.supported;
       } catch {
-        /* codec inconnu : suivant */
+        return false; // codec inconnu
+      }
+    };
+    let container: VideoContainer = this.container === "mp4" ? "mp4" : "webm";
+    let containerWarning: string | null = null;
+    let chosen: { webcodecs: string; webm?: WebmCodec; mp4?: Mp4VideoCodec } | null = null;
+    if (container === "webm") {
+      for (const c of WEBM_CODECS) if (!chosen && (await supported(c.webcodecs))) chosen = c;
+      if (!chosen) {
+        container = "mp4"; // Safari : pas d'encodeur VP9 / VP8
+        containerWarning = "WebM indisponible dans ce navigateur : vidéo exportée en MP4";
       }
     }
+    if (container === "mp4") for (const c of MP4_CODECS) if (!chosen && (await supported(c.webcodecs))) chosen = c;
     if (this.job) return true; // démarré entre-temps
     if (!chosen) {
-      this.patch({ status: "unsupported", error: `aucun encodeur VP9 ou VP8 disponible pour ${width}×${height}` });
+      this.patch({ status: "unsupported", error: `aucun encodeur vidéo disponible pour ${width}×${height} (VP9, VP8 ou H.264)` });
       return false;
+    }
+    let mb: Awaited<ReturnType<typeof loadMediabunny>> | null = null;
+    if (container === "mp4") {
+      try {
+        mb = await loadMediabunny();
+      } catch (e) {
+        this.patch({ status: "error", error: e instanceof Error ? e.message : String(e) });
+        return false;
+      }
+      if (this.job) return true;
     }
     const mode = this.currentMode();
     // Son : préparé avant l'encodeur vidéo (une vérification asynchrone).
-    const sound = await this.prepareAudio(mode);
+    const sound = await this.prepareAudio(mode, container);
     if (this.job) return true;
     const frameMs = 1000 / fps;
     const duration = num(this.duration, 0, 3600) ?? 0;
     const total = mode === "live" ? 0 : Math.round(num(this.frames, 0, 1_000_000) || duration * fps);
     const maxBytes = (num(this.maxMb, 1, 2000) ?? 200) * 1_000_000;
-    const muxer = new WebmMuxer({
-      codec: chosen.webm, width, height, maxBytes,
-      frameMs: mode === "live" ? undefined : frameMs,
-      audio: sound.node ? { channels: 2, inputRate: sound.node.context.sampleRate } : undefined,
-    });
+    let muxer: Sink;
+    try {
+      muxer = mb
+        ? new Mp4Sink(new Mp4Muxer(mb, {
+          video: chosen.mp4!, audio: sound.node ? sound.mp4 : null, maxBytes, frameMs,
+          frameRate: mode === "live" ? undefined : fps,
+        }))
+        : new WebmSink(new WebmMuxer({
+          codec: chosen.webm!, width, height, maxBytes,
+          frameMs: mode === "live" ? undefined : frameMs,
+          audio: sound.node ? { channels: 2, inputRate: sound.node.context.sampleRate } : undefined,
+        }));
+    } catch (e) {
+      this.patch({ status: "error", error: `fichier vidéo impossible à préparer : ${e instanceof Error ? e.message : String(e)}` });
+      return false;
+    }
     const job: Job = {
       encoder: null as unknown as Encoder,
-      muxer, codec: chosen.webcodecs, width, height, frameMs, total,
+      muxer, audioCodec: sound.codec, codec: chosen.webcodecs, width, height, frameMs, total,
       limitMs: mode === "live" ? duration * 1000 : 0,
       t0: performance.now(), index: 0, lastSeq: -1, lastWall: -Infinity, lastKeyMs: -Infinity, lastMs: 0,
       failed: null, token: {}, source: src, mode, audio: null, clock: null,
     };
     try {
       job.encoder = new api.Encoder({
-        output: (chunk) => {
+        output: (chunk, meta) => {
           if (this.job !== job || job.failed) return;
           const data = new Uint8Array(chunk.byteLength);
           chunk.copyTo(data);
           try {
-            muxer.add(data, chunk.timestamp / 1000, chunk.type === "key");
+            muxer.add(data, chunk.timestamp / 1000, chunk.type === "key", meta);
           } catch (e) {
             this.abortJob(job, e instanceof Error ? e.message : String(e));
             return;
@@ -399,7 +537,7 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
           this.abortJob(job, `encodeur : ${e instanceof Error ? e.message : String(e)}`);
         },
       });
-      job.encoder.configure({ codec: chosen.webcodecs, ...config, latencyMode: "quality" });
+      job.encoder.configure({ codec: chosen.webcodecs, ...config, ...encoderExtra(chosen.webcodecs), latencyMode: "quality" });
     } catch (e) {
       this.patch({ status: "error", error: `encodeur impossible à configurer : ${e instanceof Error ? e.message : String(e)}` });
       return false;
@@ -419,7 +557,7 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
     }
     if (isFrameConsumerHost(src)) src.registerFrameConsumer(job.token);
     this.job = job;
-    let warning = sound.warning;
+    let warning = containerWarning ?? sound.warning;
     if (sound.node) {
       job.audio = this.startAudio(job, sound.node);
       if (!job.audio) warning = "son non capturé : prise de son impossible dans ce navigateur";
@@ -427,9 +565,9 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
     this.patch({
       status: "ready", error: null, active: true, encoding: true, mode,
       frames: 0, seconds: 0, progress: total || job.limitMs ? 0 : null,
-      codec: chosen.webcodecs, width, height, bytes: 0, audio: !!job.audio, warning,
+      codec: chosen.webcodecs, container, width, height, bytes: 0, audio: !!job.audio, warning,
     });
-    this.emit("video-start", { codec: chosen.webcodecs, width, height, mode, audio: !!job.audio });
+    this.emit("video-start", { codec: chosen.webcodecs, container, width, height, mode, audio: !!job.audio });
     if (mode === "offline") void this.runOffline(job);
     else this.loop();
     return true;
@@ -471,14 +609,22 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
       return false;
     }
     const durationMs = job.mode === "live" ? job.lastMs + job.frameMs : job.index * job.frameMs;
-    const blob = new Blob(job.muxer.finishParts(durationMs) as BlobPart[], { type: "video/webm" });
+    let parts: BlobPart[];
+    try {
+      parts = await job.muxer.finish(durationMs);
+    } catch (e) {
+      this.patch({ status: "error", encoding: false, error: `fichier vidéo : ${e instanceof Error ? e.message : String(e)}` });
+      return false;
+    }
+    const mime = job.muxer.mime;
+    const blob = new Blob(parts, { type: mime });
     if (this.url) revokeMediaUrls([this.url]);
     this.url = URL.createObjectURL(blob);
     const file: VideoExportFile = {
       url: this.url,
-      name: `${(this.filename || "video").replace(/[^\w.-]+/g, "-")}.webm`,
-      type: "video/webm",
-      mime: "video/webm",
+      name: `${(this.filename || "video").replace(/[^\w.-]+/g, "-")}.${job.muxer.container}`,
+      type: mime,
+      mime,
       size: blob.size,
     };
     const seconds = r3(durationMs / 1000);
@@ -488,7 +634,7 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
       status: "ready", encoding: false, error: job.failed, file, bytes: blob.size, seconds, audio, warning,
       progress: this.state.progress === null ? null : 1,
     });
-    const payload = { file, frames: job.index, seconds, codec: job.codec, width: job.width, height: job.height, audio, error: job.failed };
+    const payload = { file, frames: job.index, seconds, codec: job.codec, container: job.muxer.container, width: job.width, height: job.height, audio, error: job.failed };
     const target = this.target.trim();
     if (target) dispatch(target, { type: this.type.trim() || "video:done", payload });
     this.emit("video-done", payload);
@@ -511,6 +657,7 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
     } catch {
       /* déjà fermé */
     }
+    job.muxer.cancel();
     if (this.isConnected) this.patch({ active: false, encoding: false, frames: 0, seconds: 0, bytes: this.state.file?.size ?? 0, progress: null, audio: false });
     return true;
   }
@@ -626,29 +773,33 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
   }
 
   /** Nœud audio à enregistrer (mode live), ou la raison de son absence. */
-  private async prepareAudio(mode: VideoExportMode): Promise<{ node: AudioNode | null; warning: string | null }> {
+  private async prepareAudio(mode: VideoExportMode, container: VideoContainer): Promise<{ node: AudioNode | null; warning: string | null; codec: string; mp4: Mp4AudioCodec }> {
+    const none = (warning: string | null) => ({ node: null, warning, codec: "opus", mp4: "opus" as Mp4AudioCodec });
     const ref = (this.audioSource || "none").trim();
-    if (!ref || ref === "none") return { node: null, warning: null };
-    if (mode !== "live") return { node: null, warning: `son ignoré : seulement en mode live (mode ${mode})` };
+    if (!ref || ref === "none") return none(null);
+    if (mode !== "live") return none(`son ignoré : seulement en mode live (mode ${mode})`);
     const codecs = audioCodecs();
-    if (!codecs) return { node: null, warning: "son non capturé : AudioEncoder absent de ce navigateur" };
+    if (!codecs) return none("son non capturé : AudioEncoder absent de ce navigateur");
     let node: AudioNode | null = null;
     if (ref === "master") {
       node = AudioEngine.get().output;
-      if (!node) return { node: null, warning: "son non capturé : moteur audio pas encore démarré (il faut un geste)" };
+      if (!node) return none("son non capturé : moteur audio pas encore démarré (il faut un geste)");
     } else {
       const el = resolveAudioElement(this, ref);
       node = isAudioSource(el) ? el.getAudioOutput() : null;
-      if (!node) return { node: null, warning: `son non capturé : source audio "${ref}" introuvable` };
+      if (!node) return none(`son non capturé : source audio "${ref}" introuvable`);
     }
     const ac = node.context;
-    try {
-      const r = await codecs.Encoder.isConfigSupported({ codec: "opus", sampleRate: ac.sampleRate, numberOfChannels: 2, bitrate: OPUS_BITRATE });
-      if (!r?.supported) return { node: null, warning: "son non capturé : encodeur Opus non disponible" };
-    } catch {
-      return { node: null, warning: "son non capturé : encodeur Opus non disponible" };
+    const choices = container === "mp4" ? MP4_AUDIO : [{ webcodecs: "opus", mp4: "opus" as Mp4AudioCodec }];
+    for (const c of choices) {
+      try {
+        const r = await codecs.Encoder.isConfigSupported({ codec: c.webcodecs, sampleRate: ac.sampleRate, numberOfChannels: 2, bitrate: OPUS_BITRATE });
+        if (r?.supported) return { node, warning: null, codec: c.webcodecs, mp4: c.mp4 };
+      } catch {
+        /* suivant */
+      }
     }
-    return { node, warning: null };
+    return none(container === "mp4" ? "son non capturé : ni AAC ni Opus disponibles" : "son non capturé : encodeur Opus non disponible");
   }
 
   /** Encodeur Opus + prise de son ; null si la prise est impossible. */
@@ -668,16 +819,10 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
         encoder: new codecs.Encoder({
           output: (chunk, meta) => {
             if (this.job !== job || job.failed || a.failed || a.offsetUs === null) return;
-            const desc = meta?.decoderConfig?.description;
-            if (desc) {
-              job.muxer.setAudioCodecPrivate(
-                desc instanceof ArrayBuffer ? new Uint8Array(desc.slice(0)) : new Uint8Array(desc.buffer.slice(desc.byteOffset, desc.byteOffset + desc.byteLength)),
-              );
-            }
             const data = new Uint8Array(chunk.byteLength);
             chunk.copyTo(data);
             try {
-              job.muxer.addAudio(data, (chunk.timestamp - a.offsetUs) / 1000);
+              job.muxer.addAudio(data, (chunk.timestamp - a.offsetUs) / 1000, (chunk.duration ?? 0) / 1000, meta);
             } catch (e) {
               this.abortJob(job, e instanceof Error ? e.message : String(e));
             }
@@ -694,9 +839,9 @@ export class SonicVideoExport extends DeviceElement<VideoExportState> {
         if (this.job !== job || a.failed || !this.state.active) return;
         if (!a.configured) {
           if (d.numberOfChannels > 2) throw new Error(`${d.numberOfChannels} canaux (2 au plus)`);
-          a.encoder.configure({ codec: "opus", sampleRate: d.sampleRate, numberOfChannels: d.numberOfChannels, bitrate: OPUS_BITRATE });
+          a.encoder.configure({ codec: job.audioCodec, sampleRate: d.sampleRate, numberOfChannels: d.numberOfChannels, bitrate: OPUS_BITRATE });
           a.configured = true;
-          job.muxer.opts.audio = { channels: d.numberOfChannels, inputRate: d.sampleRate };
+          job.muxer.setAudioFormat(d.numberOfChannels, d.sampleRate);
         }
         // Premier paquet : sa fin correspond à l'instant présent de la vidéo.
         if (a.offsetUs === null) {
