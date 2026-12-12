@@ -190,6 +190,8 @@ export class SonicScore extends LitElement {
   private relayoutTimer: ReturnType<typeof setTimeout> | null = null;
   private timer: ReturnType<typeof setInterval> | null = null;
   private start = 0;
+  /** Tempo relatif en cours : un changement pendant la lecture garde la position. */
+  private rate = 1;
   private next = 0;
   private lastPlay: boolean | undefined;
   private lastTime: unknown = undefined;
@@ -414,6 +416,13 @@ export class SonicScore extends LitElement {
     void this.refresh();
   }
 
+  /** Fin de lecture : `control.play` repasse à "false" (boutons radio à jour, un nouveau clic relance). */
+  private releasePlay(): void {
+    if (!this.control || flag(this.ctl?.play) !== true) return;
+    this.lastPlay = false;
+    set(this.control, { ...(this.ctl ?? {}), play: "false" });
+  }
+
   private seek(t: number): void {
     const was = this.stateValue.playing;
     this.stop(false);
@@ -433,6 +442,7 @@ export class SonicScore extends LitElement {
     if (!ac) return;
     const rate = this.readSettings().tempo;
     const from = this.stateValue.time >= this.stateValue.duration ? 0 : this.stateValue.time;
+    this.rate = rate;
     this.start = ac.currentTime + 0.08 - from / rate;
     this.next = this.notesAll.findIndex((n) => n.t >= from - 1e-6);
     if (this.next < 0) this.next = this.notesAll.length;
@@ -462,8 +472,13 @@ export class SonicScore extends LitElement {
     const ac = AudioEngine.get().context;
     if (!ac) return;
     const s = this.readSettings();
-    const rate = s.tempo;
     const now = ac.currentTime;
+    if (s.tempo !== this.rate) {
+      const at = (now - this.start) * this.rate;
+      this.rate = s.tempo;
+      this.start = now - at / this.rate;
+    }
+    const rate = this.rate;
     const horizon = now + LOOKAHEAD_S;
     const events: SonicNoteEvent[] = [];
     while (this.next < this.notesAll.length) {
@@ -486,6 +501,7 @@ export class SonicScore extends LitElement {
         this.stop(false);
         this.patch({ time: round(end), playing: false, sounding: [] });
         this.show();
+        this.releasePlay();
       }
       return;
     }

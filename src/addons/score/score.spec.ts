@@ -1,4 +1,4 @@
-import { afterAll, afterEach, beforeAll, describe, expect, it } from "vitest";
+import { afterAll, afterEach, beforeAll, describe, expect, it, vi } from "vitest";
 import { get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { AudioEngine } from "../../shared/audio/engine";
 import type { SonicNoteEvent } from "../../shared/audio/contracts";
@@ -169,5 +169,46 @@ describe("sonic-score", () => {
     expect(s.sounding.length).toBe(1);
     set("ctlP", { tempo: 2, play: "false" });
     await until(() => state("s4"), (v) => v?.playing === false);
+  });
+
+  it("garde la position quand le tempo change et relâche play à la fin", async () => {
+    const ac = new FakeAudioContext();
+    AudioEngine.setContextFactory(() => ac as unknown as BaseAudioContext);
+    const played: SonicNoteEvent[] = [];
+    const piano = Object.assign(document.createElement("div"), {
+      schedule: (e: SonicNoteEvent[]) => played.push(...e),
+      allNotesOff: () => undefined,
+    });
+    piano.id = "piano";
+    document.body.appendChild(piano);
+    set("ctlF", { tempo: 1 });
+    const el = mount({ data: "X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=120\nK:C\nCDEF|G4|]", target: "#piano", control: "ctlF", "out-data-provider": "s6" });
+    await until(() => state("s6"), (v) => v?.status === "ready");
+    set("ctlF", { tempo: 1, play: ["true"] });
+    await until(() => state("s6"), (v) => v?.playing === true);
+    let clock = 1e6;
+    vi.spyOn(performance, "now").mockImplementation(() => (clock += 50));
+    const tick = () => (el as unknown as { tick(): void }).tick();
+    for (let i = 0; i < 20; i++) { ac.advance(0.05); tick(); }
+    const now = () => state("s6").time;
+    const before = now();
+    expect(before).toBeGreaterThan(0.85);
+    set("ctlF", { tempo: 2, play: ["true"] });
+    await new Promise((r) => setTimeout(r, 30));
+    for (let i = 0; i < 3; i++) { ac.advance(0.05); tick(); }
+    // sans recalage, la position sauterait de ~0,9 s (temps écoulé relu à ×2)
+    const after = now();
+    expect(after - before).toBeGreaterThan(0.05);
+    expect(after - before).toBeLessThan(0.45);
+    for (let i = 0; i < 60; i++) { ac.advance(0.05); tick(); }
+    const s = await until(() => state("s6"), (v) => v?.playing === false);
+    expect(s.time).toBeCloseTo(4, 1);
+    expect(get("ctlF")).toMatchObject({ play: "false", tempo: 2 });
+    expect(played.map((e) => e.note)).toEqual([60, 62, 64, 65, 67]);
+    expect(played[4].when! - played[3].when!).toBeCloseTo(0.25, 2);
+    expect(played[4].durS).toBeCloseTo(0.95, 2);
+    set("ctlF", { tempo: 2, play: ["true"] });
+    await until(() => state("s6"), (v) => v?.playing === true);
+    vi.restoreAllMocks();
   });
 });
