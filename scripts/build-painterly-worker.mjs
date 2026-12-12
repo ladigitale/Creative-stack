@@ -13,7 +13,7 @@ const res = await build({
   bundle: true, write: false, format: "iife", minify: true, target: "es2020", platform: "browser", legalComments: "none",
 });
 const code = res.outputFiles[0].text.trim();
-const file = `// Fichier généré par scripts/build-painterly-worker.mjs — ne pas modifier à la main.\n// Source : painterly-worker-entry.ts + painterly.ts + illustrate.ts. Régénérer : node scripts/build-painterly-worker.mjs\nexport const PAINTERLY_WORKER_SOURCE = ${JSON.stringify(code)};\n`;
+const file = `// Fichier généré par scripts/build-painterly-worker.mjs — ne pas modifier à la main.\n// Source : painterly-worker-entry.ts + painterly.ts + illustrate.ts + subject.ts. Régénérer : node scripts/build-painterly-worker.mjs\nexport const PAINTERLY_WORKER_SOURCE = ${JSON.stringify(code)};\n`;
 if (process.argv.includes("--check")) {
   const cur = existsSync(out) ? readFileSync(out, "utf8") : "";
   if (cur !== file) { console.error("painterly-worker-source.ts n'est pas à jour : node scripts/build-painterly-worker.mjs"); process.exit(1); }

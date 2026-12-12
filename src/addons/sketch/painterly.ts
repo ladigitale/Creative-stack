@@ -13,8 +13,9 @@
 export type PaintSource = { width: number; height: number; data: ArrayLike<number> };
 
 import { prepareCost, prepareImage, type PrepareOptions } from "./prefilter";
+import { silhouette, simplifyBackground, subjectFirst, subjectOf, type SubjectOptions } from "./subject";
 
-export type PainterlyOptions = PrepareOptions & {
+export type PainterlyOptions = PrepareOptions & SubjectOptions & {
   /**
    * Manière de peindre : `realiste` (défaut de `sonic-painterly`, `illustrate.ts`) reconstruit l'image par touches
    * posées fondues (aérographe, glacis en Produit et Écran, dureté selon la netteté de l'image) ; `illustration`
@@ -65,6 +66,8 @@ export type PainterlyResult = {
   layers: { radius: number; strokes: number }[];
   /** Toile simulée (si `preview`) : RGBA à la taille d'analyse. */
   preview?: { width: number; height: number; data: Uint8ClampedArray };
+  /** Part de l'image couverte par le sujet (masque) ; absent sans sujet. */
+  subject?: number;
 };
 
 /** Suivi d'un calcul : `progress` reçoit l'avancement (0..1), sans effet sur le résultat. */
@@ -323,7 +326,12 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
   const steps = radii.map((R) => Math.max(1, Math.round(R)));
   const prog = new HuileProgress(hooks.progress, w, h, radii, steps, maxStrokes);
   prog.prepare(prepareCost(w, h, { ...opts, style: "huile" }));
-  const im = prepareImage(raw, { ...opts, style: "huile" }, (f) => prog.at(f));
+  let im = prepareImage(raw, { ...opts, style: "huile" }, (f) => prog.at(f));
+  // Sujet (masque) : sans masque, rien ne change.
+  const subj = subjectOf(opts, w, h);
+  const retire = subj?.mode === "retirer";
+  let bgOnly: Img | null = null;
+  if (subj?.mode === "simplifier") ({ im, bg: bgOnly } = simplifyBackground(im, subj, side / 40));
 
   // Toile simulée : fond uni.
   const cr = new Float32Array(N), cg = new Float32Array(N), cb = new Float32Array(N);
@@ -333,6 +341,8 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
   const bgm = /^#([0-9a-f]{2})([0-9a-f]{2})([0-9a-f]{2})$/i.exec(opts.background ?? "");
   if (bgm) { br = parseInt(bgm[1], 16) / 255; bg = parseInt(bgm[2], 16) / 255; bb = parseInt(bgm[3], 16) / 255; }
   cr.fill(br); cg.fill(bg); cb.fill(bb);
+  // Sujet seul : rien n'est encore peint (toile « vide », loin de toute couleur).
+  if (retire) { cr.fill(-1); cg.fill(-1); cb.fill(-1); }
 
   const scale = (opts.frame ?? 1000) / side;
   const out: Record<string, unknown>[] = [];
@@ -347,7 +357,24 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
   };
   // Réglages communs (pinceau rond, pression qui module la taille), donnés avec le premier trait (le fond).
   const common = { reset: true, tool: "paint", blend: "normal", tip: "", angle: 0, angleFollow: false, angleJitter: 0, scatter: 0, roundness: 1, spacing: 0.15, pressure: true, sizeJitter: 0, tremble: 0 };
-  {
+  if (subj && retire) {
+    // Sujet seul : pas de fond, une sous-couche opaque qui épouse la silhouette.
+    const soft = blurImg(im, Math.max(0.5, side / 120));
+    let first = true;
+    for (const d of silhouette(subj, side, (i) => [soft.r[i], soft.g[i], soft.b[i]])) {
+      const [r, g, b] = d.color;
+      const X0 = Math.max(0, Math.floor(d.x - d.R)), X1 = Math.min(w - 1, Math.ceil(d.x + d.R)), Y0 = Math.max(0, Math.floor(d.y - d.R)), Y1 = Math.min(h - 1, Math.ceil(d.y + d.R));
+      for (let y = Y0; y <= Y1; y++) for (let x = X0; x <= X1; x++) {
+        const q = Math.hypot(x - d.x, y - d.y) / d.R;
+        const a = q <= d.hard ? 1 : q >= 1 ? 0 : (1 - q) / (1 - d.hard);
+        const i = y * w + x;
+        cr[i] += (r - cr[i]) * a; cg[i] += (g - cg[i]) * a; cb[i] += (b - cb[i]) * a;
+      }
+      emit({ ...(first ? common : {}), color: hex(r, g, b), size: Math.max(1, Math.round(2 * d.R * scale)), hardness: d.hard, opacity: 1 },
+        [Math.round(d.x * scale), Math.round(d.y * scale), 1]);
+      first = false;
+    }
+  } else {
     const R = side / 6;
     let first = true;
     for (let y = R * 0.6; y < h + R * 0.6; y += R * 1.2) {
@@ -397,12 +424,13 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
     const diff = (i: number, r: number, g: number, b: number) => Math.hypot(ref.r[i] - r, ref.g[i] - g, ref.b[i] - b);
     const step = steps[li];
     const hard = Math.max(0.15, Math.min(0.85, 0.25 + 0.6 * (li / Math.max(1, radii.length - 1))));
-    const layer: { pts: number[]; color: [number, number, number] }[] = [];
+    let layer: { pts: number[]; color: [number, number, number]; seed: number; R: number; hard: number; err: number }[] = [];
     for (let gy0 = 0; gy0 < h; gy0 += step) for (let gx0 = 0; gx0 < w; gx0 += step) {
       if (gx0 === 0 && (gy0 & 7) === 0) prog.at(gy0 / h);
       let sum = 0, cnt = 0, worst = -1, wi = 0;
       for (let y = gy0; y < Math.min(h, gy0 + step); y++) for (let x = gx0; x < Math.min(w, gx0 + step); x++) {
         const i = y * w + x;
+        if (retire && !subj!.inside(i)) continue;
         const e = diff(i, cr[i], cg[i], cb[i]);
         sum += e; cnt++;
         if (e > worst) { worst = e; wi = i; }
@@ -433,10 +461,25 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
       }
       pts[pts.length - 1] = pts.length > 3 ? 0.55 : 0.8;
       if (jitter > 0) { const j = (rand() - 0.5) * 2 * jitter; col[0] += j + (rand() - 0.5) * jitter; col[1] += j + (rand() - 0.5) * jitter; col[2] += j + (rand() - 0.5) * jitter; }
-      layer.push({ pts, color: col });
+      layer.push({ pts, color: col, seed: wi, R, hard, err: sum / cnt });
     }
     // Ordre mélangé dans la couche, comme des touches posées à la main.
     for (let i = layer.length - 1; i > 0; i--) { const j = Math.floor(rand() * (i + 1)); [layer[i], layer[j]] = [layer[j], layer[i]]; }
+    if (subj) {
+      // Budget et détail au sujet ; ses traits ne débordent pas sur le fond (sauf `garder`) ; fond doux en `simplifier`.
+      layer = subjectFirst(subj, layer, (s) => s.seed, li < 2, R < side / 40, (s) => s.err).flatMap((s) => {
+        if (!subj.inside(s.seed)) {
+          if (!bgOnly) return [s];
+          // Fond simplifié : touche douce, couleur du fond seul (même écart de couleur que la touche).
+          const i = s.seed, bo = bgOnly;
+          const color: [number, number, number] = [bo.r[i] + s.color[0] - ref.r[i], bo.g[i] + s.color[1] - ref.g[i], bo.b[i] + s.color[2] - ref.b[i]];
+          return [{ ...s, color, hard: Math.max(0.1, s.hard * 0.5) }];
+        }
+        if (subj.mode === "garder") return [s];
+        const f = subj.fit(s.pts, R);
+        return f ? [{ ...s, pts: f.pts, R: R * f.scale }] : [];
+      });
+    }
     // Zone de chaque trait posé (le budget de traits peut couper la couche) : coût exact de la pose à venir.
     const planned = Math.min(layer.length, maxStrokes - out.length);
     const boxes = new Int32Array(planned * 4);
@@ -445,7 +488,7 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
       const s = layer[q];
       let x0 = Infinity, y0 = Infinity, x1 = -Infinity, y1 = -Infinity;
       for (let k = 0; k < s.pts.length; k += 3) { x0 = Math.min(x0, s.pts[k]); y0 = Math.min(y0, s.pts[k + 1]); x1 = Math.max(x1, s.pts[k]); y1 = Math.max(y1, s.pts[k + 1]); }
-      const X0 = Math.max(0, Math.floor(x0 - R)), Y0 = Math.max(0, Math.floor(y0 - R)), X1 = Math.min(w - 1, Math.ceil(x1 + R)), Y1 = Math.min(h - 1, Math.ceil(y1 + R));
+      const X0 = Math.max(0, Math.floor(x0 - s.R)), Y0 = Math.max(0, Math.floor(y0 - s.R)), X1 = Math.min(w - 1, Math.ceil(x1 + s.R)), Y1 = Math.min(h - 1, Math.ceil(y1 + s.R));
       boxes.set([X0, Y0, X1, Y1], q * 4);
       work += (X1 - X0 + 1) * (Y1 - Y0 + 1) * (s.pts.length / 3);
     }
@@ -458,25 +501,39 @@ export function paintImage(src: PaintSource, opts: PainterlyOptions = {}, hooks:
       if ((n & 15) === 0) prog.at(done / (work || 1));
       done += (X1 - X0 + 1) * (Y1 - Y0 + 1) * (s.pts.length / 3);
       const [r, g, b] = s.color;
-      coverage(s.pts, R, hard, X0, Y0, X1, Y1, (i, a) => {
+      coverage(s.pts, s.R, s.hard, X0, Y0, X1, Y1, (i, a) => {
         const k = a * opacity;
         cr[i] += (r - cr[i]) * k; cg[i] += (g - cg[i]) * k; cb[i] += (b - cb[i]) * k;
       });
       const pts: number[] = [];
       for (let k = 0; k < s.pts.length; k += 3) pts.push(Math.round(s.pts[k] * scale), Math.round(s.pts[k + 1] * scale), Math.round(s.pts[k + 2] * 100) / 100);
-      emit({ color: hex(r, g, b), size: Math.max(1, Math.round(2 * R * scale)), hardness: Math.round(hard * 100) / 100, opacity }, pts);
+      emit({ color: hex(r, g, b), size: Math.max(1, Math.round(2 * s.R * scale)), hardness: Math.round(s.hard * 100) / 100, opacity }, pts);
       n++;
     }
     layersInfo.push({ radius: Math.round(R * scale * 10) / 10, strokes: n });
   }
   hooks.progress?.(1);
-  let err = 0;
-  for (let i = 0; i < N; i++) err += Math.hypot(im.r[i] - cr[i], im.g[i] - cg[i], im.b[i] - cb[i]);
-  let preview: PainterlyResult["preview"];
-  if (opts.preview) {
-    const data = new Uint8ClampedArray(N * 4);
-    for (let i = 0; i < N; i++) { data[i * 4] = cr[i] * 255; data[i * 4 + 1] = cg[i] * 255; data[i * 4 + 2] = cb[i] * 255; data[i * 4 + 3] = 255; }
-    preview = { width: w, height: h, data };
+  const { error, preview } = finish(im, cr, cg, cb, retire ? subj!.inside : null, opts.preview);
+  return { width: Math.round(w * scale), height: Math.round(h * scale), strokes: out, error, layers: layersInfo, preview, subject: subj?.coverage };
+}
+
+/**
+ * Écart moyen final (0..1) de la toile simulée à l'image et aperçu (si demandé). `only` : pixels comptés (sujet seul) ;
+ * les autres sont transparents dans l'aperçu.
+ */
+export function finish(im: Img, cr: Float32Array, cg: Float32Array, cb: Float32Array, only: ((i: number) => boolean) | null, withPreview?: boolean): Pick<PainterlyResult, "error" | "preview"> {
+  const N = im.w * im.h;
+  let err = 0, n = 0;
+  for (let i = 0; i < N; i++) {
+    if (only && !only(i)) continue;
+    err += Math.hypot(im.r[i] - cr[i], im.g[i] - cg[i], im.b[i] - cb[i]);
+    n++;
   }
-  return { width: Math.round(w * scale), height: Math.round(h * scale), strokes: out, error: err / N / Math.sqrt(3), layers: layersInfo, preview };
+  let preview: PainterlyResult["preview"];
+  if (withPreview) {
+    const data = new Uint8ClampedArray(N * 4);
+    for (let i = 0; i < N; i++) { data[i * 4] = cr[i] * 255; data[i * 4 + 1] = cg[i] * 255; data[i * 4 + 2] = cb[i] * 255; data[i * 4 + 3] = only && !only(i) ? 0 : 255; }
+    preview = { width: im.w, height: im.h, data };
+  }
+  return { error: (only ? err / Math.max(1, n) : err / N) / Math.sqrt(3), preview };
 }

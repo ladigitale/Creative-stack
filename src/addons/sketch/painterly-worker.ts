@@ -39,6 +39,9 @@ export class PainterlyRunner {
     }
     const id = ++this.seq;
     const copy = new Uint8ClampedArray(img.data);
+    // Le masque voyage à part, transféré comme l'image (pas de copie structurée d'un gros tableau dans les réglages).
+    const { mask, ...rest } = opts;
+    const mcopy = mask ? new Uint8ClampedArray(mask.data) : null;
     return new Promise<PainterlyOutput>((resolve, reject) => {
       this.busy = { id, reject };
       w.onmessage = (e: MessageEvent<Reply>) => {
@@ -59,7 +62,8 @@ export class PainterlyRunner {
         this.useWorker = false;
         this.main(img, opts, onProgress).then(resolve, reject);
       };
-      w.postMessage({ id, width: img.width, height: img.height, data: copy.buffer, opts }, [copy.buffer]);
+      const m = mask && mcopy ? { width: mask.width, height: mask.height, data: mcopy.buffer } : undefined;
+      w.postMessage({ id, width: img.width, height: img.height, data: copy.buffer, opts: rest, mask: m }, mcopy ? [copy.buffer, mcopy.buffer] : [copy.buffer]);
     });
   }
 
