@@ -1,0 +1,41 @@
+<!doctype html>
+<html lang="fr">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <title>Platine : sonic-tape et sonic-stretch</title>
+  <script type="module" src="./platine.ts"></script>
+  <style>
+    body { margin: 0; font-family: system-ui, sans-serif; font-size: 14px; }
+    main { padding: 16px; display: grid; grid-template-columns: repeat(auto-fit, minmax(18rem, 1fr)); gap: 16px; max-width: 48rem; }
+    section { border: 1px solid #ddd; border-radius: 8px; padding: 12px; display: flex; flex-direction: column; gap: 8px; }
+    label { display: flex; justify-content: space-between; gap: 8px; }
+    output { font-variant-numeric: tabular-nums; }
+  </style>
+</head>
+<body>
+  <sonic-theme>
+    <main>
+      <section>
+        <strong>Bande (sonic-tape)</strong>
+        <span>La vitesse change aussi la hauteur.</span>
+        <sonic-tape id="bande" source="./assets/boucle.mp3" loop control="bandeCtl" out-data-provider="bandeEtat"></sonic-tape>
+        <label>Vitesse <output id="bande-rate-v">1</output></label>
+        <input id="bande-rate" type="range" min="-2" max="2" step="0.05" value="1" />
+        <button id="bande-play" type="button">Lecture</button>
+      </section>
+      <section>
+        <strong>Étirement (sonic-stretch)</strong>
+        <span>Vitesse et hauteur indépendantes.</span>
+        <sonic-stretch id="etire" source="./assets/boucle.mp3" loop control="etireCtl" out-data-provider="etireEtat"></sonic-stretch>
+        <label>Vitesse <output id="etire-rate-v">1</output></label>
+        <input id="etire-rate" type="range" min="0.25" max="2" step="0.05" value="1" />
+        <label>Demi-tons <output id="etire-semi-v">0</output></label>
+        <input id="etire-semi" type="range" min="-12" max="12" step="1" value="0" />
+        <button id="etire-play" type="button">Lecture</button>
+      </section>
+      <p id="etat">Chargement…</p>
+    </main>
+  </sonic-theme>
+</body>
+</html>
