@@ -1827,7 +1827,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
           return;
         }
       }
-    } else if (this.flatten && this.merge && this.flattenStroke(st, tol, cuts)) {
+    } else if (this.flattens() && this.flattenStroke(st, tol, cuts)) {
       this.error = null;
       this.invalidate();
       return;
@@ -2074,7 +2074,7 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     this.pieceStart = 0;
     this.pieceJoint = "start";
     this.pieceLen = 0;
-    if (erase || !this.flatten || !this.merge || !isSolid(brush, [])) return;
+    if (erase || !this.flattens() || !isSolid(brush, [])) return;
     const src = this.rgbaOf(brush.color);
     if (!src) return;
     const tolPx = this.simplifyPx();
@@ -2141,6 +2141,11 @@ export class SonicSketch extends LitElement implements SonicFrameSource, SonicFr
     } catch {
       return false;
     }
+  }
+
+  /** Les traits pleins s'aplatissent (attributs `flatten` et `merge`) ; un geste rejoué avec `flatten: false` reste un trait. */
+  private flattens(): boolean {
+    return this.flatten && this.merge && this.scripted?.flatten !== false;
   }
 
   private flattenStroke(st: Stroke, tolPx: number, cuts: number[] = []): boolean {

@@ -5,6 +5,7 @@ import { resolve } from "node:path";
 import { set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { paintImage } from "./painterly";
 import { illustrateImage } from "./illustrate";
+import { hatchImage } from "./hatch";
 import { runPainterly } from "./painterly-run";
 import { PAINTERLY_WORKER_SOURCE } from "./painterly-worker-source";
 import { CancelledError, PainterlyRunner } from "./painterly-worker";
@@ -44,6 +45,7 @@ const CASES = [
   { opts: { maxSide: 120, seed: 3, style: "huile" as const, maxStrokes: 3000 }, sha: "3de81d762c1a4027698c30a97830cefb4065c2d131c3267cb1e8491f6259a817", run: paintImage },
   { opts: { maxSide: 120, seed: 3, style: "illustration" as const }, sha: "d48a28087866185bf18ae2bdbd55ec9f3a9e86a8d5f90b2d6d99857511bbd675", run: illustrateImage },
   { opts: { maxSide: 120, seed: 3, style: "realiste" as const, optimizeMs: 0 }, sha: "f6b0a74773c870b21a20a6ec9e1ab1192f3ead59ead0cd8c4b368a24b8456589", run: illustrateImage },
+  { opts: { maxSide: 120, seed: 3, style: "hachures" as const }, sha: "596f5371e3406de219a3f810ad470db30b5b50278c376f59d044e3f01eaf29d0", run: hatchImage },
 ];
 
 /** Faux Worker : exécute le script généré dans une portée isolée, de façon asynchrone. */
@@ -76,7 +78,7 @@ function withFakeWorker() {
 }
 
 describe("sonic-painterly : Web Worker", () => {
-  it("le script du worker est à jour avec painterly.ts et illustrate.ts", () => {
+  it("le script du worker est à jour avec painterly.ts, illustrate.ts et hatch.ts", () => {
     const script = resolve(process.cwd(), "scripts/build-painterly-worker.mjs");
     expect(() => execFileSync(process.execPath, [script, "--check"], { stdio: "pipe" })).not.toThrow();
   });
@@ -102,7 +104,7 @@ describe("sonic-painterly : Web Worker", () => {
     }
   });
 
-  it("masque du sujet : transféré au worker (ArrayBuffer), même jeu que le calcul synchrone, dans les trois styles", async () => {
+  it("masque du sujet : transféré au worker (ArrayBuffer), même jeu que le calcul synchrone, dans les quatre styles", async () => {
     const restore = withFakeWorker();
     const posted: { mask?: { data: unknown }; opts: Record<string, unknown> }[] = [];
     const post = FakeWorker.prototype.postMessage;

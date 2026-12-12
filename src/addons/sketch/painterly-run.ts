@@ -2,6 +2,7 @@
  * Calcul d'un jeu de gestes peint, commun au Web Worker (`painterly-worker-entry.ts`) et au repli sur le fil
  * principal : choix de la manière, puis document de gestes sérialisé (le JSON publié en URL `blob:`).
  */
+import { hatchImage } from "./hatch";
 import { illustrateImage } from "./illustrate";
 import { paintImage, type PaintHooks, type PainterlyOptions, type PaintSource } from "./painterly";
 
@@ -19,7 +20,7 @@ export type PainterlyOutput = {
 };
 
 export function runPainterly(src: PaintSource, opts: PainterlyOptions, hooks: PaintHooks = {}): PainterlyOutput {
-  const res = opts.style === "huile" ? paintImage(src, opts, hooks) : illustrateImage(src, opts, hooks);
+  const res = opts.style === "huile" ? paintImage(src, opts, hooks) : opts.style === "hachures" ? hatchImage(src, opts, hooks) : illustrateImage(src, opts, hooks);
   return {
     doc: JSON.stringify({ width: res.width, height: res.height, strokes: res.strokes }),
     width: res.width, height: res.height, strokes: res.strokes.length, layers: res.layers, error: res.error,

@@ -38,7 +38,7 @@ export type PainterlyState = {
 };
 
 const IDLE: PainterlyState = { status: "idle", error: null, phase: "", progress: 0, engine: null, url: null, width: 0, height: 0, strokes: 0, layers: [], residual: 0, ms: 0, runs: 0, subject: 0 };
-const OPTION_KEYS = ["maxSide", "detail", "layers", "threshold", "maxLength", "curvature", "opacity", "jitter", "maxStrokes", "frame", "seed", "background", "style", "focus", "optimizeMs", "prepare", "prepareForce", "contrast", "dither", "backgroundMode", "feather"] as const;
+const OPTION_KEYS = ["maxSide", "detail", "layers", "threshold", "maxLength", "curvature", "opacity", "jitter", "maxStrokes", "frame", "seed", "background", "style", "focus", "optimizeMs", "prepare", "prepareForce", "contrast", "dither", "backgroundMode", "feather", "ink", "hatchFollow", "hatchAngle"] as const;
 
 /** URL d'image acceptée (`https:`, `blob:`, `data:image/…` ; `http:` pour localhost), ou null. */
 export function imageUrlOf(v: unknown): string | null {
@@ -54,7 +54,8 @@ export function readPainterlyOptions(v: unknown): PainterlyOptions {
   const out: PainterlyOptions = {};
   for (const k of OPTION_KEYS) {
     const x = o[k];
-    if (k === "style") { if (x === "realiste" || x === "illustration" || x === "huile") out.style = x; continue; }
+    if (k === "style") { if (x === "realiste" || x === "illustration" || x === "huile" || x === "hachures") out.style = x; continue; }
+    if (k === "ink") { if (typeof x === "string" && (x === "image" || /^#[0-9a-f]{6}$/i.test(x))) out.ink = x; continue; }
     if (k === "backgroundMode") { if (BACKGROUND_MODES.includes(x as BackgroundMode)) out.backgroundMode = x as BackgroundMode; continue; }
     if (k === "focus") {
       const f = x as Record<string, unknown> | null;
@@ -63,7 +64,7 @@ export function readPainterlyOptions(v: unknown): PainterlyOptions {
       continue;
     }
     if (k === "prepare") { if (typeof x === "string" && PREPARE_FILTERS.includes(x as PrepareFilter)) out.prepare = x as PrepareFilter; continue; }
-    if (k === "contrast" || k === "dither") { if (typeof x === "boolean") out[k] = x; else if (x === "oui" || x === "non") out[k] = x === "oui"; continue; }
+    if (k === "contrast" || k === "dither" || k === "hatchFollow") { if (typeof x === "boolean") out[k] = x; else if (x === "oui" || x === "non") out[k] = x === "oui"; continue; }
     if (k === "background") { if (typeof x === "string" && /^#[0-9a-f]{6}$/i.test(x)) out.background = x; continue; }
     const n = typeof x === "number" ? x : typeof x === "string" && x.trim() !== "" ? Number(x) : NaN;
     if (Number.isFinite(n)) (out as Record<string, number>)[k] = n;
@@ -105,10 +106,13 @@ export class SonicPainterly extends LitElement {
   @property({ type: Boolean }) auto = false;
   @property({ type: Number, attribute: "max-side" }) maxSide = 360;
   @property({ type: Number }) detail = 0.6;
-  /** Plafond de traits ; 0 (défaut) : celui de la manière (réaliste 5000, illustration 3000, huile 12000). */
+  /** Plafond de traits ; 0 (défaut) : celui de la manière (réaliste 5000, illustration 3000, huile 12000, hachures 6000). */
   @property({ type: Number, attribute: "max-strokes" }) maxStrokes = 0;
-  /** `realiste` (défaut : touches fondues, proche de l'image), `illustration` (passes visibles) ou `huile` (touches opaques). */
-  @property({ type: String, attribute: "paint-style" }) paintStyle: "realiste" | "illustration" | "huile" = "realiste";
+  /**
+   * `realiste` (défaut : touches fondues, proche de l'image), `illustration` (passes visibles), `huile` (touches opaques)
+   * ou `hachures` (traits droits parallèles et croisés, encre sur papier : gravure, dessin à la plume).
+   */
+  @property({ type: String, attribute: "paint-style" }) paintStyle: "realiste" | "illustration" | "huile" | "hachures" = "realiste";
   /** Préparation de l'image (`prefilter.ts`) : `auto` (selon le style), `aucun`, `median`, `bilateral`, `kuwahara`, `kuwahara-aniso`, `trame-aniso`, `aplats`. */
   @property({ type: String, attribute: "paint-prepare" }) paintPrepare: PrepareFilter = "auto";
   @property({ type: String, attribute: "out-data-provider" }) outDataProvider = "";
@@ -205,7 +209,7 @@ export class SonicPainterly extends LitElement {
   /** Réglages effectifs : attributs, puis `params`. */
   options(): PainterlyOptions {
     const o: PainterlyOptions = {
-      maxSide: this.maxSide, detail: this.detail, style: this.paintStyle === "huile" || this.paintStyle === "illustration" ? this.paintStyle : "realiste",
+      maxSide: this.maxSide, detail: this.detail, style: this.paintStyle === "huile" || this.paintStyle === "illustration" || this.paintStyle === "hachures" ? this.paintStyle : "realiste",
       prepare: PREPARE_FILTERS.includes(this.paintPrepare) ? this.paintPrepare : "auto",
       backgroundMode: BACKGROUND_MODES.includes(this.backgroundMode) ? this.backgroundMode : "garder", feather: Number.isFinite(this.feather) ? this.feather : 1.5,
       ...this.live,

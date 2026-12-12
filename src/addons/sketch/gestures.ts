@@ -11,13 +11,15 @@
  * mêmes unités. Pression 0..1 (défaut 0.7). Comme un peintre garde son pinceau en main, chaque trait reprend
  * les réglages du précédent et ne donne que ceux qui changent (`reset: true` repart des réglages par défaut).
  * Les points sont reliés en courbe (Catmull-Rom) : quelques points de passage suffisent ; `curve: false` pour
- * des segments droits. Données seulement : aucun code, pointes en chemins SVG vérifiés.
+ * des segments droits. `flatten: false` : un trait plein reste un trait (pas d'aplatissement dans la carte d'aplats ;
+ * ex. les hachures, des milliers de segments fins qui se croisent). Données seulement : aucun code, pointes en
+ * chemins SVG vérifiés.
  */
 
 /** Réglages de pinceau acceptés par trait (les autres clés sont ignorées). */
 export const GESTURE_BRUSH_KEYS = [
   "tool", "color", "size", "hardness", "opacity", "spacing", "smoothing", "pressure", "tip", "angle", "angleFollow",
-  "angleJitter", "sizeJitter", "scatter", "roundness", "tremble", "blend", "simplify",
+  "angleJitter", "sizeJitter", "scatter", "roundness", "tremble", "blend", "simplify", "flatten",
 ] as const;
 
 /** Taille maximale d'un fichier de gestes (caractères JSON). */
