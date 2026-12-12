@@ -1,0 +1,33 @@
+{
+  "$schema": "../../../schemas/addon-manifest.schema.json",
+  "id": "score",
+  "label": "Partitions (Verovio)",
+  "description": "Partitions gravées dans le navigateur par Verovio (WebAssembly, chargé à la demande) depuis un texte ABC, MusicXML, MEI, Humdrum ou Plaine & Easie : affichage en image SVG à la largeur du bloc, transposition, pages, et lecture des notes sur un instrument (sonic-patch, sonic-sampler, sonic-midi) au tempo de la partition, notes jouées mises en couleur",
+  "status": "experimental",
+  "enabledByDefault": true,
+  "requires": [],
+  "docs": "score.md",
+  "examples": [],
+  "components": [
+    {
+      "name": "sonic-score",
+      "description": "Partition gravée (Verovio) : data = texte ABC (X:1 T: M: L: K: puis les notes), MusicXML, MEI, Humdrum ou PAE ; source = DataProvider d'un texte, de {text} ou d'un fichier ouvert {url} (sonic-file-open accept=\".abc,.musicxml,.xml,.mei,.krn\") ; affichée en image SVG à la largeur du bloc, encre = couleur du texte ; page (0 = toutes), scale (taille, défaut 40), transpose (demi-tons, gravure et lecture) ; lecture : target=\"#piano\" (sonic-patch, sonic-sampler, sonic-midi) et control {play, time (s), page, scale, transpose, tempo (×0.25..4), loop, follow, vel} (play et time appliqués quand leur valeur change ; booléens écrits par des sonic-button radio acceptés) ; notes jouées en couleur (follow, highlight) ; état {status idle|loading|ready|error, error, warnings, format, pages, page, duration, time, playing, sounding, notes [{t, d, midi, id}], count, settings, engine}",
+      "props": {
+        "data": { "type": "string", "description": "Texte de la partition (ABC, MusicXML, MEI, Humdrum, PAE)" },
+        "source": { "type": "string", "description": "DataProvider d'un texte, de {text} ou d'un fichier ouvert {url} (prioritaire sur data)" },
+        "page": { "type": "number", "description": "Page affichée 1..n ; 0 = toutes" },
+        "scale": { "type": "number", "description": "Taille de la gravure en % (10..200, défaut 40)" },
+        "transpose": { "type": "number", "description": "Transposition en demi-tons (−24..24), gravure et lecture" },
+        "tempo": { "type": "number", "description": "Multiplicateur du tempo (0.25..4)" },
+        "loop": { "type": "boolean" },
+        "follow": { "type": "boolean", "description": "Met en couleur les notes jouées (défaut vrai)" },
+        "vel": { "type": "number", "description": "Vélocité des notes jouées 0..1" },
+        "highlight": { "type": "string", "description": "Couleur des notes jouées (défaut : couleur primaire du thème)" },
+        "target": { "type": "string", "description": "#id des instruments qui jouent les notes (séparés par des espaces)" },
+        "control": { "type": "string", "description": "DP {play, time, page, scale, transpose, tempo, loop, follow, vel}" },
+        "label": { "type": "string", "description": "Texte alternatif de l'image" },
+        "out-data-provider": { "type": "string" }
+      }
+    }
+  ]
+}
