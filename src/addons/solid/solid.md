@@ -20,7 +20,7 @@ Unités : millimètres. Repère : Z vers le haut, le plan XY est le plateau de l
 | Attribut | Rôle |
 |---|---|
 | `model` | Modèle JSON (voir plus bas) |
-| `model-from` | DataProvider qui tient le modèle, ou `{model}` (état d'un `sonic-store`) : prioritaire sur `model`, recalculé à chaque changement. Les curseurs d'un formulaire font ainsi un objet paramétrique (un réducteur JSONata compose le modèle) |
+| `model-from` | DataProvider qui tient le modèle, ou `{model, name}` (état d'un `sonic-store`, sortie d'un `sonic-jsonata`) : prioritaire sur `model`, recalculé à chaque changement ; `name` y remplace l'attribut `name`. Les curseurs d'un formulaire font ainsi un objet paramétrique (un réducteur JSONata compose le modèle) |
 | `svg-from` | DataProvider d'un SVG : texte, `{svg}`, fichier `.svg` ouvert (`ref-provider` de `sonic-file-open`), état d'un dessin. Utilisé par la forme `{"svg": {}}` |
 | `section` | Hauteur en mm d'une coupe horizontale (`"0.5"`) ou `project` (contour vu de dessus) : `section` et `sectionFile` dans l'état |
 | `name` | Nom des fichiers produits (défaut `objet`) |

@@ -1,0 +1,100 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "photophore",
+  "title": "Photophore ajouré",
+  "category": "Maison",
+  "description": "Cylindre percé de rangées de trous décalées (ronds, losanges ou hexagones), avec logement de bougie chauffe-plat.",
+  "params": [
+    {
+      "name": "forme",
+      "label": "Forme des trous",
+      "options": [
+        {
+          "value": "24",
+          "label": "Ronds"
+        },
+        {
+          "value": "4",
+          "label": "Losanges"
+        },
+        {
+          "value": "6",
+          "label": "Hexagones"
+        }
+      ],
+      "default": "4",
+      "group": "Ajours"
+    },
+    {
+      "name": "rangees",
+      "label": "Rangées",
+      "min": 1,
+      "max": 8,
+      "step": 1,
+      "default": 4,
+      "group": "Ajours"
+    },
+    {
+      "name": "trous",
+      "label": "Trous par rangée",
+      "min": 6,
+      "max": 24,
+      "step": 1,
+      "default": 12,
+      "group": "Ajours"
+    },
+    {
+      "name": "taille",
+      "label": "Taille des trous",
+      "min": 4,
+      "max": 16,
+      "step": 0.5,
+      "default": 9,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Ajours"
+    },
+    {
+      "name": "diametre",
+      "label": "Diamètre",
+      "min": 60,
+      "max": 140,
+      "step": 1,
+      "default": 84,
+      "unit": "mm",
+      "group": "Corps"
+    },
+    {
+      "name": "hauteur",
+      "label": "Hauteur",
+      "min": 40,
+      "max": 160,
+      "step": 1,
+      "default": 96,
+      "unit": "mm",
+      "group": "Corps"
+    },
+    {
+      "name": "paroi",
+      "label": "Paroi",
+      "min": 1.5,
+      "max": 4,
+      "step": 0.1,
+      "default": 2.4,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Corps"
+    }
+  ],
+  "defaults": {
+    "forme": "4",
+    "rangees": 4,
+    "trous": 12,
+    "taille": 9,
+    "diametre": 84,
+    "hauteur": 96,
+    "paroi": 2.4
+  },
+  "expression": "(\n  $R := $input.diametre / 2; $H := $input.hauteur; $t := $input.paroi; $n := $input.trous; $nr := $input.rangees; $d := $input.taille;\n  $seg := $number($input.forme);\n  $z0 := 22; $z1 := $H - 10;\n  $pas := $nr > 1 ? ($z1 - $z0) / ($nr - 1) : 0;\n  $rangs := $map([0..($nr - 1)], function($k) {\n    {\"repeat\": {\"node\": {\"cylinder\": {\"h\": 4 * $t, \"d\": $d}, \"segments\": $seg, \"rotate\": [0, 90, 0], \"at\": [$R - 2 * $t, 0, $nr > 1 ? $z0 + $k * $pas : ($z0 + $z1) / 2]},\n      \"count\": $n, \"rotate\": [0, 0, 360 / $n]}, \"rotate\": [0, 0, ($k % 2) * 180 / $n]} });\n  {\"name\": \"photophore\", \"model\": {\"segments\": 96, \"parts\": [{\"name\": \"photophore\", \"color\": \"#e9c46a\", \"shape\": {\"union\": [\n    {\"difference\": $append([{\"cylinder\": {\"h\": $H, \"r\": $R}}, {\"cylinder\": {\"h\": $H, \"r\": $R - $t}, \"at\": [0, 0, 2]}], $append([], $rangs))},\n    {\"difference\": [{\"cylinder\": {\"h\": 6, \"r\": 21.5}}, {\"cylinder\": {\"h\": 8, \"r\": 20}, \"at\": [0, 0, 2]}]}\n  ]}}]}}\n)",
+  "notes": "Le logement reçoit une bougie chauffe-plat de 39 mm (ou une bougie LED, plus sûre)."
+}

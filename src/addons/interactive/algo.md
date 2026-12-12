@@ -125,6 +125,8 @@ Each returns `seed`: write it back to the state for the next draw.
 
 `$lerp(a, b, t)`, `$remap(v, a0, a1, b0, b1, clamp?)`, `$approach(v, target, step)`, `$angleDelta(a, b)` and `$angleLerp(a, b, t)` (degrees, shortest way), `$ease(name, t)` with `linear`, `smoothstep`, `smootherstep` and `in|out|inOut` + `Quad`, `Cubic`, `Quart`, `Quint`, `Sine`, `Expo`, `Circ`, `Back`, `Elastic`, `Bounce` (e.g. `"outBack"`).
 
+Trigonometry in degrees (like `rotate` in models and `$angleLerp`), rounded to 1e-6: `$sin(a)`, `$cos(a)`, `$tan(a)`, `$asin(v)`, `$acos(v)`, `$atan2(y, x)`, and `$polar(r, angle, cx?, cy?)` → `[x, y]` — e.g. a regular polygon `$map([0..5], function($i) { $polar(20, $i * 60) })`, a star, gear teeth, holes on a circle.
+
 `$damp(current, target, velocity, smoothTime, dt, maxSpeed?)` → `{value, velocity}`: critically damped follow (camera, gauge, UI), frame-rate independent; keep `velocity` in the state.
 
 ## State machine

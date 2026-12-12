@@ -544,6 +544,19 @@ export function registerAlgoHelpers(e: Expression): void {
   r("angleDelta", (a: unknown, b: unknown) => angleDelta(num(a, 0), num(b, 0)));
   r("angleLerp", (a: unknown, b: unknown, t: unknown) => angleLerp(num(a, 0), num(b, 0), num(t, 0)));
   r("damp", (c: unknown, t: unknown, v: unknown, st: unknown, dt: unknown, max?: unknown) => smoothDamp(num(c, 0), num(t, 0), num(v, 0), num(st, 0.2), num(dt, 1 / 60), num(max, Infinity)));
+  // trigonométrie en degrés (comme rotate des modèles et $angleLerp) ; arrondie au millionième
+  const deg = Math.PI / 180;
+  const r6 = (v: number) => (Number.isFinite(v) ? Math.round(v * 1e6) / 1e6 + 0 : v);
+  r("sin", (a: unknown) => r6(Math.sin(num(a, 0) * deg)));
+  r("cos", (a: unknown) => r6(Math.cos(num(a, 0) * deg)));
+  r("tan", (a: unknown) => r6(Math.tan(num(a, 0) * deg)));
+  r("asin", (v: unknown) => r6(Math.asin(Math.max(-1, Math.min(1, num(v, 0)))) / deg));
+  r("acos", (v: unknown) => r6(Math.acos(Math.max(-1, Math.min(1, num(v, 0)))) / deg));
+  r("atan2", (y: unknown, x: unknown) => r6(Math.atan2(num(y, 0), num(x, 0)) / deg));
+  r("polar", (rad: unknown, a: unknown, cx?: unknown, cy?: unknown) => {
+    const rr = num(rad, 0), t = num(a, 0) * deg;
+    return [r6(num(cx, 0) + rr * Math.cos(t)), r6(num(cy, 0) + rr * Math.sin(t))];
+  });
   // états
   r("fsm", fsmStep);
   // hexagones

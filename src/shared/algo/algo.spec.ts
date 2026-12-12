@@ -250,6 +250,17 @@ describe("interpolation, états, hexagones, graphes", () => {
     expect(d.value).toBeLessThan(10);
   });
 
+  it("trigonométrie en degrés", async () => {
+    expect(await run(`$sin(30)`)).toBe(0.5);
+    expect(await run(`$cos(90)`)).toBe(0);
+    expect(await run(`$tan(45)`)).toBe(1);
+    expect(await run(`$atan2(1, 1)`)).toBe(45);
+    expect(await run(`$acos(2)`)).toBe(0);
+    expect(await run(`$polar(10, 90)`)).toEqual([0, 10]);
+    expect(await run(`$polar(2, 180, 5, 5)`)).toEqual([3, 5]);
+    expect(JSON.parse(JSON.stringify(await run(`$map([0..3], function($i) { $polar(1, $i * 90) })`)))).toEqual([[1, 0], [0, 1], [-1, 0], [0, -1]]);
+  });
+
   it("machine à états", async () => {
     const m = { initial: "idle", states: { idle: { on: { see: "chase" } }, chase: { on: { hit: [{ target: "flee", when: { hp: { lt: 3 } } }, { target: "fight" }] } }, "*": { on: { die: "dead" } } } };
     expect(await run(`$fsm(m, "", "see")`, { m })).toBe("chase");

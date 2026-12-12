@@ -1,0 +1,92 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "support-telephone",
+  "title": "Support de téléphone",
+  "category": "Bureau",
+  "description": "Support incliné avec butée avant, jambe de force et passage de câble.",
+  "params": [
+    {
+      "name": "angle",
+      "label": "Inclinaison",
+      "min": 50,
+      "max": 80,
+      "step": 1,
+      "default": 65,
+      "unit": "°",
+      "group": "Forme"
+    },
+    {
+      "name": "dossier",
+      "label": "Longueur du dossier",
+      "min": 50,
+      "max": 140,
+      "step": 1,
+      "default": 90,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "base",
+      "label": "Profondeur de la base",
+      "min": 50,
+      "max": 130,
+      "step": 1,
+      "default": 85,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "largeur",
+      "label": "Largeur",
+      "min": 40,
+      "max": 120,
+      "step": 1,
+      "default": 70,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "fente",
+      "label": "Épaisseur du téléphone",
+      "min": 6,
+      "max": 20,
+      "step": 0.5,
+      "default": 12,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Téléphone"
+    },
+    {
+      "name": "cable",
+      "label": "Passage du câble (0 : aucun)",
+      "min": 0,
+      "max": 24,
+      "step": 1,
+      "default": 12,
+      "unit": "mm",
+      "group": "Téléphone"
+    },
+    {
+      "name": "epaisseur",
+      "label": "Épaisseur",
+      "min": 3,
+      "max": 8,
+      "step": 0.5,
+      "default": 5,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    }
+  ],
+  "defaults": {
+    "angle": 65,
+    "dossier": 90,
+    "base": 85,
+    "largeur": 70,
+    "fente": 12,
+    "cable": 12,
+    "epaisseur": 5
+  },
+  "expression": "(\n  $a := $input.angle; $e := $input.epaisseur; $F := $input.fente + $e; $B := $input.base; $W := $input.largeur; $K := $input.cable;\n  $trait := function($p, $q) { {\"hull\": [{\"circle\": $e / 2, \"at\": $p}, {\"circle\": $e / 2, \"at\": $q}]} };\n  $haut := $polar($input.dossier, $a, $F, 0);\n  $appui := $polar($input.dossier * 0.6, $a, $F, 0);\n  $profil := {\"union\": [$trait([0, 0], [$B, 0]), $trait([0, 0], [0, 12 + $e]), $trait([$F, 0], $haut), $trait([$B, 0], $appui)]};\n  {\"name\": \"support-telephone\", \"model\": {\"segments\": 40, \"parts\": [{\"name\": \"support\", \"color\": \"#2a9d8f\", \"shape\": {\"difference\": $append(\n    [{\"extrude\": {\"shape\": $profil, \"h\": $W}}],\n    $K > 0 ? [{\"box\": [$e + 2, 14 + $e, $K], \"at\": [-$e / 2 - 1, $e / 2 + 1.5, ($W - $K) / 2]}] : []\n  )}, \"rotate\": [90, 0, 0], \"at\": [0, $W / 2, $e / 2]}]}}\n)",
+  "notes": "S’imprime debout sans support ; couché sur le flanc dans le trancheur, il est plus solide."
+}

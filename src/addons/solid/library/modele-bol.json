@@ -1,0 +1,79 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "bol",
+  "title": "Bol galbé",
+  "category": "Cuisine",
+  "description": "Bol tourné au profil galbé réglable, sur un pied annulaire ; peu de facettes donnent un bol à pans.",
+  "params": [
+    {
+      "name": "diametre",
+      "label": "Diamètre",
+      "min": 60,
+      "max": 260,
+      "step": 1,
+      "default": 150,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "hauteur",
+      "label": "Hauteur",
+      "min": 20,
+      "max": 120,
+      "step": 1,
+      "default": 62,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "galbe",
+      "label": "Galbe",
+      "min": 1,
+      "max": 4,
+      "step": 0.1,
+      "default": 2.2,
+      "decimals": 1,
+      "group": "Forme"
+    },
+    {
+      "name": "facettes",
+      "label": "Facettes",
+      "min": 6,
+      "max": 96,
+      "step": 1,
+      "default": 96,
+      "group": "Forme"
+    },
+    {
+      "name": "paroi",
+      "label": "Paroi",
+      "min": 1.2,
+      "max": 5,
+      "step": 0.1,
+      "default": 2.4,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    },
+    {
+      "name": "pied",
+      "label": "Hauteur du pied",
+      "min": 0,
+      "max": 12,
+      "step": 0.5,
+      "default": 5,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    }
+  ],
+  "defaults": {
+    "diametre": 150,
+    "hauteur": 62,
+    "galbe": 2.2,
+    "facettes": 96,
+    "paroi": 2.4,
+    "pied": 5
+  },
+  "expression": "(\n  $R := $input.diametre / 2; $h := $input.hauteur; $g := $input.galbe; $t := $input.paroi; $pf := $input.pied;\n  $rb := $R * 0.42;\n  $r := function($z) { $rb + ($R - $rb) * $power($z / $h, 1 / $g) };\n  $zs := $map([0..20], function($i) { $h * $i / 20 });\n  $out := $map($zs, function($z) { [$r($z), $z] });\n  $in := $map($reverse($zs[$ > $t]), function($z) { [$max([$r($z) - $t * 1.3, 0.5]), $z] });\n  $profil := $append($append([[0, 0]], $out), $append($in, [[0, $t]]));\n  {\"name\": \"bol\", \"model\": {\"parts\": [{\"name\": \"bol\", \"color\": \"#5b8c5a\", \"shape\": {\"union\": $append(\n    [{\"revolve\": {\"shape\": {\"polygon\": $profil}}, \"segments\": $input.facettes, \"at\": [0, 0, $pf]}],\n    $pf > 0 ? [{\"difference\": [{\"cylinder\": {\"h\": $pf + 0.5, \"r\": $rb * 0.85}}, {\"cylinder\": {\"h\": $pf + 2, \"r\": $rb * 0.85 - 3}, \"at\": [0, 0, -1]}]}] : []\n  )}}]}}\n)"
+}

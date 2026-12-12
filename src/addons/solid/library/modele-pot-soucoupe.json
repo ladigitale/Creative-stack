@@ -1,0 +1,78 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "pot-soucoupe",
+  "title": "Pot de fleur et soucoupe",
+  "category": "Maison",
+  "description": "Pot conique à rebord, trous de drainage en couronne, et sa soucoupe ; deux pièces.",
+  "params": [
+    {
+      "name": "haut",
+      "label": "Diamètre en haut",
+      "min": 50,
+      "max": 220,
+      "step": 1,
+      "default": 120,
+      "unit": "mm",
+      "group": "Pot"
+    },
+    {
+      "name": "bas",
+      "label": "Diamètre en bas",
+      "min": 40,
+      "max": 200,
+      "step": 1,
+      "default": 85,
+      "unit": "mm",
+      "group": "Pot"
+    },
+    {
+      "name": "hauteur",
+      "label": "Hauteur",
+      "min": 40,
+      "max": 200,
+      "step": 1,
+      "default": 105,
+      "unit": "mm",
+      "group": "Pot"
+    },
+    {
+      "name": "trous",
+      "label": "Trous de drainage",
+      "min": 0,
+      "max": 8,
+      "step": 1,
+      "default": 5,
+      "group": "Pot"
+    },
+    {
+      "name": "paroi",
+      "label": "Paroi",
+      "min": 1.2,
+      "max": 4,
+      "step": 0.1,
+      "default": 2,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    },
+    {
+      "name": "soucoupe",
+      "label": "Rebord de la soucoupe",
+      "min": 6,
+      "max": 30,
+      "step": 1,
+      "default": 14,
+      "unit": "mm",
+      "group": "Fabrication"
+    }
+  ],
+  "defaults": {
+    "haut": 120,
+    "bas": 85,
+    "hauteur": 105,
+    "trous": 5,
+    "paroi": 2,
+    "soucoupe": 14
+  },
+  "expression": "(\n  $rt := $input.haut / 2; $rb := $input.bas / 2; $h := $input.hauteur; $t := $input.paroi; $n := $input.trous;\n  $rs := $rb + 12;\n  $pot := {\"difference\": $append([\n    {\"union\": [\n      {\"cylinder\": {\"h\": $h, \"r1\": $rb, \"r2\": $rt}},\n      {\"cylinder\": {\"h\": 8, \"r\": $rt + 2.5}, \"at\": [0, 0, $h - 8]}\n    ]},\n    {\"cylinder\": {\"h\": $h, \"r1\": $rb - $t, \"r2\": $rt - $t}, \"at\": [0, 0, $t]},\n    {\"cylinder\": {\"h\": $t + 2, \"d\": 8}, \"at\": [0, 0, -1]}\n  ], $n > 0 ? [{\"repeat\": {\"node\": {\"cylinder\": {\"h\": $t + 2, \"d\": 6}, \"at\": [$rb * 0.6, 0, -1]}, \"count\": $n, \"rotate\": [0, 0, 360 / $n]}}] : [])};\n  $soucoupe := {\"difference\": [\n    {\"cylinder\": {\"h\": $input.soucoupe, \"r1\": $rs - 3, \"r2\": $rs}},\n    {\"cylinder\": {\"h\": $input.soucoupe, \"r1\": $rs - 3 - $t, \"r2\": $rs - $t}, \"at\": [0, 0, $t]}\n  ]};\n  {\"name\": \"pot\", \"model\": {\"segments\": 96, \"parts\": [\n    {\"name\": \"pot\", \"color\": \"#c8643b\", \"shape\": $pot},\n    {\"name\": \"soucoupe\", \"color\": \"#8c4a2f\", \"shape\": $soucoupe, \"at\": [$rt + $rs + 20, 0, 0]}\n  ]}}\n)"
+}

@@ -1,0 +1,92 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "boite-couvercle",
+  "title": "Boîte à couvercle",
+  "category": "Rangement",
+  "description": "Boîte à couvercle emboîtant, coins arrondis et compartiments ; deux pièces (boîte, couvercle) posées côte à côte.",
+  "params": [
+    {
+      "name": "largeur",
+      "label": "Largeur intérieure",
+      "min": 30,
+      "max": 200,
+      "step": 1,
+      "default": 90,
+      "unit": "mm",
+      "group": "Intérieur"
+    },
+    {
+      "name": "profondeur",
+      "label": "Profondeur intérieure",
+      "min": 30,
+      "max": 200,
+      "step": 1,
+      "default": 60,
+      "unit": "mm",
+      "group": "Intérieur"
+    },
+    {
+      "name": "hauteur",
+      "label": "Hauteur intérieure",
+      "min": 10,
+      "max": 120,
+      "step": 1,
+      "default": 35,
+      "unit": "mm",
+      "group": "Intérieur"
+    },
+    {
+      "name": "compartiments",
+      "label": "Compartiments",
+      "min": 1,
+      "max": 10,
+      "step": 1,
+      "default": 3,
+      "group": "Intérieur"
+    },
+    {
+      "name": "epaisseur",
+      "label": "Épaisseur des parois",
+      "min": 0.8,
+      "max": 4,
+      "step": 0.1,
+      "default": 1.6,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    },
+    {
+      "name": "arrondi",
+      "label": "Arrondi des coins",
+      "min": 0,
+      "max": 20,
+      "step": 0.5,
+      "default": 6,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    },
+    {
+      "name": "jeu",
+      "label": "Jeu du couvercle",
+      "min": 0.05,
+      "max": 0.6,
+      "step": 0.05,
+      "default": 0.25,
+      "unit": "mm",
+      "decimals": 2,
+      "group": "Fabrication"
+    }
+  ],
+  "defaults": {
+    "largeur": 90,
+    "profondeur": 60,
+    "hauteur": 35,
+    "compartiments": 3,
+    "epaisseur": 1.6,
+    "arrondi": 6,
+    "jeu": 0.25
+  },
+  "expression": "(\n  $W := $input.largeur; $D := $input.profondeur; $H := $input.hauteur;\n  $t := $input.epaisseur; $j := $input.jeu; $n := $input.compartiments;\n  $r := $min([$input.arrondi, $W / 2 - 1, $D / 2 - 1]);\n  $lip := 4;\n  $base := {\"rect\": [$W - 2 * $r, $D - 2 * $r], \"center\": true};\n  $off := function($o) { $merge([$base, {\"offset\": $o, \"join\": \"round\"}]) };\n  $walls := {\"difference\": [\n    {\"extrude\": {\"shape\": $off($r + $t), \"h\": $H + $t}},\n    {\"extrude\": {\"shape\": $off($r), \"h\": $H + 1}, \"at\": [0, 0, $t]}\n  ]};\n  $boite := $n > 1\n    ? {\"union\": [$walls, {\"repeat\": {\n        \"node\": {\"box\": [$t, $D + 1, $H - $lip - 1], \"at\": [-$W / 2 + $W / $n - $t / 2, -($D + 1) / 2, $t - 0.01]},\n        \"count\": $n - 1, \"step\": [$W / $n, 0, 0]}}]}\n    : $walls;\n  $couvercle := {\"union\": [\n    {\"extrude\": {\"shape\": $off($r + $t), \"h\": $t}},\n    {\"extrude\": {\"shape\": {\"difference\": [$off($r - $j), $off($r - $j - 1.6)]}, \"h\": $lip}, \"at\": [0, 0, $t - 0.01]}\n  ]};\n  {\"name\": \"boite\", \"model\": {\"segments\": 48, \"parts\": [\n    {\"name\": \"boite\", \"color\": \"#d9822b\", \"shape\": $boite},\n    {\"name\": \"couvercle\", \"color\": \"#4c8bf5\", \"shape\": $couvercle, \"at\": [$W + 2 * $t + 12, 0, 0]}\n  ]}}\n)",
+  "notes": "Le couvercle s’imprime à plat, rebord vers le haut."
+}

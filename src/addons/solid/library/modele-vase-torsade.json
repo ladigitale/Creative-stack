@@ -1,0 +1,92 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "vase-torsade",
+  "title": "Vase torsadé",
+  "category": "Maison",
+  "description": "Vase creux à section polygonale, tordu et évasé ou resserré vers le haut ; paroi d’épaisseur constante.",
+  "params": [
+    {
+      "name": "rayon",
+      "label": "Rayon à la base",
+      "min": 15,
+      "max": 70,
+      "step": 1,
+      "default": 35,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "hauteur",
+      "label": "Hauteur",
+      "min": 40,
+      "max": 220,
+      "step": 1,
+      "default": 130,
+      "unit": "mm",
+      "group": "Forme"
+    },
+    {
+      "name": "cotes",
+      "label": "Côtés",
+      "min": 3,
+      "max": 16,
+      "step": 1,
+      "default": 6,
+      "group": "Forme"
+    },
+    {
+      "name": "torsion",
+      "label": "Torsion",
+      "min": 0,
+      "max": 360,
+      "step": 5,
+      "default": 120,
+      "unit": "°",
+      "group": "Forme"
+    },
+    {
+      "name": "evasement",
+      "label": "Haut / bas",
+      "min": 0.4,
+      "max": 1.8,
+      "step": 0.05,
+      "default": 0.75,
+      "unit": "×",
+      "decimals": 2,
+      "group": "Forme"
+    },
+    {
+      "name": "paroi",
+      "label": "Paroi",
+      "min": 0.8,
+      "max": 4,
+      "step": 0.1,
+      "default": 1.6,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    },
+    {
+      "name": "fond",
+      "label": "Fond",
+      "min": 1,
+      "max": 6,
+      "step": 0.2,
+      "default": 2,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    }
+  ],
+  "defaults": {
+    "rayon": 35,
+    "hauteur": 130,
+    "cotes": 6,
+    "torsion": 120,
+    "evasement": 0.75,
+    "paroi": 1.6,
+    "fond": 2
+  },
+  "expression": "(\n  $r := $input.rayon; $h := $input.hauteur; $n := $input.cotes; $tw := $input.torsion;\n  $s := $input.evasement; $t := $input.paroi; $f := $input.fond;\n  $k := function($z) { 1 + ($s - 1) * $z / $h };\n  $hi := $h - $f + 1;\n  $ri := ($r - $t / $cos(180 / $n)) * $k($f);\n  {\"name\": \"vase\", \"model\": {\"parts\": [{\"name\": \"vase\", \"color\": \"#3d7ea6\", \"shape\": {\"difference\": [\n    {\"extrude\": {\"shape\": {\"circle\": $r, \"segments\": $n}, \"h\": $h, \"twist\": $tw, \"scaleTop\": $s}},\n    {\"extrude\": {\"shape\": {\"circle\": $ri, \"segments\": $n}, \"h\": $hi, \"twist\": $tw * $hi / $h, \"scaleTop\": $k($h + 1) / $k($f)},\n     \"rotate\": [0, 0, -$tw * $f / $h], \"at\": [0, 0, $f]}\n  ]}}]}}\n)",
+  "notes": "La torsion tourne dans le sens horaire vue de dessus ; en mode vase du trancheur, imprimer avec une seule paroi."
+}

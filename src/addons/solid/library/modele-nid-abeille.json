@@ -1,0 +1,77 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "nid-abeille",
+  "title": "Pot à crayons nid d’abeille",
+  "category": "Bureau",
+  "description": "Alvéoles hexagonales jointives de hauteurs variées, à fond plein.",
+  "params": [
+    {
+      "name": "colonnes",
+      "label": "Colonnes",
+      "min": 1,
+      "max": 5,
+      "step": 1,
+      "default": 3,
+      "group": "Alvéoles"
+    },
+    {
+      "name": "rangees",
+      "label": "Rangées",
+      "min": 1,
+      "max": 4,
+      "step": 1,
+      "default": 2,
+      "group": "Alvéoles"
+    },
+    {
+      "name": "cellule",
+      "label": "Largeur d’une alvéole",
+      "min": 12,
+      "max": 45,
+      "step": 1,
+      "default": 24,
+      "unit": "mm",
+      "group": "Alvéoles"
+    },
+    {
+      "name": "hauteur",
+      "label": "Hauteur maxi",
+      "min": 30,
+      "max": 150,
+      "step": 1,
+      "default": 95,
+      "unit": "mm",
+      "group": "Alvéoles"
+    },
+    {
+      "name": "relief",
+      "label": "Écart de hauteurs",
+      "min": 0,
+      "max": 60,
+      "step": 5,
+      "default": 35,
+      "unit": "%",
+      "group": "Alvéoles"
+    },
+    {
+      "name": "paroi",
+      "label": "Paroi",
+      "min": 1,
+      "max": 3,
+      "step": 0.1,
+      "default": 1.6,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Fabrication"
+    }
+  ],
+  "defaults": {
+    "colonnes": 3,
+    "rangees": 2,
+    "cellule": 24,
+    "hauteur": 95,
+    "relief": 35,
+    "paroi": 1.6
+  },
+  "expression": "(\n  $c := $input.cellule; $t := $input.paroi; $H := $input.hauteur; $nc := $input.colonnes; $nr := $input.rangees;\n  $q := 1.7320508;\n  $R := ($c + $t) / $q;\n  $ro := ($c + 2 * $t) / $q;\n  $ri := $c / $q;\n  $cells := $map([0..($nc * $nr - 1)], function($k) { (\n    $i := $k % $nc; $j := $floor($k / $nc);\n    {\"x\": $i * 1.5 * $R, \"y\": ($j + ($i % 2) * 0.5) * $q * $R,\n     \"h\": $H * (1 - $input.relief / 100 * (($i * 2 + $j * 3) % 4) / 3)}\n  ) });\n  $cells := $append([], $cells);\n  {\"name\": \"pot-a-crayons\", \"model\": {\"parts\": [{\"name\": \"pot\", \"color\": \"#f2b134\", \"shape\": {\"difference\": [\n    {\"union\": $append([], $map($cells, function($e) { {\"extrude\": {\"shape\": {\"circle\": $ro, \"segments\": 6}, \"h\": $e.h}, \"at\": [$e.x, $e.y, 0]} }))},\n    {\"union\": $append([], $map($cells, function($e) { {\"extrude\": {\"shape\": {\"circle\": $ri, \"segments\": 6}, \"h\": $e.h}, \"at\": [$e.x, $e.y, $t]} }))}\n  ]}}]}}\n)"
+}

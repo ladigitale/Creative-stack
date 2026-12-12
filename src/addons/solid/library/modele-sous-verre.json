@@ -1,0 +1,90 @@
+{
+  "schema": "solid-parametric/1",
+  "id": "sous-verre",
+  "title": "Sous-verre à motif",
+  "category": "Cuisine",
+  "description": "Disque à bord relevé et motif creusé : anneaux, rayons ou alvéoles.",
+  "params": [
+    {
+      "name": "motif",
+      "label": "Motif",
+      "options": [
+        {
+          "value": "anneaux",
+          "label": "Anneaux"
+        },
+        {
+          "value": "rayons",
+          "label": "Rayons"
+        },
+        {
+          "value": "alveoles",
+          "label": "Alvéoles"
+        }
+      ],
+      "default": "alveoles",
+      "group": "Motif"
+    },
+    {
+      "name": "densite",
+      "label": "Densité du motif",
+      "min": 4,
+      "max": 20,
+      "step": 1,
+      "default": 9,
+      "group": "Motif"
+    },
+    {
+      "name": "profondeur",
+      "label": "Profondeur du motif",
+      "min": 0.6,
+      "max": 2.5,
+      "step": 0.1,
+      "default": 1.2,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Motif"
+    },
+    {
+      "name": "diametre",
+      "label": "Diamètre",
+      "min": 70,
+      "max": 120,
+      "step": 1,
+      "default": 95,
+      "unit": "mm",
+      "group": "Disque"
+    },
+    {
+      "name": "epaisseur",
+      "label": "Épaisseur",
+      "min": 3,
+      "max": 8,
+      "step": 0.5,
+      "default": 5,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Disque"
+    },
+    {
+      "name": "bord",
+      "label": "Largeur du bord",
+      "min": 2,
+      "max": 10,
+      "step": 0.5,
+      "default": 4,
+      "unit": "mm",
+      "decimals": 1,
+      "group": "Disque"
+    }
+  ],
+  "defaults": {
+    "motif": "alveoles",
+    "densite": 9,
+    "profondeur": 1.2,
+    "diametre": 95,
+    "epaisseur": 5,
+    "bord": 4
+  },
+  "expression": "(\n  $Ri := $input.diametre / 2 - $input.bord; $n := $input.densite; $p := $input.profondeur; $e := $input.epaisseur;\n  $z := $e - $p;\n  $q := 1.7320508;\n  $a := $Ri / ($n * 0.95);\n  $m := $ceil($Ri / ($a * 1.5)) + 1;\n  $hex := $filter($map([0..((2 * $m + 1) * (2 * $m + 1) - 1)], function($k) { (\n    $i := $k % (2 * $m + 1) - $m; $j := $floor($k / (2 * $m + 1)) - $m;\n    [$i * 1.5 * $a, ($j + ($abs($i) % 2) * 0.5) * $q * $a]\n  ) }), function($c) { $sqrt($c[0] * $c[0] + $c[1] * $c[1]) < $Ri - $a * 0.9 });\n  $creux := $input.motif = \"anneaux\"\n    ? $map([1..$n], function($k) { {\"difference\": [{\"circle\": $Ri * $k / $n}, {\"circle\": $Ri * ($k - 0.5) / $n}]} })\n    : $input.motif = \"rayons\"\n    ? [{\"intersection\": [{\"circle\": $Ri}, {\"union\": $map([0..(2 * $n - 1)], function($k) {\n        {\"polygon\": $append([[0, 0]], $map([$k - 0.25, $k + 0.25], function($u) { $polar($Ri * 1.2, $u * 180 / $n) }))} })}]}]\n    : $map($hex, function($c) { {\"circle\": $a * 0.82, \"segments\": 6, \"at\": $c} });\n  {\"name\": \"sous-verre\", \"model\": {\"segments\": 96, \"parts\": [{\"name\": \"sous-verre\", \"color\": \"#b5651d\", \"shape\": {\"difference\": [\n    {\"cylinder\": {\"h\": $e, \"r\": $input.diametre / 2}},\n    {\"extrude\": {\"shape\": {\"union\": $append([], $creux)}, \"h\": $p + 1}, \"at\": [0, 0, $z]}\n  ]}}]}}\n)"
+}
