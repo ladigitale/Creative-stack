@@ -52,6 +52,8 @@ GA B2 d2 | c2 A2 F2 | G6 |]
 
 `C D E` = do ré mi de l'octave du milieu, `c d e` une octave au-dessus, `C, D,` en dessous, `^F` dièse, `_B` bémol, `=F` bécarre ; durée en multiple de `L` (`A2`, `A/2`, `A3/2`), `z` silence, `[CEG]` accord, `|` barre, `|:` `:|` reprises, `"Am"` accord chiffré au-dessus, `w:` paroles sous la portée. Plusieurs voix : `V:1` puis `V:2`.
 
+En fin de lecture (sans `loop`), le composant réécrit `play: "false"` dans `control` : les boutons radio reviennent sur « Stop » et un nouveau clic relance depuis le début. Un changement de `tempo` pendant la lecture garde la position.
+
 ## Limites
 
 - Le tempo vient de la partition (`Q:` en ABC, indications MusicXML / MEI) ; Verovio signale en `warnings` ce qu'il n'a pas compris.
