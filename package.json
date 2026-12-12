@@ -63,6 +63,7 @@
   "scripts": {
     "dev": "vite --open demo/audio.html",
     "typecheck": "tsc --noEmit",
+    "vendor:typst": "node scripts/vendor-typst.mjs",
     "library:3d": "node src/addons/3d/library/generate.mjs",
     "catalog": "node scripts/build-catalog.mjs && node scripts/build-library.mjs",
     "build": "node scripts/build-catalog.mjs && node scripts/build-library.mjs && node scripts/build-addons.mjs",
@@ -112,6 +113,8 @@
   },
   "devDependencies": {
     "@huggingface/transformers": "4.3.0",
+    "@myriaddreamin/typst-ts-renderer": "0.7.0",
+    "@myriaddreamin/typst-ts-web-compiler": "0.7.0",
     "@supersoniks/concorde": "^7.0.1",
     "@types/node": "^24.5.2",
     "@types/three": "0.180.0",

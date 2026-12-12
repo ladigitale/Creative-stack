@@ -1,0 +1,54 @@
+{
+  "$schema": "../../../schemas/addon-manifest.schema.json",
+  "id": "typst",
+  "label": "Documents Typst (PDF)",
+  "description": "Documents mis en page avec Typst, compilés dans le navigateur (WebAssembly, chargé à la demande) : texte, titres, tableaux, formules, images, données d'un DataProvider ; aperçu des pages et PDF à télécharger (factures, attestations, affiches, fiches, étiquettes, rapports)",
+  "status": "experimental",
+  "enabledByDefault": true,
+  "requires": [],
+  "docs": "typst.md",
+  "examples": [],
+  "components": [
+    {
+      "name": "sonic-typst",
+      "description": "Document Typst compilé dans le navigateur (compilateur WebAssembly chargé à la demande) : data = texte Typst, ou source = DataProvider d'un texte, de {text} ou d'un fichier ouvert {url} (sonic-file-open accept=\".typ\") ; inputs = DataProvider des données, lues dans le document par la variable data (#data.nom, #for l in data.lignes [...], #table(..data.lignes.map(l => (l.nom, str(l.prix))).flatten())) ; files = DataProvider {\"logo.png\": url blob:|https:|data: ou {url} ou {text}} pour image(\"logo.png\"), csv(\"t.csv\"), read(…) ; aperçu des pages en image (preview, défaut vrai) ; PDF dans l'état (pdf {url blob:, name, mime, size}) pour sonic-media-download source=\"docState.pdf\" ; name = nom du PDF (défaut : titre du document) ; polices : Libertinus Serif (défaut), IBM Plex Sans (#set text(font: \"IBM Plex Sans\")), DejaVu Sans Mono (code), New Computer Modern Math (formules $…$) ; paquets @preview indisponibles ; recompile debounce ms après chaque changement ; tant que le texte ne compile pas, aperçu et PDF restent ceux de la dernière version valide (stale vrai) ; état {status idle|loading|compiling|ready|error, error (ligne, colonne : message), diagnostics [{severity, line, column, message, path}], warnings, title, pages, pdf, stale, ms, runs, engine, fonts}",
+      "props": {
+        "data": {
+          "type": "string",
+          "description": "Texte Typst"
+        },
+        "source": {
+          "type": "string",
+          "description": "DataProvider d'un texte, de {text} ou d'un fichier ouvert {url} (prioritaire sur data)"
+        },
+        "inputs": {
+          "type": "string",
+          "description": "DataProvider des données : variable data du document"
+        },
+        "files": {
+          "type": "string",
+          "description": "DataProvider {nom: url | {url} | {text}} : fichiers lisibles par image(), csv(), read()"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nom du PDF sans extension (défaut : titre du document)"
+        },
+        "preview": {
+          "type": "boolean",
+          "description": "Aperçu des pages (défaut vrai)"
+        },
+        "debounce": {
+          "type": "number",
+          "description": "Délai (ms) avant de recompiler après un changement (défaut 250)"
+        },
+        "label": {
+          "type": "string",
+          "description": "Texte alternatif de l'aperçu"
+        },
+        "out-data-provider": {
+          "type": "string"
+        }
+      }
+    }
+  ]
+}
