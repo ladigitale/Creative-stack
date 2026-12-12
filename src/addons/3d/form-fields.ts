@@ -35,6 +35,17 @@ function applyScalars(host: FormBindHost, data: Record<string, unknown>) {
   if ("damping" in data) host.damping = num(data.damping, 0, 1) ?? host.damping;
 }
 
+function sameAsset(a: FormBindHost["asset"], b: NonNullable<FormBindHost["asset"]>): boolean {
+  if (!a) return false;
+  return (
+    a.kind === b.kind &&
+    (a.url ?? "") === (b.url ?? "") &&
+    (a.glb ?? "") === (b.glb ?? "") &&
+    a.blob === b.blob &&
+    JSON.stringify(a.morphTargets ?? null) === JSON.stringify(b.morphTargets ?? null)
+  );
+}
+
 /** Asset / src → host ; retourne true si reload requis. */
 function applyAsset(
   host: FormBindHost,
@@ -43,7 +54,8 @@ function applyAsset(
   let reload = false;
   if ("asset" in data) {
     const a = parse.asset(data.asset);
-    if (a) {
+    // Un DP republié avec le même asset (état d'un autre composant) ne recharge pas la scène.
+    if (a && !sameAsset(host.asset, a)) {
       host.asset = a;
       reload = true;
     }

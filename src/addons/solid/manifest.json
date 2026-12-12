@@ -1,0 +1,27 @@
+{
+  "$schema": "../../../schemas/addon-manifest.schema.json",
+  "id": "solid",
+  "label": "Objets 3D à imprimer (solides)",
+  "description": "Objets 3D décrits en JSON (boîtes, cylindres, sphères, extrusions de formes 2D, de chemins ou d'un dessin SVG, révolutions, répétitions, union / différence / intersection / enveloppe) calculés en solides étanches par manifold-3d (WebAssembly) : volume, encombrement, fichiers STL et 3MF prêts à imprimer, GLB pour l'aperçu dans sonic-3d, coupe SVG pour la découpe laser ; recalculés en direct depuis un DataProvider",
+  "status": "experimental",
+  "enabledByDefault": true,
+  "requires": [],
+  "docs": "solid.md",
+  "examples": [],
+  "components": [
+    {
+      "name": "sonic-solid",
+      "description": "Solide paramétrique en millimètres, Z vers le haut : model (JSON) ou model-from (DataProvider du modèle, ou {model}, recalculé à chaque changement) ; nœuds 3D {box: [x, y, z], center} {sphere: r} {cylinder: {h, r | d | r1, r2, center}} {extrude: {shape, h, twist, scaleTop, center}} {revolve: {shape, degrees}} (profil : x = rayon, y = hauteur) {repeat: {node, count, step: [x, y, z], rotate: [x, y, z]}} {union | difference | intersection | hull: [nœuds]} {use: \"nomDeDefs\"} ; formes 2D {rect: [w, h], center} {circle: r} {polygon: [[x, y]…]} {path: \"M… Z\"} {svg: {fit: [w, h], colors: [...]}} (SVG de svg-from) {slice: {node, z}} {project: {node}} et opérations ; transformations sur tout nœud : scale, mirror, rotate ([x, y, z] degrés ; un nombre en 2D), at ([x, y, z] ; [x, y] en 2D), offset (2D, join round|square|miter|bevel), segments ; racine {parts: [{name, color, shape, at, rotate…}], defs, segments} ou un nœud seul ; svg-from (SVG en texte, {svg}, fichier .svg ouvert, état de sonic-sketch) ; section (hauteur z en mm ou project : coupe SVG en mm pour sonic-gcode svg-from) ; name (nom des fichiers) ; formats (stl 3mf) ; état {status idle|loading|working|ready|error, error (chemin du nœud fautif), warnings, volume mm³, area mm², size [x, y, z], bbox, triangles, genus, parts [{name, color, volume, triangles, size}], asset {kind: glb, url} et minDistance (aperçu : sonic-3d dataProvider = ce DataProvider, avec son propre out-data-provider), glb, stl, threemf, sectionFile (SonicMediaRef pour sonic-media-download), section {svg, width, height, area}, ms, runs, engine}",
+      "props": {
+        "model": { "type": "string" },
+        "model-from": { "type": "string" },
+        "svg-from": { "type": "string" },
+        "section": { "type": "string" },
+        "name": { "type": "string" },
+        "formats": { "type": "string" },
+        "debounce": { "type": "number" },
+        "out-data-provider": { "type": "string" }
+      }
+    }
+  ]
+}
