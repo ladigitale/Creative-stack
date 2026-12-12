@@ -47,7 +47,7 @@ const CASES = [
   { opts: { maxSide: 120, seed: 3, style: "illustration" as const }, sha: "d48a28087866185bf18ae2bdbd55ec9f3a9e86a8d5f90b2d6d99857511bbd675", run: illustrateImage },
   { opts: { maxSide: 120, seed: 3, style: "realiste" as const, optimizeMs: 0 }, sha: "f6b0a74773c870b21a20a6ec9e1ab1192f3ead59ead0cd8c4b368a24b8456589", run: illustrateImage },
   { opts: { maxSide: 120, seed: 3, style: "hachures" as const }, sha: "68b33a15303854e82dc0e00e2d52b2eefeb872553259749d6bfffc665368e31a", run: hatchImage },
-  { opts: { maxSide: 120, seed: 3, style: "aquarelle" as const }, sha: "04c8adce0fa7cf0ca4d1b35a85d243a58f8bf8bd2e836c64efb70d013b5b5542", run: watercolorImage },
+  { opts: { maxSide: 120, seed: 3, style: "aquarelle" as const }, sha: "fedae8b42bde40b722c3e2de2406961f35765d67329dccb3bf6c03e42f70c07e", run: watercolorImage },
 ];
 
 /** Faux Worker : exécute le script généré dans une portée isolée, de façon asynchrone. */

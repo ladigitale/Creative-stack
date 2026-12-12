@@ -59,7 +59,7 @@ describe("watercolorImage (aquarelle : lavis transparents superposés)", () => {
 
   it("papier en tuiles, puis lavis en Produit à pleine opacité (la transparence est dans la couleur), gardés en traits, dans le cadre", () => {
     expect(r.strokes[0]).toMatchObject({ reset: true, tool: "paint", blend: "normal", flatten: false, pressure: false, color: AQUARELLE_PAPER, hardness: 1, opacity: 1 });
-    expect(names).toEqual(["papier", "lavis clair", "lavis moyen", "lavis foncé", "accents", ...(names.includes("fleurs") ? ["fleurs"] : []), "bords", "granulation", "détails"]);
+    expect(names).toEqual(["papier", "lavis de fond", "lavis moyen", "lavis foncé", "accents", ...(names.includes("fleurs") ? ["fleurs"] : []), "bords", "granulation", "détails", "rehauts"]);
     const w = washes(r);
     expect(w.length).toBeGreaterThan(10);
     for (const s of played(r)) {
@@ -86,8 +86,10 @@ describe("watercolorImage (aquarelle : lavis transparents superposés)", () => {
       const p = played(r).slice(starts[li], starts[li] + r.layers[li].strokes).filter((t) => t.brush.blend === "multiply" && !t.brush.pressure);
       return p.reduce((a, t) => a + lumHex(t.brush.color), 0) / Math.max(1, p.length);
     };
-    expect(r.layers[at("lavis clair")].strokes).toBeGreaterThan(0);
-    expect(meanLum(at("lavis clair"))).toBeGreaterThan(meanLum(at("lavis foncé")) - 0.05);
+    expect(r.layers[at("lavis de fond")].strokes).toBeGreaterThan(0);
+    // Lavis de fond : un ton clair (il ne descend qu'à mi-valeur) ; le foncé vient des couches suivantes.
+    expect(meanLum(at("lavis de fond"))).toBeGreaterThan(0.6);
+    expect(r.layers[at("lavis foncé")].strokes + r.layers[at("accents")].strokes).toBeGreaterThan(0);
     // Papier en réserve : le fond clair (en haut à gauche) reste proche du papier, le bas à droite est foncé.
     const p = r.preview!;
     const mean = (x0: number, x1: number, y0: number, y1: number) => {
@@ -165,8 +167,13 @@ describe("watercolorImage (aquarelle : lavis transparents superposés)", () => {
     for (const s of washes(simp).filter((t) => t.brush.pressure)) {
       for (let i = 0; i < s.pts.length; i += 3) expect(Math.hypot(s.pts[i] * ks - 80, s.pts[i + 1] * ks - 50)).toBeLessThan(31);
     }
+    // Garder : le fond est peint aussi (des lavis hors du disque).
     const keep = watercolorImage(scene(), { maxSide: 160, seed: 5, backgroundMode: "garder", mask });
-    expect(washes(keep).length).toBeGreaterThan(washes(ret).length);
+    const kk = 160 / keep.width;
+    expect(washes(keep).some((s) => { for (let i = 0; i < s.pts.length; i += 3) if (Math.hypot(s.pts[i] * kk - 80, s.pts[i + 1] * kk - 50) > 40) return true; return false; })).toBe(true);
+    // Retirer : pinceaux à l'échelle du sujet (plus fins que sur tout le cadre).
+    const rad = (x: typeof ret, n: string) => (x.layers.find((l) => (l as { name?: string }).name === n) as { radius: number }).radius;
+    expect(rad(ret, "lavis moyen")).toBeLessThan(rad(keep, "lavis moyen"));
   });
 
   it("export SVG réaliste : lavis nets en tracés, en Produit, sous le plafond d'empreintes", () => {
@@ -177,10 +184,51 @@ describe("watercolorImage (aquarelle : lavis transparents superposés)", () => {
     expect(svg.length).toBeLessThan(2_000_000);
   });
 
+  it("lavis de fond : de larges bandes horizontales (ciel, sol), pas une mosaïque de flaques", () => {
+    // Sol texturé (bruit léger) qui fonce vers le bas : quelques grands serpentins horizontaux le couvrent.
+    const w = 200, h = 150, data = new Uint8ClampedArray(w * h * 4);
+    let s0 = 11;
+    const rnd = () => { s0 = (s0 * 16807) % 2147483647; return s0 / 2147483647; };
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4, v = (y < h * 0.3 ? 225 : 170 - (y / h) * 50) + (rnd() - 0.5) * 18;
+      data[i] = v; data[i + 1] = v * 0.97; data[i + 2] = v * 0.9; data[i + 3] = 255;
+    }
+    const g = watercolorImage({ width: w, height: h, data }, { maxSide: 200, seed: 4, detail: 0.8 });
+    const at = g.layers.findIndex((l) => (l as { name?: string }).name === "lavis de fond");
+    const start = g.layers.slice(0, at).reduce((a, l) => a + l.strokes, 0);
+    const band = played(g).slice(start, start + g.layers[at].strokes);
+    expect(band.length).toBeGreaterThan(0);
+    // Les bandes vont d'un bord à l'autre (au moins 80 % de la largeur).
+    const span = (t: (typeof band)[number]) => { const xs = t.pts.filter((_, i) => i % 3 === 0); return Math.max(...xs) - Math.min(...xs); };
+    expect(Math.max(...band.map(span))).toBeGreaterThan(g.width * 0.8);
+    // Peu de flaques au total sur ce sol : pas de mosaïque.
+    expect(washes(g).filter((t) => !t.brush.pressure && !t.brush.scatter).length).toBeLessThan(80);
+  });
+
+  it("deux teintes voisines : la flaque ne grise pas la plus claire ; rehauts : un reflet clair rendu au papier", () => {
+    // Moitié bleu-vert, moitié pêche ; un petit reflet blanc dans un carré sombre.
+    const w = 200, h = 150, data = new Uint8ClampedArray(w * h * 4);
+    for (let y = 0; y < h; y++) for (let x = 0; x < w; x++) {
+      const i = (y * w + x) * 4;
+      let c = x < w / 2 ? [40, 160, 150] : [243, 187, 155];
+      if (x > 120 && x < 180 && y > 90 && y < 140) c = Math.hypot(x - 150, y - 115) < 4 ? [250, 248, 240] : [30, 30, 35];
+      data[i] = c[0]; data[i + 1] = c[1]; data[i + 2] = c[2]; data[i + 3] = 255;
+    }
+    const t = watercolorImage({ width: w, height: h, data }, { maxSide: 200, seed: 2, detail: 0.8, preview: true });
+    const p = t.preview!;
+    const px = (fx: number, fy: number) => { const i = (Math.round(fy * p.height) * p.width + Math.round(fx * p.width)) * 4; return [p.data[i], p.data[i + 1], p.data[i + 2]]; };
+    const peach = px(0.75, 0.3);
+    expect(peach[0]).toBeGreaterThan(peach[1] + 20);
+    expect(peach[0]).toBeGreaterThan(220);
+    const hi = played(t).filter((s) => s.brush.blend === "normal" && lumHex(s.brush.color) > 0.8 && (s.brush.size as number) < 40);
+    expect(hi.length).toBeGreaterThan(0);
+    expect(px(150 / 200, 115 / 150)[1]).toBeGreaterThan(px(130 / 200, 130 / 150)[1] + 60);
+  });
+
   it("runPainterly et les réglages du peintre connaissent la manière", () => {
     const out = runPainterly(scene(), { style: "aquarelle", maxSide: 100 });
     expect(JSON.parse(out.doc).strokes[0]).toMatchObject({ flatten: false, color: AQUARELLE_PAPER });
-    expect(out.layers.map((l) => (l as { name?: string }).name)).toContain("lavis clair");
+    expect(out.layers.map((l) => (l as { name?: string }).name)).toContain("lavis de fond");
     expect(readPainterlyOptions({ style: "aquarelle" })).toEqual({ style: "aquarelle" });
   });
 });
