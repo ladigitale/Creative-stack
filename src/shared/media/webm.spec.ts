@@ -61,5 +61,8 @@ describe("extensionFor : autres formats", () => {
     expect(["image/svg+xml", "image/svg+xml;charset=utf-8", "application/json", "text/plain", "application/pdf", "audio/mpeg", "image/avif", "model/gltf-binary", "application/x-inconnu", ""].map(extensionFor))
       .toEqual(["svg", "svg", "json", "txt", "pdf", "mp3", "avif", "glb", "bin", "webm"]);
   });
+  it("archive ZIP (export de sonic-capture-set)", () => {
+    expect(["application/zip", "application/x-zip-compressed"].map(extensionFor)).toEqual(["zip", "zip"]);
+  });
 });
 
