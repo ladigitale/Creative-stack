@@ -151,11 +151,12 @@ describe("résultats", () => {
 
 type Call = { op: "load" | "drop" | "query"; name?: string; input?: TableInput; sql?: string };
 
-function fakeEngine(calls: Call[], opts: { slow?: number } = {}): SqlEngine {
+function fakeEngine(calls: Call[], opts: { slow?: number; failLoad?: string } = {}): SqlEngine {
   const tables = new Map<string, Record<string, unknown>[]>();
   return {
     async load(name, input) {
       calls.push({ op: "load", name, input });
+      if (name === opts.failLoad) throw new Error("Failed to fetch");
       const rows = input.kind === "rows" ? input.rows : [{ texte: input.kind === "text" ? input.text : "" }];
       tables.set(name, rows);
       return { rows: rows.length, columns: Object.keys(rows[0] ?? {}).map((k) => ({ name: k, type: "VARCHAR" })) };
@@ -169,6 +170,7 @@ function fakeEngine(calls: Call[], opts: { slow?: number } = {}): SqlEngine {
       if (opts.slow) await new Promise((r) => setTimeout(r, opts.slow));
       if (/boum/.test(sql)) throw new Error("Error: Binder Error: colonne inconnue\n    at x");
       const m = /FROM (\w+)/.exec(sql);
+      if (m && !tables.has(m[1])) throw new Error(`Catalog Error: Table with name ${m[1]} does not exist!`);
       const rows = (m && tables.get(m[1])) || [];
       return { columns: [{ name: "a", type: "INTEGER" }], rows: rows.slice(0, maxRows), count: Math.min(rows.length, maxRows), truncated: rows.length > maxRows };
     },
@@ -178,7 +180,7 @@ function fakeEngine(calls: Call[], opts: { slow?: number } = {}): SqlEngine {
 
 const wait = (ms = 80) => new Promise((r) => setTimeout(r, ms));
 
-async function mount(attrs: Record<string, string | boolean | number>, calls: Call[], opts?: { slow?: number }): Promise<SonicSql> {
+async function mount(attrs: Record<string, string | boolean | number>, calls: Call[], opts?: { slow?: number; failLoad?: string }): Promise<SonicSql> {
   setSqlEngineFactory(async () => fakeEngine(calls, opts));
   const el = document.createElement("sonic-sql") as SonicSql;
   for (const [k, v] of Object.entries(attrs)) {
@@ -277,6 +279,14 @@ describe("sonic-sql", () => {
     expect(el.stateValue.status).toBe("ready");
     expect(el.stateValue.tables.f).toMatchObject({ rows: 0, error: null, empty: true });
     expect(calls.some((c) => c.op === "load" && c.name === "f")).toBe(false);
+  });
+
+  it("une table qui n'a pas pu se charger est nommée dans l'erreur", async () => {
+    const calls: Call[] = [];
+    const el = await mount({ tables: "{\"co2\": {\"rows\": [{\"a\": 1}]}, \"f\": \"sqlFichierVide2\"}", query: "SELECT * FROM co2" }, calls, { failLoad: "co2" });
+    expect(el.stateValue.status).toBe("error");
+    expect(el.stateValue.error).toBe("table co2 : chargement impossible (Failed to fetch)");
+    expect(el.stateValue.tables.co2.error).toMatch(/Failed to fetch/);
   });
 
   it("en mode manuel, n'exécute que sur control", async () => {
