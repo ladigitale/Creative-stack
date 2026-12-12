@@ -585,6 +585,16 @@
     "@types/geojson" "^7946.0.16"
     pbf "^5.1.2"
 
+"@myriaddreamin/typst-ts-renderer@0.7.0":
+  version "0.7.0"
+  resolved "https://registry.yarnpkg.com/@myriaddreamin/typst-ts-renderer/-/typst-ts-renderer-0.7.0.tgz#0d4a2de70ba2ff8fce6165c8e9447254f281c78c"
+  integrity sha512-3sXIGxZn9MufPrPn6251DeuLf2FIEILYNzY5lX0XOJmaIYqgvQ3qpfqkCjgQD+splBvt5R1N3BuuNFrZKsHhMw==
+
+"@myriaddreamin/typst-ts-web-compiler@0.7.0":
+  version "0.7.0"
+  resolved "https://registry.yarnpkg.com/@myriaddreamin/typst-ts-web-compiler/-/typst-ts-web-compiler-0.7.0.tgz#f6d9e8ebe419e8948df0f30446fb75ac5f3a57be"
+  integrity sha512-nMwMcfOBy5pABPDuVM7/u8425SxhPUM+OJe6daqqgVOT3+neCTz4JKwx2L8XasfEHTNvd0cUI07LR9q5ADo7Gw==
+
 "@napi-rs/wasm-runtime@1.2.6":
   version "1.2.6"
   resolved "https://registry.yarnpkg.com/@napi-rs/wasm-runtime/-/wasm-runtime-1.2.6.tgz#bc856c4ab60cd9c6c8e4432b5d6f50ceba0ca8f4"
