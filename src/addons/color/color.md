@@ -80,3 +80,20 @@ Une seule couleur choisie, une interface lisible et harmonieuse. `sonic-theme-co
 | `color-scheme` | `dark` ou `light` |
 
 Les contrastes sont vérifiés par les tests sur un jeu de fonds (noir, blanc, gris, primaires, pastels, sombres saturés), dans les deux modes et les quatre règles. Fonctions pures exportées : `deriveTheme({ base, mode, rule })` (résultat : `mode`, `base` effectif, `vars`, `ratios`), `contrastRatio(a, b)`, `luminance(hex)`. Pour un outil de dessin, `deriveTheme` donne aussi les couleurs de l'interface (barres, boutons, états) à partir du fond de la toile.
+
+## Texte lisible sur un fond (`$contrastColor`, `$contrastRatio`)
+
+Dans toute expression JSONata (`sonic-jsonata`, réducteurs de `sonic-store`), l'équivalent de la fonction CSS
+`contrast-color()`, qui n'existe pas encore dans tous les navigateurs :
+
+- `$contrastColor(fond)` : `#000000` ou `#ffffff`, le plus contrasté sur `fond` ;
+- `$contrastColor(fond, ["#d7f23f", "#3b2a8c"], 4.5)` : la première couleur de la liste qui atteint le rapport
+  minimal (défaut 4,5, WCAG AA ; 7 pour AAA ; 3 pour un grand titre), sinon la plus contrastée de la liste ;
+- `$contrastRatio(a, b)` : rapport de contraste WCAG (1 à 21, deux décimales).
+
+Couleurs acceptées : `#rgb`, `#rrggbb`, `#rrggbbaa` (alpha ignoré), `rgb(r, g, b)`.
+
+```json
+{ "tagName": "sonic-jsonata", "attributes": { "inputProvider": "carte", "outputProvider": "style",
+  "expression": "{\"fond\": couleur, \"texte\": $contrastColor(couleur), \"lisible\": $contrastRatio(couleur, \"#ffffff\") >= 4.5}" } }
+```

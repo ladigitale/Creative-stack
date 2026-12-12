@@ -1,6 +1,7 @@
 /**
  * Fonctions JSONata ajoutées par la creative-stack (portées de Concorde visual-stack) :
- * `$cosine(a, b)`, `$rankBySimilarity(items, vectors, query, topN?, minScore?)`, `$mediaUrl(ref)`.
+ * `$cosine(a, b)`, `$rankBySimilarity(items, vectors, query, topN?, minScore?)`, `$mediaUrl(ref)`,
+ * `$contrastColor(fond, candidates?, min?)`, `$contrastRatio(a, b)`.
  *
  * Concorde 5.x n'offre pas de point d'extension pour les fonctions de `sonic-jsonata`.
  * Deux usages :
@@ -12,6 +13,7 @@ import type { Expression } from "jsonata";
 import { toMediaUrl } from "./mediaRef";
 import { cosine, rankBySimilarity } from "./similarity";
 import { registerAlgoHelpers } from "./algo/jsonata";
+import { contrastColor, contrastRatio } from "./contrast";
 
 export function registerCreativeJsonataHelpers(expression: Expression): Expression {
   expression.registerFunction("cosine", (a: unknown, b: unknown) => cosine(a, b));
@@ -27,6 +29,11 @@ export function registerCreativeJsonataHelpers(expression: Expression): Expressi
       ),
   );
   expression.registerFunction("mediaUrl", (value: unknown) => toMediaUrl(value));
+  // texte lisible sur un fond (WCAG), comme CSS contrast-color() : src/addons/color/color.md
+  expression.registerFunction("contrastColor", (bg: unknown, candidates?: unknown, min?: unknown) =>
+    contrastColor(String(bg ?? ""), candidates as string[] | string | null, Number.isFinite(Number(min)) && min !== undefined && min !== null ? Number(min) : 4.5),
+  );
+  expression.registerFunction("contrastRatio", (a: unknown, b: unknown) => Math.round(contrastRatio(String(a ?? ""), String(b ?? "")) * 100) / 100);
   // algorithmes de jeu ($gridPath, $genMaze, $roll…) : src/addons/interactive/algo.md
   registerAlgoHelpers(expression);
   return expression;

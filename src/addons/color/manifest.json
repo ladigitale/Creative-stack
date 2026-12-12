@@ -2,7 +2,7 @@
   "$schema": "../../../schemas/addon-manifest.schema.json",
   "id": "color",
   "label": "Palettes d'harmonie",
-  "description": "Palettes calculées selon une règle de théorie des couleurs (monochrome, analogue, complémentaire, complémentaire divisée, triade, rectangle, carré) en OKLCH : clarté perçue homogène, couleurs ramenées dans le gamut sRGB ; pastilles cliquables qui envoient la couleur choisie à un store",
+  "description": "Palettes calculées selon une règle de théorie des couleurs (monochrome, analogue, complémentaire, complémentaire divisée, triade, rectangle, carré) en OKLCH : clarté perçue homogène, couleurs ramenées dans le gamut sRGB ; pastilles cliquables qui envoient la couleur choisie à un store ; en JSONata, $contrastColor(fond, candidates?, min?) et $contrastRatio(a, b) (texte lisible WCAG, comme CSS contrast-color())",
   "status": "experimental",
   "enabledByDefault": true,
   "requires": [],

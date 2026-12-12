@@ -18,21 +18,9 @@ export const THEME_RULES: readonly ThemeRule[] = ["split", "complementary", "ana
 const clamp = (v: number, lo: number, hi: number) => Math.max(lo, Math.min(hi, v));
 const mod360 = (h: number) => ((h % 360) + 360) % 360;
 const lerp = (a: number, b: number, t: number) => a + (b - a) * t;
-const lin = (u: number) => (u <= 0.04045 ? u / 12.92 : ((u + 0.055) / 1.055) ** 2.4);
-
-/** Luminance relative WCAG d'un `#rrggbb` (0 si invalide). */
-export function luminance(hex: string): number {
-  const c = parseHex(hex);
-  if (!c) return 0;
-  const [r, g, b] = c.map(lin);
-  return 0.2126 * r + 0.7152 * g + 0.0722 * b;
-}
-
-/** Rapport de contraste WCAG entre deux couleurs (1..21). */
-export function contrastRatio(a: string, b: string): number {
-  const la = luminance(a), lb = luminance(b);
-  return (Math.max(la, lb) + 0.05) / (Math.min(la, lb) + 0.05);
-}
+/** Luminance et contraste WCAG : partagés avec `$contrastColor` / `$contrastRatio` (src/shared/contrast.ts). */
+export { luminance, contrastRatio } from "../../shared/contrast";
+import { contrastRatio } from "../../shared/contrast";
 
 /** La couleur, éclaircie (`dir` 1) ou assombrie (`dir` −1) par pas de 0,01 de clarté jusqu'au contraste voulu sur `bg`. */
 function reach(o: Oklch, bg: string, min: number, dir: 1 | -1): string {
