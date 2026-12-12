@@ -1,6 +1,6 @@
 import { describe, expect, it } from "vitest";
 import "./index";
-import { readStretchSettings, stretchParams, type SonicStretch } from "./stretch";
+import { flag, readStretchSettings, stretchParams, type SonicStretch } from "./stretch";
 
 describe("sonic-stretch", () => {
   it("est enregistré et expose un état initial", () => {
@@ -13,6 +13,14 @@ describe("sonic-stretch", () => {
       rate: 8, semitones: -36, formant: true, loop: true, loopStart: 0, loopEnd: 4, gain: 4,
     });
     expect(readStretchSettings({ rate: "vite", formant: "oui" })).toEqual({});
+  });
+
+  it("valeurs écrites par un bouton : chaînes et tableau à un élément", () => {
+    expect(flag("true")).toBe(true);
+    expect(flag(["false"])).toBe(false);
+    expect(flag(["true", "false"])).toBeUndefined();
+    expect(flag("oui")).toBeUndefined();
+    expect(readStretchSettings({ rate: ["0.5"], formant: "true", loop: ["1"] })).toEqual({ rate: 0.5, formant: true, loop: true });
   });
 
   it("stretchParams : boucle bornée au son, désactivée sans loop", () => {

@@ -5,7 +5,7 @@ import { isAudioSink, type SonicAudioSource } from "../../shared/audio/contracts
 import { listenDp } from "../../shared/audio/dp";
 import { AudioEngine, AudioRoute, resolveAudioElement } from "../../shared/audio/engine";
 import { SampleBank } from "../../shared/audio/samples";
-import { bool, num } from "../../shared/media/control";
+import { num } from "../../shared/media/control";
 import { loadStretch, type StretchNode } from "./stretch-engine";
 
 const tagName = "sonic-stretch";
@@ -41,17 +41,35 @@ export type StretchState = {
   settings: StretchSettings;
 };
 
+/** Valeur écrite par un bouton ou un formulaire : tableau à un élément déballé. */
+function one(v: unknown): unknown {
+  return Array.isArray(v) && v.length === 1 ? v[0] : v;
+}
+
+/** Booléen d'un DP : true/false, ou "true"/"false" et "1"/"0" écrits par un bouton (sonic-button value). */
+export function flag(v: unknown): boolean | undefined {
+  const x = one(v);
+  if (typeof x === "boolean") return x;
+  if (x === "true" || x === "1" || x === 1) return true;
+  if (x === "false" || x === "0" || x === 0) return false;
+  return undefined;
+}
+
+function n(v: unknown, min: number, max: number): number | undefined {
+  return num(one(v), min, max);
+}
+
 /** Lit les réglages du DP `control` (clés absentes ou invalides ignorées), valeurs bornées. */
 export function readStretchSettings(v: unknown): Partial<StretchSettings> {
   const c = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
   const o: Partial<StretchSettings> = {};
-  const rate = num(c.rate, 0.05, 8); if (rate !== undefined) o.rate = rate;
-  const st = num(c.semitones, -36, 36); if (st !== undefined) o.semitones = st;
-  const formant = bool(c.formant); if (formant !== undefined) o.formant = formant;
-  const loop = bool(c.loop); if (loop !== undefined) o.loop = loop;
-  const ls = num(c.loopStart, 0, 86400); if (ls !== undefined) o.loopStart = ls;
-  const le = num(c.loopEnd, 0, 86400); if (le !== undefined) o.loopEnd = le;
-  const gain = num(c.gain, 0, 4); if (gain !== undefined) o.gain = gain;
+  const rate = n(c.rate, 0.05, 8); if (rate !== undefined) o.rate = rate;
+  const st = n(c.semitones, -36, 36); if (st !== undefined) o.semitones = st;
+  const formant = flag(c.formant); if (formant !== undefined) o.formant = formant;
+  const loop = flag(c.loop); if (loop !== undefined) o.loop = loop;
+  const ls = n(c.loopStart, 0, 86400); if (ls !== undefined) o.loopStart = ls;
+  const le = n(c.loopEnd, 0, 86400); if (le !== undefined) o.loopEnd = le;
+  const gain = n(c.gain, 0, 4); if (gain !== undefined) o.gain = gain;
   return o;
 }
 
@@ -430,17 +448,17 @@ export class SonicStretch extends LitElement implements SonicAudioSource {
           this.applySettings();
         }
         // Commandes : seulement quand leur valeur change (le DP garde ses clés).
-        if (c.time !== prev.time) {
-          const t = num(c.time, 0, 86400);
+        const t = n(c.time, 0, 86400);
+        const pos = n(c.position, 0, 1);
+        if (t !== n(prev.time, 0, 86400)) {
           if (t !== undefined) this.seek(t);
-        } else if (c.position !== prev.position) {
-          const p = num(c.position, 0, 1);
-          if (p !== undefined) this.seek(p * this.state.duration);
+        } else if (pos !== n(prev.position, 0, 1)) {
+          if (pos !== undefined) this.seek(pos * this.state.duration);
         }
-        if (c.play !== prev.play) {
-          const p = bool(c.play);
-          if (p === true) this.play();
-          else if (p === false) this.pause();
+        const play = flag(c.play);
+        if (play !== flag(prev.play)) {
+          if (play === true) this.play();
+          else if (play === false) this.pause();
         }
       }),
     );

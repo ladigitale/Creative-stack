@@ -64,7 +64,7 @@ Pas d'AudioWorklet : deux copies du son (normale et inversée), une source à la
 | `formant` | Garde le timbre d'une voix transposée (évite l'effet « dessin animé ») |
 | `loop`, `loop-start`, `loop-end` | Boucle (s ; fin 0 = fin du son) |
 | `gain`, `output` | Volume ; `master` (défaut), `none` ou `#id` d'un effet / analyseur / enregistreur |
-| `control` | DP : réglages ci-dessus (`rate`, `semitones`, `formant`, `loop`, `loopStart`, `loopEnd`, `gain`, prioritaires sur les attributs) et commandes `play` (booléen), `position` (0..1) ou `time` (s) |
+| `control` | DP : réglages ci-dessus (`rate`, `semitones`, `formant`, `loop`, `loopStart`, `loopEnd`, `gain`, prioritaires sur les attributs) et commandes `play` (booléen), `position` (0..1) ou `time` (s). Les booléens acceptent aussi `"true"` / `"false"` et les valeurs à un élément écrites par des `sonic-button` (`radio`, `name="play"`, `value="true"`) |
 
 Les commandes ne s'appliquent que quand leur valeur change : un DataProvider qui garde `position: 0.5` ne ramène pas la lecture à la moitié à chaque réglage. Pour relancer le même saut, passer par une autre valeur (ou `time`). À la fin du son (sans boucle), la lecture s'arrête ; `play` repart du début.
 
