@@ -25,7 +25,7 @@ Le micro (`sonic-mic`) est dans l'addon `audio`.
 | `sonic-color-tracker` | Suivi d'un objet par sa couleur, sans modèle (balle, gant, carton coloré) |
 | `sonic-media-start` | Bouton d'invite qui démarre caméra / micro / vidéo, affiche un refus |
 | `sonic-media-recorder` | Export vidéo d'un shader, d'une caméra ou d'une vidéo, avec le son |
-| `sonic-video-export` | Export vidéo image par image (WebCodecs, WebM VP9 / VP8) : temps fixe, hors temps réel (image exacte) ou temps réel avec le son |
+| `sonic-video-export` | Export vidéo image par image (WebCodecs, WebM VP9 / VP8 ou MP4 H.264) : temps fixe, hors temps réel (image exacte) ou temps réel avec le son |
 | `sonic-media-download` | Lien de téléchargement d'une prise, d'une photo ou d'un export |
 
 ## `sonic-camera`
@@ -389,7 +389,7 @@ Export = SonicMediaRef `{ url, mime, durS, size, width, height }` (WebM VP9/Opus
 
 ## `sonic-video-export` : export vidéo image par image
 
-Encode une source d'images avec WebCodecs (`VideoEncoder`, et `AudioEncoder` pour le son) et l'assemble en fichier WebM dans la page (muxer intégré, sans dépendance ni service). Contrairement à `sonic-media-recorder` (qui filme le canvas tel qu'il s'affiche), il peut produire une vidéo **à cadence fixe**, et même **hors temps réel** : chaque image correspond exactement à l'instant n / fps, quelle que soit la lenteur du rendu.
+Encode une source d'images avec WebCodecs (`VideoEncoder`, et `AudioEncoder` pour le son) et l'assemble dans la page : en WebM (défaut, muxer intégré, sans dépendance) ou en MP4 (`container="mp4"`, voir plus bas). Rien n'est envoyé à un service. Contrairement à `sonic-media-recorder` (qui filme le canvas tel qu'il s'affiche), il peut produire une vidéo **à cadence fixe**, et même **hors temps réel** : chaque image correspond exactement à l'instant n / fps, quelle que soit la lenteur du rendu.
 
 ```json
 [
@@ -431,12 +431,15 @@ Encode une source d'images avec WebCodecs (`VideoEncoder`, et `AudioEncoder` pou
 | `bitrate` (6 000 000) | Débit vidéo en bits/s (son : 128 kb/s) |
 | `keyframe-every` (2) | Secondes entre images clés |
 | `max-mb` (200) | Taille maximale : au-delà, l'export s'arrête, garde ce qui est fait et le dit dans `error` |
+| `container` | `webm` (défaut) ou `mp4` (voir plus bas) |
 | `filename` | Nom proposé dans `file.name` (`sonic-media-download` garde son propre `filename`) |
 | `control` | DP de pilotage, compteurs `{ start, stop, cancel, toggle }` |
 | `for` | Ids des boutons dont le clic lance `toggle` |
 | `target`, `type` | Store qui reçoit l'action de fin (`video:done` par défaut) |
 
-État (`<id>State` ou `out-data-provider`) : `{ status, error, warning, supported, allowed, active, encoding, mode, frames, seconds, progress, codec, width, height, bytes, audio, file }`. `active` : capture en cours ; `encoding` : capture puis finalisation ; `progress` : 0..1 quand la durée est connue, sinon `null` ; `codec` : `vp09.00.10.08` ou `vp8` ; `audio` : piste son enregistrée ; `warning` : avertissement non bloquant (son non capturé), à montrer au bon moment (toast) ; `file` : `{ url (blob:), name, type: "video/webm", mime, size }`, à brancher tel quel sur `sonic-media-download source="<id>State.file"`. Chaque nouvel export libère l'URL du précédent ; `cancel` abandonne sans toucher au fichier précédent. Action de fin : `{ type: "video:done", payload: { file, frames, seconds, codec, width, height, audio, error } }`.
+**MP4 (`container="mp4"`).** Pour un fichier que tout lit : iPhone, messageries, réseaux sociaux, logiciels de montage. Images en H.264 (`avc1.640028`, puis 5.1, Main, Baseline selon la taille et le navigateur ; repli VP9), son en AAC si le navigateur l'encode (sinon Opus, que les lecteurs récents lisent aussi), fichier « fast start » (index en tête : lecture avant la fin du téléchargement). Le rangement des paquets est fait par Mediabunny (MPL-2.0, version épinglée, chargé depuis jsDelivr au premier export MP4 de la page ; s'il ne se charge pas, `status: error` le dit). Un navigateur sans encodeur VP9 ni VP8 (Safari) passe de lui-même en MP4 même avec `container="webm"`, et `warning` le signale.
+
+État (`<id>State` ou `out-data-provider`) : `{ status, error, warning, supported, allowed, active, encoding, mode, frames, seconds, progress, codec, container, width, height, bytes, audio, file }`. `active` : capture en cours ; `encoding` : capture puis finalisation ; `progress` : 0..1 quand la durée est connue, sinon `null` ; `codec` : `vp09.00.10.08`, `vp8`, `avc1.640028`… ; `container` : `webm` ou `mp4` ; `audio` : piste son enregistrée ; `warning` : avertissement non bloquant (son non capturé), à montrer au bon moment (toast) ; `file` : `{ url (blob:), name, type: "video/webm" ou "video/mp4", mime, size }`, à brancher tel quel sur `sonic-media-download source="<id>State.file"`. Chaque nouvel export libère l'URL du précédent ; `cancel` abandonne sans toucher au fichier précédent. Action de fin : `{ type: "video:done", payload: { file, frames, seconds, codec, container, width, height, audio, error } }`.
 
 ### À savoir
 

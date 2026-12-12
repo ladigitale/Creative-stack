@@ -468,7 +468,7 @@
     },
     {
       "name": "sonic-video-export",
-      "description": "Export vidéo image par image (WebCodecs VP9, repli VP8, fichier WebM) d'une source d'images source=\"#id\" (sonic-shader, sonic-3d, sonic-2d, sonic-camera, sonic-video…) ; mode=\"frames\" (défaut : horodatage fixe image n = n/fps, capture au rythme réel du rendu, jamais plus vite que fps ; si le rendu est lent la vidéo paraît accélérée), \"offline\" (rendu hors temps réel, vidéo exacte : pendant la capture le temps de la page est virtuel — requestAnimationFrame, performance.now, Date.now — et avance de exactement 1/fps par image ; sonic-shader, sonic-3d, sonic-2d, sonic-clock + sonic-timeline, sonic-animate suivent sans réglage ; l'écran n'est plus en temps réel pendant l'export ; pas de son ; caméra, vidéo, setTimeout/setInterval et animations CSS restent en temps réel ; une seule capture offline à la fois par page) ou \"live\" (horodatage réel ; seul mode avec son : audio-source=\"master|#id|none\", défaut none, Opus) ; arrêt automatique après duration (s) ou frames ; pilotage control {start, stop, cancel, toggle} (compteurs) ou for=\"idBouton\" (toggle) ; état <id>State {status, error, warning (non bloquant : son non capturé…), supported, allowed, active (capture), encoding, mode, frames, seconds, progress (0..1 ou null), codec, width, height, bytes, audio (piste son présente), file {url blob:, name, type: \"video/webm\", mime, size}} ; file se branche sur sonic-media-download source=\"<id>State.file\" ; action {type: \"video:done\", payload: {file, frames, seconds, codec, width, height, audio, error}} vers target ; dépassement de max-mb : export arrêté, fichier gardé, error renseignée",
+      "description": "Export vidéo image par image (WebCodecs ; fichier WebM VP9 / VP8, ou MP4 H.264 avec container=\"mp4\") d'une source d'images source=\"#id\" (sonic-shader, sonic-3d, sonic-2d, sonic-camera, sonic-video…) ; mode=\"frames\" (défaut : horodatage fixe image n = n/fps, capture au rythme réel du rendu, jamais plus vite que fps ; si le rendu est lent la vidéo paraît accélérée), \"offline\" (rendu hors temps réel, vidéo exacte : pendant la capture le temps de la page est virtuel — requestAnimationFrame, performance.now, Date.now — et avance de exactement 1/fps par image ; sonic-shader, sonic-3d, sonic-2d, sonic-clock + sonic-timeline, sonic-animate suivent sans réglage ; l'écran n'est plus en temps réel pendant l'export ; pas de son ; caméra, vidéo, setTimeout/setInterval et animations CSS restent en temps réel ; une seule capture offline à la fois par page) ou \"live\" (horodatage réel ; seul mode avec son : audio-source=\"master|#id|none\", défaut none, Opus ; AAC en MP4 si le navigateur l'encode) ; arrêt automatique après duration (s) ou frames ; pilotage control {start, stop, cancel, toggle} (compteurs) ou for=\"idBouton\" (toggle) ; état <id>State {status, error, warning (non bloquant : son non capturé…), supported, allowed, active (capture), encoding, mode, frames, seconds, progress (0..1 ou null), codec, container (webm | mp4), width, height, bytes, audio (piste son présente), file {url blob:, name, type: \"video/webm\" ou \"video/mp4\", mime, size}} ; file se branche sur sonic-media-download source=\"<id>State.file\" ; action {type: \"video:done\", payload: {file, frames, seconds, codec, container, width, height, audio, error}} vers target ; dépassement de max-mb : export arrêté, fichier gardé, error renseignée",
       "props": {
         "source": {
           "type": "string",
@@ -513,6 +513,11 @@
         "max-mb": {
           "type": "number",
           "description": "taille maximale du fichier en Mo, défaut 200"
+        },
+        "container": {
+          "type": "string",
+          "values": ["webm", "mp4"],
+          "description": "conteneur : webm (défaut, VP9 / VP8 + Opus) ou mp4 (H.264 + AAC, repli VP9 / Opus ; lisible sur iPhone, messageries et réseaux sociaux ; Mediabunny chargé au premier export) ; sans encodeur VP9 / VP8 (Safari), repli automatique en mp4 avec warning"
         },
         "filename": {
           "type": "string",

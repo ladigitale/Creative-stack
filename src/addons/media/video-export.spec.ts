@@ -4,8 +4,12 @@ import "./index";
 import { type SonicVideoExport, type VideoExportState } from "./index";
 import { registerStore, unregisterStore, type SonicActionMessage } from "../interactive/registry";
 import { activeVirtualClock } from "../../shared/virtual-time";
+import { setMediabunnyLoader } from "./mp4-mux";
 
 type Encoded = { key: boolean; timestamp: number };
+
+/** avcC minimal (High 4.0, un SPS et un PPS factices) pour la piste H.264 du MP4. */
+const AVCC = new Uint8Array([1, 0x64, 0, 0x28, 0xff, 0xe1, 0, 4, 0x67, 0x64, 0, 0x28, 1, 0, 2, 0x68, 0xee]);
 
 /** VideoEncoder doublé : chaque image devient un bloc de 4 octets, rendu au tour suivant. */
 class FakeEncoder {
@@ -16,7 +20,7 @@ class FakeEncoder {
   closed = false;
   encodeQueueSize = 0;
   private pending: Promise<void>[] = [];
-  constructor(private init: { output: (c: unknown) => void; error: (e: unknown) => void }) {
+  constructor(private init: { output: (c: unknown, meta?: unknown) => void; error: (e: unknown) => void }) {
     FakeEncoder.last = this;
   }
   static async isConfigSupported(c: { codec: string }) {
@@ -32,7 +36,12 @@ class FakeEncoder {
     this.pending.push(
       Promise.resolve().then(() => {
         if (this.closed) return;
-        this.init.output({ type: key ? "key" : "delta", timestamp, byteLength: 4, copyTo: (d: Uint8Array) => d.set([1, 2, 3, 4]) });
+        const first = this.encoded[0]?.timestamp === timestamp;
+        const codec = String(this.config?.codec);
+        const meta = first
+          ? { decoderConfig: { codec, codedWidth: this.config?.width, codedHeight: this.config?.height, ...(codec.startsWith("avc1.") ? { description: AVCC } : {}) } }
+          : undefined;
+        this.init.output({ type: key ? "key" : "delta", timestamp, byteLength: 4, copyTo: (d: Uint8Array) => d.set([1, 2, 3, 4]) }, meta);
       }),
     );
   }
@@ -423,8 +432,10 @@ class FakeAudioEncoder {
     this.pending.push(
       Promise.resolve().then(() => {
         if (this.closed) return;
-        const meta = first ? { decoderConfig: { description: new Uint8Array([0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64, 1, 2, 0x38, 1, 0x80, 0xbb, 0, 0, 0, 0, 0]) } } : undefined;
-        this.init.output({ type: "key", timestamp, byteLength: 3, copyTo: (x: Uint8Array) => x.set([0xa, 0xb, 0xc]) }, meta);
+        const meta = first
+          ? { decoderConfig: { codec: "opus", sampleRate: 48000, numberOfChannels: 2, description: new Uint8Array([0x4f, 0x70, 0x75, 0x73, 0x48, 0x65, 0x61, 0x64, 1, 2, 0x38, 1, 0x80, 0xbb, 0, 0, 0, 0, 0]) } }
+          : undefined;
+        this.init.output({ type: "key", timestamp, duration: 20_000, byteLength: 3, copyTo: (x: Uint8Array) => x.set([0xa, 0xb, 0xc]) }, meta);
       }),
     );
   }
@@ -545,6 +556,32 @@ describe("sonic-video-export son (mode live)", () => {
     expect(audioBlocks[2] - audioBlocks[1]).toBe(20);
   });
 
+  it("MP4 : son Opus (AAC absent) dans une piste du MP4", async () => {
+    setMediabunnyLoader(() => import("mediabunny"));
+    FakeEncoder.supported = new Set(["avc1.640028"]);
+    const src = mountSource("scene3");
+    mountAudioSource("synth3");
+    const el = await mount({ id: "va3", source: "#scene3", mode: "live", "audio-source": "#synth3", container: "mp4" });
+    expect(await el.start()).toBe(true);
+    const t0 = performance.now();
+    src.frameSeq++;
+    el.step(t0 + 1);
+    const p = FakeProcessor.last!;
+    for (const d of [audioData(0), audioData(20_000), audioData(40_000)]) p.push(d);
+    await flush();
+    expect(FakeAudioEncoder.last!.config).toMatchObject({ codec: "opus" });
+    src.frameSeq++;
+    el.step(t0 + 40);
+    await el.stop();
+    const s = state("va3State");
+    expect(s).toMatchObject({ status: "ready", error: null, container: "mp4", audio: true });
+    const text = new TextDecoder("latin1").decode(await bytesOf(blobs.get(s.file!.url)!));
+    expect(text.includes("avcC")).toBe(true);
+    expect(text.includes("Opus")).toBe(true);
+    expect(text.includes("dOps")).toBe(true);
+    setMediabunnyLoader(null);
+  });
+
   it("replis : pas d'Opus → vidéo sans son avec warning ; son ignoré hors mode live ; none par défaut", async () => {
     const src = mountSource("scene2");
     mountAudioSource("synth2");
@@ -574,5 +611,58 @@ describe("sonic-video-export son (mode live)", () => {
     await d.start();
     expect(state("va5State")).toMatchObject({ audio: false, warning: null });
     d.cancel();
+  });
+});
+
+describe("sonic-video-export MP4", () => {
+  beforeEach(() => setMediabunnyLoader(() => import("mediabunny")));
+  afterEach(() => setMediabunnyLoader(null));
+
+  const film = async (id: string, attrs: Record<string, string>) => {
+    const src = mountSource("fond" + id);
+    const el = await mount({ id, source: "#fond" + id, fps: "10", frames: "6", ...attrs });
+    expect(await el.start()).toBe(true);
+    let now = performance.now();
+    for (let i = 0; i < 6; i++) {
+      src.frameSeq++;
+      now += 100;
+      el.step(now);
+    }
+    for (let i = 0; i < 20 && !state(id + "State").file; i++) await new Promise((r) => setTimeout(r, 10));
+    return state(id + "State");
+  };
+
+  it("container=mp4 : H.264, fichier MP4 « fast start » (ftyp puis moov avant mdat)", async () => {
+    FakeEncoder.supported = new Set(["vp09.00.10.08", "vp8", "avc1.640028"]);
+    const s = await film("mp1", { container: "mp4", filename: "clip" });
+    expect(FakeEncoder.last!.config).toMatchObject({ codec: "avc1.640028", avc: { format: "avc" } });
+    expect(s).toMatchObject({ status: "ready", error: null, frames: 6, codec: "avc1.640028", container: "mp4" });
+    expect(s.file).toMatchObject({ name: "clip.mp4", type: "video/mp4", mime: "video/mp4" });
+    const bytes = await bytesOf(blobs.get(s.file!.url)!);
+    const text = new TextDecoder("latin1").decode(bytes);
+    expect(text.slice(4, 8)).toBe("ftyp");
+    expect(text.indexOf("moov")).toBeGreaterThan(0);
+    expect(text.indexOf("moov")).toBeLessThan(text.indexOf("mdat"));
+    expect(text.includes("avcC")).toBe(true);
+  });
+
+  it("sans H.264 : VP9 dans le MP4 ; sans VP9 ni VP8 : repli MP4 avec avertissement", async () => {
+    FakeEncoder.supported = new Set(["vp09.00.10.08"]);
+    const a = await film("mp2", { container: "mp4" });
+    expect(a).toMatchObject({ status: "ready", codec: "vp09.00.10.08", container: "mp4" });
+    expect(new TextDecoder("latin1").decode(await bytesOf(blobs.get(a.file!.url)!)).includes("vpcC")).toBe(true);
+    FakeEncoder.supported = new Set(["avc1.42001f"]);
+    const b = await film("mp3", {});
+    expect(b).toMatchObject({ status: "ready", codec: "avc1.42001f", container: "mp4", warning: expect.stringMatching(/MP4/) });
+    expect(b.file!.name).toBe("video.mp4");
+  });
+
+  it("module MP4 injoignable : erreur lisible, rien de lancé", async () => {
+    setMediabunnyLoader(() => Promise.reject(new Error("CSP")));
+    FakeEncoder.supported = new Set(["avc1.640028"]);
+    mountSource("fondmp4");
+    const el = await mount({ id: "mp4", source: "#fondmp4", container: "mp4" });
+    expect(await el.start()).toBe(false);
+    expect(state("mp4State")).toMatchObject({ status: "error", active: false, error: expect.stringMatching(/module MP4.*CSP/) });
   });
 });
