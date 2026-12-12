@@ -1,0 +1,224 @@
+import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { dp, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
+import { crc32, safeZipPath, zipStore } from "./zip";
+import { laplacianVariance } from "./quality";
+import { coverage, headingDelta, ringOf, sectorOf } from "./coverage";
+import { cleanMeta, datasetEntries, fileNames, slug, type FrameInfo } from "./dataset";
+import { SonicCaptureSet } from "./capture-set";
+
+void SonicCaptureSet;
+
+/** Lecteur minimal : parcourt le répertoire central et relit chaque fichier stocké. */
+function unzip(buf: Uint8Array): { name: string; data: Uint8Array; crcOk: boolean }[] {
+  const dv = new DataView(buf.buffer, buf.byteOffset, buf.byteLength);
+  const eocd = buf.length - 22;
+  expect(dv.getUint32(eocd, true)).toBe(0x06054b50);
+  const n = dv.getUint16(eocd + 10, true);
+  let o = dv.getUint32(eocd + 16, true);
+  const dec = new TextDecoder();
+  const out: { name: string; data: Uint8Array; crcOk: boolean }[] = [];
+  for (let i = 0; i < n; i++) {
+    expect(dv.getUint32(o, true)).toBe(0x02014b50);
+    const crc = dv.getUint32(o + 16, true), size = dv.getUint32(o + 24, true), nameLen = dv.getUint16(o + 28, true);
+    const local = dv.getUint32(o + 42, true);
+    const name = dec.decode(buf.subarray(o + 46, o + 46 + nameLen));
+    expect(dv.getUint32(local, true)).toBe(0x04034b50);
+    const lName = dv.getUint16(local + 26, true), lExtra = dv.getUint16(local + 28, true);
+    const data = buf.subarray(local + 30 + lName + lExtra, local + 30 + lName + lExtra + size);
+    out.push({ name, data, crcOk: crc32(data) === crc });
+    o += 46 + nameLen;
+  }
+  return out;
+}
+
+const frame = (i: number, over: Partial<FrameInfo> = {}): FrameInfo => ({
+  id: `f${i}`, seq: i, url: `blob:x/${i}`, mime: "image/jpeg", width: 640, height: 480, bytes: 3, t: Date.UTC(2026, 0, 2, 10, 0, i),
+  heading: i * 15, pitch: 85, roll: 0, lat: null, lon: null, accuracy: null, sharpness: 120, level: 128, blurry: false, meta: {}, ...over,
+});
+
+describe("zip stocké", () => {
+  it("calcule le CRC-32 de référence", () => {
+    expect(crc32(new TextEncoder().encode("123456789"))).toBe(0xcbf43926);
+    expect(crc32(new Uint8Array())).toBe(0);
+  });
+
+  it("écrit une archive relisible, noms UTF-8 compris", () => {
+    const zip = zipStore([
+      { name: "jeu/images/été-0001.jpg", data: new Uint8Array([255, 216, 255, 217]) },
+      { name: "jeu/metadata.jsonl", data: new TextEncoder().encode('{"a":1}\n') },
+    ]);
+    const files = unzip(zip);
+    expect(files.map((f) => f.name)).toEqual(["jeu/images/été-0001.jpg", "jeu/metadata.jsonl"]);
+    expect(files.every((f) => f.crcOk)).toBe(true);
+    expect(Array.from(files[0].data)).toEqual([255, 216, 255, 217]);
+  });
+
+  it("neutralise les chemins dangereux", () => {
+    expect(safeZipPath("../../etc/passwd")).toBe("etc/passwd");
+    expect(safeZipPath("/a\\b/./c:d")).toBe("a/b/c_d");
+    expect(safeZipPath("..")).toBe("fichier");
+  });
+});
+
+describe("netteté", () => {
+  it("un damier est net, un aplat ou un dégradé doux ne l'est pas", () => {
+    const w = 32, h = 32;
+    const damier = Array.from({ length: w * h }, (_, i) => (((i % w) >> 2) + ((i / w) >> 2)) % 2 ? 255 : 0);
+    const aplat = new Array(w * h).fill(128);
+    const doux = Array.from({ length: w * h }, (_, i) => (i % w) * 4);
+    expect(laplacianVariance(damier, w, h)).toBeGreaterThan(1000);
+    expect(laplacianVariance(aplat, w, h)).toBe(0);
+    expect(laplacianVariance(doux, w, h)).toBeLessThan(1);
+    expect(laplacianVariance([1, 2], 1, 2)).toBe(0);
+  });
+});
+
+describe("couverture", () => {
+  it("range par cap et inclinaison, ignore les floues et indique le prochain secteur vide", () => {
+    expect(sectorOf(359, 24)).toBe(23);
+    expect(sectorOf(-10, 24)).toBe(23);
+    expect(ringOf(88)).toBe(2);
+    expect(ringOf(55)).toBe(1);
+    expect(ringOf(10)).toBe(0);
+    expect(headingDelta(350, 10)).toBe(20);
+    const c = coverage(
+      [{ heading: 0, pitch: 85 }, { heading: 16, pitch: 85 }, { heading: 31, pitch: 85, blurry: true }, { heading: 200, pitch: 50 }, { heading: null, pitch: 80 }],
+      24, { heading: 5, pitch: 88 },
+    );
+    expect(c.rings[2].filled.slice(0, 3)).toEqual([1, 1, 0]);
+    expect(c.rings[2].count).toBe(2);
+    expect(c.rings[1].count).toBe(1);
+    expect(c.here).toBe(0);
+    expect(c.next).toBe(2);
+    expect(c.ratio).toBeCloseTo(3 / 72);
+  });
+});
+
+describe("dataset", () => {
+  it("garde des champs courts et sûrs", () => {
+    expect(cleanMeta({ label: "chat", n: 3, ok: true, file_name: "x", "a b": 1, objet: { x: 1 }, long: "x".repeat(300) })).toEqual({ label: "chat", n: 3, ok: true, long: "x".repeat(200) });
+    expect(cleanMeta([1])).toEqual({});
+    expect(slug("Vase bleu — Été 2026")).toBe("vase-bleu-ete-2026");
+  });
+
+  it("range par étiquette, écarte les floues, écrit metadata.jsonl, capture.json et README", () => {
+    const frames = [frame(1, { meta: { label: "Chat" } }), frame(2, { meta: { label: "Chien" }, blurry: true }), frame(3, { meta: { label: "Chien" }, lat: 47.39, lon: 0.68, accuracy: 12.4, mime: "image/png" })];
+    const opt = { name: "Animaux", labelKey: "label", includeBlurry: false, created: new Date(Date.UTC(2026, 0, 2)) };
+    expect(fileNames(frames, opt)).toEqual(["images/chat/animaux-0001.jpg", "images/chien/animaux-0002.jpg", "images/chien/animaux-0003.png"]);
+    const entries = datasetEntries(frames, frames.map((f) => new Uint8Array([f.seq])), opt);
+    expect(entries.map((e) => e.name)).toEqual(["animaux/images/chat/animaux-0001.jpg", "animaux/images/chien/animaux-0002.png", "animaux/metadata.jsonl", "animaux/capture.json", "animaux/README.md"]);
+    const lines = new TextDecoder().decode(entries[2].data).trim().split("\n").map((l) => JSON.parse(l));
+    expect(lines).toHaveLength(2);
+    expect(lines[0]).toMatchObject({ file_name: "images/chat/animaux-0001.jpg", label: "Chat", heading: 15, pitch: 85, sharpness: 120, blurry: false });
+    expect(lines[0]).not.toHaveProperty("latitude");
+    expect(lines[1]).toMatchObject({ latitude: 47.39, longitude: 0.68, gps_accuracy_m: 12 });
+    const cap = JSON.parse(new TextDecoder().decode(entries[3].data));
+    expect(cap).toMatchObject({ format: "sonic-capture/1", count: 2, labels: ["Chat", "Chien"] });
+    expect(new TextDecoder().decode(entries[4].data)).toContain('load_dataset("imagefolder", data_dir="animaux")');
+    const all = datasetEntries(frames, frames.map((f) => new Uint8Array([f.seq])), { ...opt, includeBlurry: true, labelKey: "" });
+    expect(all.filter((e) => e.name.includes("/images/")).map((e) => e.name)).toEqual(["animaux/images/animaux-0001.jpg", "animaux/images/animaux-0002.jpg", "animaux/images/animaux-0003.png"]);
+  });
+});
+
+describe("sonic-capture-set", () => {
+  const PNG = "data:image/png;base64,iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAYAAAAfFcSJAAAADUlEQVR4nGP4z8DwHwAFAAH/iZk9HQAAAABJRU5ErkJggg==";
+  const tick = (ms = 20) => new Promise((r) => setTimeout(r, ms));
+  const until = async (fn: () => boolean, ms = 3000) => { const t0 = Date.now(); while (!fn() && Date.now() - t0 < ms) await tick(10); };
+  const get = (path: string) => JSON.parse(JSON.stringify(dp(path).get() ?? null));
+  let made: Blob[] = [];
+  const orig = { create: URL.createObjectURL, revoke: URL.revokeObjectURL };
+
+  beforeEach(() => {
+    made = [];
+    let n = 0;
+    URL.createObjectURL = vi.fn((b: Blob) => { made.push(b); return `blob:test/${++n}`; }) as typeof URL.createObjectURL;
+    URL.revokeObjectURL = vi.fn() as typeof URL.revokeObjectURL;
+  });
+  afterEach(() => {
+    URL.createObjectURL = orig.create;
+    URL.revokeObjectURL = orig.revoke;
+    document.body.innerHTML = "";
+  });
+
+  const mount = (id: string, extra: Record<string, string> = {}) => {
+    const el = document.createElement("sonic-capture-set") as SonicCaptureSet;
+    const attrs: Record<string, string> = { source: `${id}Src`, "orientation-from": `${id}Or`, "meta-from": `${id}Meta`, control: `${id}Ctl`, "out-data-provider": `${id}St`, "export-provider": `${id}Zip`, name: "Essai", ...extra };
+    for (const [k, v] of Object.entries(attrs)) el.setAttribute(k, v);
+    document.body.appendChild(el);
+    return el;
+  };
+
+  it("ignore la photo présente au branchement, garde les suivantes avec pose et champs du moment", async () => {
+    set("c1Src", { url: PNG + "#ancienne" });
+    mount("c1");
+    await tick();
+    expect(get("c1St")).toMatchObject({ status: "idle", count: 0 });
+    set("c1Or", { alpha: 350, beta: 80, gamma: 2 });
+    set("c1Meta", { label: "vase", note: "face" });
+    set("c1Src", { url: PNG + "#1", width: 1, height: 1, mime: "image/png" });
+    set("c1Meta", { label: "autre" });
+    await until(() => get("c1St").count === 1 && get("c1St").status !== "busy");
+    const s = get("c1St");
+    expect(s.frames[0]).toMatchObject({ heading: 10, pitch: 80, roll: 2, mime: "image/png", meta: { label: "vase", note: "face" }, blurry: false });
+    expect(s.frames[0].url).toMatch(/^blob:test\//);
+    expect(s.pose).toMatchObject({ heading: 10, pitch: 80, ring: "hauteur", sector: 0 });
+    expect(s.coverage.rings[2].filled[0]).toBe(1);
+    set("c1Src", { url: PNG + "#1" });
+    await tick(50);
+    expect(get("c1St").count).toBe(1);
+  });
+
+  it("refuse les adresses externes et les formats non image", async () => {
+    mount("c2");
+    await tick();
+    set("c2Src", { url: "https://exemple.org/a.jpg" });
+    await tick();
+    expect(get("c2St")).toMatchObject({ status: "error", count: 0 });
+    expect(get("c2St").error).toContain("blob:");
+    set("c2Src", { url: "data:image/svg+xml;base64,PHN2Zy8+" });
+    await until(() => /format/.test(get("c2St").error ?? ""));
+    expect(get("c2St").count).toBe(0);
+  });
+
+  it("retire, vide et exporte une archive sur commande", async () => {
+    mount("c3");
+    await tick();
+    set("c3Ctl", { export: 0, clear: 0, remove: { n: 0 } });
+    for (let i = 1; i <= 3; i++) set("c3Src", { url: `${PNG}#${i}` });
+    await until(() => get("c3St").count === 3 && get("c3St").status === "ready");
+    const second = get("c3St").frames[1].id;
+    set("c3Ctl", { export: 0, clear: 0, remove: { n: 1, id: second } });
+    await until(() => get("c3St").count === 2);
+    set("c3Ctl", { export: 1, clear: 0, remove: { n: 1, id: second } });
+    await until(() => get("c3St").exports === 1);
+    expect(get("c3Zip")).toMatchObject({ mime: "application/zip" });
+    expect(get("c3Zip").name).toMatch(/^essai-\d{4}-\d{2}-\d{2}\.zip$/);
+    expect(get("c3St").export).toMatchObject({ files: 5 });
+    const zip = made[made.length - 1];
+    expect(zip.type).toBe("application/zip");
+    set("c3Ctl", { export: 1, clear: 1, remove: { n: 1, id: second } });
+    await until(() => get("c3St").count === 0);
+    expect(get("c3St").status).toBe("idle");
+  });
+
+  it("mode automatique : augmente le compteur de la caméra tous les N degrés", async () => {
+    set("c4Cam", { active: true, snapshot: 4 });
+    mount("c4", { "camera-control": "c4Cam", "auto-step": "20", auto: "" });
+    await tick();
+    set("c4Or", { alpha: 0, beta: 85, gamma: 0 });
+    await tick();
+    expect(get("c4Cam")).toMatchObject({ active: true, snapshot: 5 });
+    set("c4Or", { alpha: 350, beta: 85, gamma: 0 });
+    await tick(500);
+    expect(get("c4Cam").snapshot).toBe(5);
+    set("c4Or", { alpha: 335, beta: 85, gamma: 0 });
+    await tick();
+    expect(get("c4Cam").snapshot).toBe(6);
+    set("c4Ctl", { auto: false });
+    await tick(500);
+    set("c4Or", { alpha: 200, beta: 85, gamma: 0 });
+    await tick();
+    expect(get("c4Cam").snapshot).toBe(6);
+    expect(get("c4St").auto).toBe(false);
+  });
+});

@@ -1,0 +1,91 @@
+{
+  "$schema": "../../../schemas/addon-manifest.schema.json",
+  "id": "capture",
+  "label": "Jeux de photos (datasets) pris dans le navigateur",
+  "description": "Fabrique un jeu de photos dans la page : chaque photo de la caméra (ou image ouverte) est gardée avec l'orientation du téléphone, la position si demandée, une mesure de netteté et des champs saisis (étiquette…), guide le tour d'un objet (couverture par cap et inclinaison, prise automatique tous les N degrés) et exporte une archive ZIP prête pour Hugging Face (imagefolder + metadata.jsonl) ou la photogrammétrie (COLMAP, nerfstudio). Rien ne quitte le navigateur",
+  "status": "experimental",
+  "enabledByDefault": true,
+  "requires": [],
+  "docs": "capture.md",
+  "examples": [],
+  "components": [
+    {
+      "name": "sonic-capture-set",
+      "description": "Jeu de photos : source = SonicMediaRef dont chaque NOUVELLE url (blob: ou data:image, JPEG/PNG/WebP) est copiée (camState.snapshot d'une sonic-camera, sonic-file-open) ; orientation-from (état de sonic-orientation : alpha → heading, beta → pitch, gamma → roll), geo-from (état de sonic-geolocation, facultatif), meta-from (DP {clé: texte ≤ 200 | nombre | booléen}, 16 clés : étiquette, objet…, figé au moment de la prise) ; label-key (défaut label) range l'export en sous-dossiers ; netteté = variance du laplacien à 256 px, blurry si < min-sharpness (défaut 40), reject-blurry les écarte, include-blurry les exporte ; mode automatique : camera-control (DP control de la sonic-camera) + auto-step (degrés, défaut 15) + auto ou control.auto : une photo chaque fois que le cap a tourné d'autant ; control {clear: n, remove: {n, id}, export: n, auto: bool} ; max-frames (300, 2000 au plus), max-bytes (400 Mo, 1 Go au plus), sectors (24) ; état {status idle|busy|ready|exporting|error, error, count, bytes, sharp, blurry, frames [{id, url, width, height, bytes, t, heading, pitch, roll, lat, lon, sharpness, level, blurry, meta}], last, coverage {sectors, rings [{name haut|plongee|hauteur, label, filled [n par secteur], count, ratio}], ratio, here, next}, pose {heading, pitch, ring, sector}, auto, exports, export {name, bytes, files}} ; l'export publie {url, name, mime} dans export-provider (sonic-media-download auto) : ZIP <name>/images/[étiquette/]<name>-0001.jpg, metadata.jsonl (file_name + colonnes, format imagefolder), capture.json, README (load_dataset, COLMAP, nerfstudio)",
+      "props": {
+        "source": {
+          "type": "string",
+          "description": "DP (chemin pointé) d'un SonicMediaRef : chaque nouvelle url ajoute une photo ; celle présente au branchement est ignorée"
+        },
+        "orientation-from": {
+          "type": "string",
+          "description": "État de sonic-orientation (alpha, beta, gamma)"
+        },
+        "geo-from": {
+          "type": "string",
+          "description": "État de sonic-geolocation (lat, lon, accuracy) ; absent : pas de position dans le jeu"
+        },
+        "meta-from": {
+          "type": "string",
+          "description": "DP de champs ajoutés à chaque photo au moment de la prise"
+        },
+        "label-key": {
+          "type": "string",
+          "description": "Clé de meta qui range les photos en sous-dossiers à l'export (défaut label ; vide : à plat)"
+        },
+        "name": {
+          "type": "string",
+          "description": "Nom du jeu : dossier et nom de l'archive"
+        },
+        "sectors": {
+          "type": "number",
+          "description": "Secteurs de cap pour la couverture (4 à 72, défaut 24)"
+        },
+        "min-sharpness": {
+          "type": "number",
+          "description": "Seuil de netteté sous lequel une photo est blurry (défaut 40)"
+        },
+        "reject-blurry": {
+          "type": "boolean",
+          "description": "Écarte les photos floues à la prise (error explique pourquoi)"
+        },
+        "include-blurry": {
+          "type": "boolean",
+          "description": "Exporte aussi les photos floues"
+        },
+        "max-frames": {
+          "type": "number",
+          "description": "Photos au plus (défaut 300, 2000 au plus)"
+        },
+        "max-bytes": {
+          "type": "number",
+          "description": "Octets au plus (défaut 400 Mo, 1 Go au plus)"
+        },
+        "camera-control": {
+          "type": "string",
+          "description": "DP control de la sonic-camera : le mode automatique augmente son compteur snapshot"
+        },
+        "auto-step": {
+          "type": "number",
+          "description": "Mode automatique : degrés de cap entre deux photos (2 à 90, défaut 15)"
+        },
+        "auto": {
+          "type": "boolean",
+          "description": "Mode automatique actif au départ"
+        },
+        "control": {
+          "type": "string",
+          "description": "DP {clear: n, remove: {n, id}, export: n, auto: bool} (compteurs)"
+        },
+        "out-data-provider": {
+          "type": "string",
+          "description": "État du jeu"
+        },
+        "export-provider": {
+          "type": "string",
+          "description": "Reçoit l'archive {url, name, mime} à chaque export"
+        }
+      }
+    }
+  ]
+}
