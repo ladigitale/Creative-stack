@@ -21,9 +21,10 @@ export type PainterlyOptions = PrepareOptions & SubjectOptions & {
    * posées fondues (aérographe, glacis en Produit et Écran, dureté selon la netteté de l'image) ; `illustration`
    * (`illustrate.ts`) la construit en passes visibles avec les outils (pinceau plat, glacis, craie, contours,
    * reflets) ; `huile` (cette fonction) accumule des touches opaques du gros au fin ; `hachures` (`hatch.ts`)
-   * dessine l'image en traits droits parallèles et croisés, comme une gravure ou un dessin à la plume.
+   * dessine l'image en traits droits parallèles et croisés, comme une gravure ou un dessin à la plume ; `aquarelle`
+   * (`aquarelle.ts`) la monte en lavis transparents superposés, du clair au foncé, sur papier blanc.
    */
-  style?: "realiste" | "illustration" | "huile" | "hachures";
+  style?: "realiste" | "illustration" | "huile" | "hachures" | "aquarelle";
   /** Hachures : encre (#rrggbb, défaut sombre) ou `image` (couleur de l'image sous chaque trait, assombrie). */
   ink?: string;
   /** Hachures : la première couche suit les contours de l'image (défaut) ; faux : direction fixe `hatchAngle`. */
