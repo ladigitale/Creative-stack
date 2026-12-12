@@ -42,3 +42,32 @@ Les clés `loop`, `loopStart`, `loopEnd`, `gain`, `pitch`, `rateMode`, `rateScal
 ## Limites
 
 Pas d'AudioWorklet : deux copies du son (normale et inversée), une source à la fois, fondu croisé de 8 ms au changement de sens. La position est suivie par un modèle (précision de l'ordre de quelques ms) ; suffisant pour le scrub et le jeu, pas pour de l'édition à l'échantillon. Aucune correction de hauteur : la hauteur suit la vitesse, comme sur une platine.
+
+# `sonic-stretch` — vitesse et hauteur indépendantes
+
+`sonic-tape` lie vitesse et hauteur, comme une vraie bande. `sonic-stretch` les sépare (Signalsmith Stretch, MIT, en WebAssembly dans un AudioWorklet) : ralentir une phrase pour la relever sans qu'elle devienne grave, transposer un morceau sans changer son tempo, boucler un passage difficile, ou transposer le micro en direct.
+
+```json
+{ "tagName": "sonic-stretch", "attributes": { "id": "lecteur", "source": "prise", "control": "reglages", "out-data-provider": "lecture" } }
+```
+
+```json
+{ "reglages": { "play": true, "rate": 0.75, "semitones": -2, "loop": true, "loopStart": 12, "loopEnd": 16 } }
+```
+
+| Attribut | Rôle |
+|---|---|
+| `source` | URL (https, `blob:`, `data:audio`, relative) ou chemin DP portant `{ url }` (prise d'un enregistreur, fichier ouvert) |
+| `input` | `#id` d'une source audio (`sonic-mic`, sampler…) traitée en direct à la place de `source` : seule la hauteur s'applique |
+| `rate` | Vitesse sans changer la hauteur : 0.05..8 (1 = normal) |
+| `semitones` | Hauteur en demi-tons sans changer la vitesse : −36..36 |
+| `formant` | Garde le timbre d'une voix transposée (évite l'effet « dessin animé ») |
+| `loop`, `loop-start`, `loop-end` | Boucle (s ; fin 0 = fin du son) |
+| `gain`, `output` | Volume ; `master` (défaut), `none` ou `#id` d'un effet / analyseur / enregistreur |
+| `control` | DP : réglages ci-dessus (`rate`, `semitones`, `formant`, `loop`, `loopStart`, `loopEnd`, `gain`, prioritaires sur les attributs) et commandes `play` (booléen), `position` (0..1) ou `time` (s) |
+
+Les commandes ne s'appliquent que quand leur valeur change : un DataProvider qui garde `position: 0.5` ne ramène pas la lecture à la moitié à chaque réglage. Pour relancer le même saut, passer par une autre valeur (ou `time`). À la fin du son (sans boucle), la lecture s'arrête ; `play` repart du début.
+
+État : `{ status: idle | loading | ready | error, error, mode: buffer | live, duration, time, position, playing, settings }`.
+
+Premier usage : le moteur (environ 110 Ko, dont le WASM) se charge à la demande. Il demande l'AudioWorklet : sur une page dont la CSP refuse le fichier du processeur, `status` passe à `error`.
