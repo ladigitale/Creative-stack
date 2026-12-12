@@ -379,6 +379,7 @@ export class SonicSql extends LitElement {
   private publish(s: Partial<SqlState>): void {
     this.stateValue = { ...this.stateValue, ...s };
     if (this.outDataProvider) set(this.outDataProvider, this.stateValue);
+    this.dispatchEvent(new CustomEvent("sql-state", { detail: this.stateValue, bubbles: true, composed: true }));
   }
 }
 

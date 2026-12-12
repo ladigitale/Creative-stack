@@ -280,6 +280,7 @@ export class SonicSolid extends LitElement {
   private publish(s: Partial<SolidState>): void {
     this.stateValue = { ...this.stateValue, ...s };
     if (this.outDataProvider) set(this.outDataProvider, this.stateValue);
+    this.dispatchEvent(new CustomEvent("solid-state", { detail: this.stateValue, bubbles: true, composed: true }));
   }
 }
 
