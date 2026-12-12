@@ -3,7 +3,7 @@
   "id": "support-telephone",
   "title": "Support de téléphone",
   "category": "Bureau",
-  "description": "Support incliné avec butée avant, jambe de force et passage de câble ; imprimé sur le flanc.",
+  "description": "Support incliné avec butée avant, jambe de force et passage de câble.",
   "params": [
     {
       "name": "angle",
@@ -87,6 +87,6 @@
     "cable": 12,
     "epaisseur": 5
   },
-  "expression": "(\n  $a := $input.angle; $e := $input.epaisseur; $F := $input.fente + $e; $B := $input.base; $W := $input.largeur; $K := $input.cable;\n  $trait := function($p, $q) { {\"hull\": [{\"circle\": $e / 2, \"at\": $p}, {\"circle\": $e / 2, \"at\": $q}]} };\n  $haut := $polar($input.dossier, $a, $F, 0);\n  $appui := $polar($input.dossier * 0.6, $a, $F, 0);\n  $profil := {\"union\": [$trait([0, 0], [$B, 0]), $trait([0, 0], [0, 12 + $e]), $trait([$F, 0], $haut), $trait([$B, 0], $appui)]};\n  {\"name\": \"support-telephone\", \"model\": {\"segments\": 40, \"parts\": [{\"name\": \"support\", \"color\": \"#2a9d8f\", \"shape\": {\"difference\": $append(\n    [{\"extrude\": {\"shape\": $profil, \"h\": $W}}],\n    $K > 0 ? [{\"box\": [$e + 2, 14 + $e, $K], \"at\": [-$e / 2 - 1, $e / 2 + 1.5, ($W - $K) / 2]}] : []\n  )}}]}}\n)",
-  "notes": "Posé sur le flanc pour l’impression : la largeur suit l’axe vertical du plateau."
+  "expression": "(\n  $a := $input.angle; $e := $input.epaisseur; $F := $input.fente + $e; $B := $input.base; $W := $input.largeur; $K := $input.cable;\n  $trait := function($p, $q) { {\"hull\": [{\"circle\": $e / 2, \"at\": $p}, {\"circle\": $e / 2, \"at\": $q}]} };\n  $haut := $polar($input.dossier, $a, $F, 0);\n  $appui := $polar($input.dossier * 0.6, $a, $F, 0);\n  $profil := {\"union\": [$trait([0, 0], [$B, 0]), $trait([0, 0], [0, 12 + $e]), $trait([$F, 0], $haut), $trait([$B, 0], $appui)]};\n  {\"name\": \"support-telephone\", \"model\": {\"segments\": 40, \"parts\": [{\"name\": \"support\", \"color\": \"#2a9d8f\", \"shape\": {\"difference\": $append(\n    [{\"extrude\": {\"shape\": $profil, \"h\": $W}}],\n    $K > 0 ? [{\"box\": [$e + 2, 14 + $e, $K], \"at\": [-$e / 2 - 1, $e / 2 + 1.5, ($W - $K) / 2]}] : []\n  )}, \"rotate\": [90, 0, 0], \"at\": [0, $W / 2, $e / 2]}]}}\n)",
+  "notes": "S’imprime debout sans support ; couché sur le flanc dans le trancheur, il est plus solide."
 }

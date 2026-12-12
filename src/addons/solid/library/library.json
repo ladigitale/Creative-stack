@@ -152,7 +152,7 @@
       "version": 1,
       "license": "MIT",
       "title": "Modèle paramétrique : support de téléphone",
-      "description": "Support incliné avec butée avant, jambe de force et passage de câble ; imprimé sur le flanc. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
+      "description": "Support incliné avec butée avant, jambe de force et passage de câble. JSON {params, defaults, expression} : l’expression JSONata lit les réglages ($input = store des réglages) et rend {name, model} pour sonic-solid model-from.",
       "tags": [
         "3d",
         "impression 3d",

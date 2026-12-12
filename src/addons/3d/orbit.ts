@@ -81,7 +81,9 @@ function fitToContent(ctx: FitCtx) {
   ctx.bbox.getCenter(center);
   ctx.target.copy(center);
 
-  const maxDim = Math.max(size.x, size.y, size.z, 0.001);
+  // Vu de biais, un objet trapu (cube, dé) occupe plus que sa plus grande dimension : on tient compte de sa
+  // diagonale, sans éloigner les objets plats ou élancés, déjà bien cadrés par leur plus grande dimension.
+  const maxDim = Math.max(size.x, size.y, size.z, size.length() * 0.8, 0.001);
   // Le champ le plus étroit décide : sur un écran en portrait, c'est l'horizontal (fov vertical × rapport).
   const halfTan = Math.tan(((ctx.fov || DEFAULT_FOV) * Math.PI) / 360);
   const aspect = ctx.perspCam.aspect > 0 && Number.isFinite(ctx.perspCam.aspect) ? ctx.perspCam.aspect : 1;
