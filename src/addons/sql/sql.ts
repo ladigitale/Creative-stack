@@ -361,10 +361,12 @@ export class SonicSql extends LitElement {
     });
   }
 
-  /** « Table with name x does not exist » sur une table déclarée encore vide : le dire simplement. */
+  /** « Table with name x does not exist » sur une table déclarée encore vide ou qui n'a pas pu se charger : le dire simplement. */
   private emptyTableError(msg: string): string {
     const m = /Table with name ("?)(\w+)\1 does not exist/i.exec(msg);
-    if (m && this.tableInfo[m[2]]?.empty) return `table ${m[2]} : pas encore de données (fichier à ouvrir ou DataProvider vide)`;
+    const t = m ? this.tableInfo[m[2]] : undefined;
+    if (t?.empty) return `table ${m![2]} : pas encore de données (fichier à ouvrir ou DataProvider vide)`;
+    if (t?.error) return `table ${m![2]} : chargement impossible (${t.error})`;
     return msg;
   }
 
