@@ -93,7 +93,7 @@
     },
     {
       "name": "sonic-orientation",
-      "description": "Orientation de l'écran (lecture, verrouillage) et capteurs de mouvement (inclinaison alpha/beta/gamma, accélération ax/ay/az, rotation ra/rb/rg ; null tant que rien n'arrive). Commandes control {lock:{n,type}, unlock:n, sensors:n, stop:n} + clé de réglage smoothing (0..0.95, en direct, prioritaire sur l'attribut) ; for = démarre les capteurs (iOS : permission dans le clic). État <id>State {status, error, supported, allowed, active, type, angle, locked, sensors, permission, alpha, beta, gamma, ax, ay, az, ra, rb, rg, smoothing}. Verrouiller exige souvent le plein écran. Iframe : allow=\"accelerometer; gyroscope; magnetometer\"",
+      "description": "Orientation de l'écran (lecture, verrouillage) et capteurs de mouvement (inclinaison alpha/beta/gamma, accélération ax/ay/az, rotation ra/rb/rg ; null tant que rien n'arrive). Commandes control {lock:{n,type}, unlock:n, sensors:n, stop:n} + clé de réglage smoothing (0..0.95, en direct, prioritaire sur l'attribut) ; for = démarre les capteurs (iOS : permission dans le clic). État <id>State {status, error, supported, allowed, active, type, angle, locked, sensors, permission (n/a|prompt|granted|denied : seul denied bloque), receiving (une mesure est arrivée ; sinon error explique au bout de 2,5 s : appareil sans gyroscope ou capteurs coupés pour le site), alpha, beta, gamma, ax, ay, az, ra, rb, rg, smoothing}. Verrouiller exige souvent le plein écran. Iframe : allow=\"accelerometer; gyroscope; magnetometer\"",
       "props": {
         "control": {
           "type": "string",

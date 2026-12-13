@@ -1,7 +1,7 @@
 import { customElement, property } from "lit/decorators.js";
 import { listenDp } from "../../shared/audio/dp";
 import { num } from "../../shared/media/control";
-import { DeviceElement, type CommandMap, type DeviceBaseState } from "../../shared/device/base";
+import { DeviceElement, policyAllows, type CommandMap, type DeviceBaseState } from "../../shared/device/base";
 
 const tagName = "sonic-orientation";
 
@@ -14,8 +14,10 @@ export type OrientationState = DeviceBaseState & {
   locked: boolean;
   /** Capteurs de mouvement en écoute. */
   sensors: boolean;
-  /** Permission des capteurs : `n/a` (pas de demande nécessaire), `prompt`, `granted`, `denied`. */
+  /** Permission des capteurs : `n/a` (pas de demande nécessaire), `prompt` (pas encore tranchée : les capteurs écoutent quand même), `granted`, `denied`. */
   permission: "n/a" | "prompt" | "granted" | "denied";
+  /** Au moins une mesure est arrivée depuis le démarrage des capteurs (faux sur un appareil sans capteur ou capteurs coupés). */
+  receiving: boolean;
   /** Orientation de l'appareil (degrés) : alpha 0..360 (boussole), beta -180..180 (avant/arrière), gamma -90..90 (gauche/droite). */
   alpha: number | null;
   beta: number | null;
@@ -40,6 +42,10 @@ const SENSOR_KEYS = ["alpha", "beta", "gamma", "ax", "ay", "az", "ra", "rb", "rg
 
 const r1 = (v: number) => Math.round(v * 10) / 10;
 
+/** Délai sans aucune mesure avant de signaler l'absence de capteur (ms). */
+export const NO_DATA_MS = 2500;
+export const NO_DATA_ERROR = "aucune mesure des capteurs : appareil sans gyroscope, ou capteurs de mouvement coupés dans les réglages du navigateur pour ce site";
+
 /**
  * Orientation de l'écran (lecture, verrouillage) et capteurs de mouvement (inclinaison, accélération).
  *
@@ -49,7 +55,7 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
  * - `control` (DP) : compteurs `{ lock: { n, type }, unlock: n, sensors: n, stop: n }`
  *   (`type` : `landscape`, `portrait`, `natural`, `any`…) ; clé de réglage `smoothing` (0..0.95), appliquée
  *   en direct et prioritaire sur l'attribut tant qu'elle est présente.
- * - État `<id>State` : `{ status, error, supported, allowed, active, type, angle, locked, sensors, permission,
+ * - État `<id>State` : `{ status, error, supported, allowed, active, type, angle, locked, sensors, permission, receiving,
  *   alpha, beta, gamma, ax, ay, az, ra, rb, rg, smoothing }`, plafonné à `rate` publications par seconde. Valeurs `null`
  *   tant que l'appareil n'en envoie pas (ordinateur de bureau).
  *
@@ -65,7 +71,7 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
   protected readonly defaultCommand: string = "sensors";
   protected state: OrientationState = {
     status: "idle", error: null, supported: false, allowed: "unknown", active: false,
-    type: null, angle: null, locked: false, sensors: false, permission: "n/a",
+    type: null, angle: null, locked: false, sensors: false, permission: "n/a", receiving: false,
     alpha: null, beta: null, gamma: null, ax: null, ay: null, az: null, ra: null, rb: null, rg: null, smoothing: 0,
   };
   /** `smoothing` lu dans `control` (clé retirée : retour à l'attribut). */
@@ -73,6 +79,7 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
   private unlistenSettings: (() => void) | null = null;
 
   private listening = false;
+  private noDataTimer: ReturnType<typeof setTimeout> | null = null;
 
   protected commands(): CommandMap {
     return {
@@ -88,7 +95,7 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
     const so = this.screenOrientation();
     so?.addEventListener?.("change", this.onScreenChange);
     const supported = !!so || typeof window.DeviceOrientationEvent !== "undefined";
-    this.patch({ supported, status: supported ? "idle" : "unsupported", type: so?.type ?? null, angle: so?.angle ?? null });
+    this.patch({ supported, allowed: this.sensorsAllowed(), status: supported ? "idle" : "unsupported", type: so?.type ?? null, angle: so?.angle ?? null });
     if (this.sensors && supported) void this.startSensors();
   }
 
@@ -165,30 +172,74 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
     }
   }
 
-  /** Démarre les capteurs. Sous iOS, à appeler directement dans un geste (la demande de permission passe en premier). */
+  /** Permissions Policy de la page : capteurs interdits si gyroscope et accéléromètre le sont tous deux. */
+  private sensorsAllowed(): boolean | "unknown" {
+    const g = policyAllows("gyroscope");
+    const a = policyAllows("accelerometer");
+    if (g === true || a === true) return true;
+    if (g === false && a === false) return false;
+    return "unknown";
+  }
+
+  /**
+   * Démarre les capteurs. Sous iOS, à appeler directement dans un geste (la demande de permission passe en premier).
+   *
+   * `requestPermission` existe sous iOS Safari, et aussi dans Chrome récent où elle peut répondre `prompt`
+   * (permission pas encore tranchée) : seul un `denied` explicite est un refus ; sinon on écoute, et l'absence de
+   * mesures est signalée à part (`receiving`, erreur au bout de NO_DATA_MS).
+   */
   async startSensors(): Promise<boolean> {
     if (typeof window.DeviceOrientationEvent === "undefined" && typeof window.DeviceMotionEvent === "undefined") {
       this.patch({ status: "unsupported", error: "capteurs de mouvement non disponibles ici", supported: !!this.screenOrientation() });
       return false;
     }
     if (this.listening) return true;
+    const allowed = this.sensorsAllowed();
+    if (allowed === false) {
+      this.patch({ allowed, status: "denied", error: "capteurs de mouvement interdits par la page hôte (Permissions Policy : accelerometer, gyroscope)", sensors: false });
+      return false;
+    }
     try {
       const doe = window.DeviceOrientationEvent as unknown as PermissionApi | undefined;
       const dme = window.DeviceMotionEvent as unknown as PermissionApi | undefined;
-      const asks = [doe?.requestPermission, dme?.requestPermission].filter((f): f is () => Promise<"granted" | "denied"> => typeof f === "function");
+      // Les deux demandes partent dans la même pile d'appels que le geste (contrainte iOS).
+      const asks: Promise<string>[] = [];
+      for (const api of [doe, dme]) {
+        if (typeof api?.requestPermission === "function") {
+          try {
+            asks.push(Promise.resolve(api.requestPermission.call(api)));
+          } catch (e) {
+            asks.push(Promise.reject(e));
+          }
+        }
+      }
       if (asks.length) {
-        // Les deux demandes partent dans la même pile d'appels que le geste (contrainte iOS).
-        const results = await Promise.all([doe?.requestPermission?.call(doe), dme?.requestPermission?.call(dme)].filter(Boolean) as Promise<string>[]);
-        if (results.some((r) => r !== "granted")) {
-          this.patch({ permission: "denied", status: "denied", error: "capteurs refusés par l'utilisateur", sensors: false });
+        const settled = await Promise.allSettled(asks);
+        const answers = settled.map((r) => (r.status === "fulfilled" ? String(r.value) : "error"));
+        if (answers.includes("denied")) {
+          this.patch({ permission: "denied", status: "denied", error: "capteurs de mouvement refusés (réglages du navigateur pour ce site)", sensors: false });
           return false;
         }
-        this.patch({ permission: "granted" });
+        if (answers.every((a) => a === "error")) {
+          const first = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
+          const name = (first?.reason as { name?: string } | undefined)?.name;
+          this.patch({
+            permission: "prompt",
+            status: "denied",
+            sensors: false,
+            error: name === "NotAllowedError" || name === "SecurityError"
+              ? "capteurs : la permission se demande au toucher d'un bouton (attribut for ou compteur control.sensors)"
+              : "capteurs : la demande de permission a échoué",
+          });
+          return false;
+        }
+        this.patch({ permission: answers.includes("granted") ? "granted" : "prompt" });
       }
       window.addEventListener("deviceorientation", this.onDeviceOrientation);
       window.addEventListener("devicemotion", this.onDeviceMotion);
       this.listening = true;
-      this.patch({ sensors: true, active: true, status: "ready", error: null });
+      this.patch({ sensors: true, active: true, status: "ready", error: null, receiving: false });
+      this.armNoData();
       return true;
     } catch (e) {
       this.fail(e, "capteurs");
@@ -196,10 +247,27 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
     }
   }
 
+  /** Signale l'absence de mesure si rien n'arrive dans NO_DATA_MS. */
+  private armNoData(): void {
+    if (this.noDataTimer) clearTimeout(this.noDataTimer);
+    this.noDataTimer = setTimeout(() => {
+      this.noDataTimer = null;
+      if (this.listening && !this.state.receiving) this.patch({ error: NO_DATA_ERROR });
+    }, NO_DATA_MS);
+  }
+
+  /** Première mesure réelle : `receiving` et retrait du message d'absence de capteur. */
+  private markReceiving(values: (number | null)[]): Partial<OrientationState> {
+    if (this.state.receiving || !values.some((v) => v !== null)) return {};
+    if (this.noDataTimer) clearTimeout(this.noDataTimer);
+    this.noDataTimer = null;
+    return this.state.error === NO_DATA_ERROR ? { receiving: true, error: null } : { receiving: true };
+  }
+
   stopSensors(): boolean {
     this.detach();
     const nulls = Object.fromEntries(SENSOR_KEYS.map((k) => [k, null])) as Partial<OrientationState>;
-    this.patch({ ...nulls, sensors: false, active: this.state.locked, status: this.state.locked ? "ready" : "idle" });
+    this.patch({ ...nulls, sensors: false, receiving: false, active: this.state.locked, status: this.state.locked ? "ready" : "idle", error: this.state.error === NO_DATA_ERROR ? null : this.state.error });
     return true;
   }
 
@@ -207,6 +275,8 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
     window.removeEventListener("deviceorientation", this.onDeviceOrientation);
     window.removeEventListener("devicemotion", this.onDeviceMotion);
     this.listening = false;
+    if (this.noDataTimer) clearTimeout(this.noDataTimer);
+    this.noDataTimer = null;
   }
 
   private screenOrientation(): ScreenOrientation | null {
@@ -235,19 +305,20 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
   }
 
   private onDeviceOrientation = (e: DeviceOrientationEvent): void => {
-    this.patch({ alpha: this.smooth("alpha", e.alpha), beta: this.smooth("beta", e.beta), gamma: this.smooth("gamma", e.gamma) }, false);
+    const next = { alpha: this.smooth("alpha", e.alpha), beta: this.smooth("beta", e.beta), gamma: this.smooth("gamma", e.gamma) };
+    const first = this.markReceiving(Object.values(next));
+    this.patch({ ...next, ...first }, "receiving" in first);
   };
 
   private onDeviceMotion = (e: DeviceMotionEvent): void => {
     const a = e.accelerationIncludingGravity;
     const r = e.rotationRate;
-    this.patch(
-      {
-        ax: this.smooth("ax", a?.x), ay: this.smooth("ay", a?.y), az: this.smooth("az", a?.z),
-        ra: this.smooth("ra", r?.alpha), rb: this.smooth("rb", r?.beta), rg: this.smooth("rg", r?.gamma),
-      },
-      false,
-    );
+    const next = {
+      ax: this.smooth("ax", a?.x), ay: this.smooth("ay", a?.y), az: this.smooth("az", a?.z),
+      ra: this.smooth("ra", r?.alpha), rb: this.smooth("rb", r?.beta), rg: this.smooth("rg", r?.gamma),
+    };
+    const first = this.markReceiving(Object.values(next));
+    this.patch({ ...next, ...first }, "receiving" in first);
   };
 }
 
