@@ -171,6 +171,58 @@ describe("sonic-score", () => {
     await until(() => state("s4"), (v) => v?.playing === false);
   });
 
+  it("attend que le contexte audio tourne avant de caler la première note", async () => {
+    const ac = new FakeAudioContext();
+    // reprise lente (iOS) : l'horloge avance pendant l'attente
+    ac.resume = () => new Promise<void>((r) => setTimeout(() => { ac.state = "running"; ac.currentTime += 0.3; r(); }, 30));
+    AudioEngine.setContextFactory(() => ac as unknown as BaseAudioContext);
+    const played: SonicNoteEvent[] = [];
+    const piano = Object.assign(document.createElement("div"), { schedule: (e: SonicNoteEvent[]) => played.push(...e), allNotesOff: () => undefined });
+    piano.id = "piano";
+    document.body.appendChild(piano);
+    set("ctlR", { tempo: 1 });
+    mount({ data: AU_CLAIR, target: "#piano", control: "ctlR", "out-data-provider": "s7" });
+    await until(() => state("s7"), (v) => v?.status === "ready");
+    set("ctlR", { tempo: 1, play: ["true"] });
+    await until(() => state("s7"), (v) => v?.playing === true);
+    expect(played.length).toBeGreaterThan(0);
+    // calée après la reprise (0,3 s), pas sur l'horloge arrêtée
+    expect(played[0].when!).toBeCloseTo(0.38, 3);
+    set("ctlR", { tempo: 1, play: "false" });
+    await until(() => state("s7"), (v) => v?.playing === false);
+  });
+
+  it("boucle sans trou : la reprise est programmée d'avance, au tempo", async () => {
+    const ac = new FakeAudioContext();
+    ac.state = "running";
+    AudioEngine.setContextFactory(() => ac as unknown as BaseAudioContext);
+    const played: SonicNoteEvent[] = [];
+    let offs = 0;
+    const piano = Object.assign(document.createElement("div"), { schedule: (e: SonicNoteEvent[]) => played.push(...e), allNotesOff: () => { offs++; } });
+    piano.id = "piano";
+    document.body.appendChild(piano);
+    set("ctlL", { tempo: 1, loop: "true" });
+    const el = mount({ data: "X:1\nT:t\nM:4/4\nL:1/4\nQ:1/4=120\nK:C\nCDEF|]", target: "#piano", control: "ctlL", "out-data-provider": "s8" });
+    await until(() => state("s8"), (v) => v?.status === "ready");
+    set("ctlL", { tempo: 1, loop: "true", play: ["true"] });
+    await until(() => state("s8"), (v) => v?.playing === true);
+    const tick = () => (el as unknown as { tick(): void }).tick();
+    const times: number[] = [];
+    for (let i = 0; i < 70; i++) { ac.advance(0.05); tick(); times.push(state("s8").time); }
+    expect(played.map((e) => e.note).slice(0, 7)).toEqual([60, 62, 64, 65, 60, 62, 64]);
+    // F (dernière) → C (reprise) : exactement une noire, comme entre les autres notes
+    for (let i = 1; i < 7; i++) expect(played[i].when! - played[i - 1].when!).toBeCloseTo(0.5, 6);
+    // l'affichage repart de 0 au tour suivant, toujours en lecture
+    expect(Math.min(...times.slice(45))).toBeLessThan(0.5);
+    expect(state("s8").playing).toBe(true);
+    // arrêt de la boucle : fin au bout du tour, notes du tour suivant déjà programmées annulées
+    set("ctlL", { tempo: 1, loop: "false", play: ["true"] });
+    await new Promise((r) => setTimeout(r, 30));
+    for (let i = 0; i < 50; i++) { ac.advance(0.05); tick(); }
+    await until(() => state("s8"), (v) => v?.playing === false);
+    expect(offs).toBeGreaterThan(0);
+  });
+
   it("garde la position quand le tempo change et relâche play à la fin", async () => {
     const ac = new FakeAudioContext();
     AudioEngine.setContextFactory(() => ac as unknown as BaseAudioContext);

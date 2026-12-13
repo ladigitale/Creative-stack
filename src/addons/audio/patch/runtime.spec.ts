@@ -254,6 +254,17 @@ describe("PatchRuntime : polyphonie", () => {
     expect(live(rt, 1).length).toBe(4);
   });
 
+  it("allNotesOff : une note programmée d'avance qui n'a pas commencé est annulée, pas relâchée à son départ", () => {
+    const { rt } = runtime(simple());
+    rt.noteOn(60, 0.8, 0, 0.5); // en cours
+    rt.noteOn(62, 0.8, 0.2, 0.5); // pas encore partie
+    rt.allNotesOff(0.1);
+    const voices = (rt as unknown as { voices: { midi: number | null; disposed: boolean; end: number }[] }).voices;
+    expect(voices.map((v) => v.midi)).toEqual([60]);
+    expect(voices[0].end).toBeCloseTo(0.11, 3);
+    expect(rt.voiceCount).toBe(1);
+  });
+
   it("même note relancée : la voix précédente est coupée (pas de doublon)", () => {
     const { rt } = runtime(simple());
     rt.noteOn(60, 0.8, 0, 0.05);

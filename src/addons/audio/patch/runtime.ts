@@ -432,7 +432,29 @@ export class PatchRuntime {
   }
 
   allNotesOff(when = this.ac.currentTime): void {
-    for (const v of this.voices) if (v.releasedAt === null || v.end > when + 0.02) this.release(v, when, 0.01);
+    for (const v of this.voices) {
+      if (v.disposed) continue;
+      // note programmée d'avance (lecteur, séquenceur) qui n'a pas encore commencé : annulée en silence
+      // (relâchée à son départ, elle ferait entendre un « tic » de quelques millisecondes après l'arrêt)
+      if (v.start > when + 0.001) this.cancel(v, when);
+      else if (v.releasedAt === null || v.end > when + 0.02) this.release(v, when, 0.01);
+    }
+  }
+
+  /** Annule une voix qui n'a pas encore commencé : sortie muette, sources arrêtées avant leur départ. */
+  private cancel(v: Voice, when: number): void {
+    v.stolen = true;
+    const g = v.out.gain;
+    g.cancelScheduledValues(when);
+    g.setValueAtTime(0, when);
+    v.releasedAt = when;
+    v.end = when;
+    for (const b of v.built.values()) b.stop(when);
+    v.gate.stop(when);
+    for (const c of Object.values(v.expr)) c.stop(when);
+    v.clock.stop(when + 0.01);
+    // jamais entendue : libérée tout de suite (une source arrêtée avant son départ peut ne pas signaler sa fin)
+    this.disposeVoice(v);
   }
 
   private release(v: Voice, when: number, fast?: number): void {
