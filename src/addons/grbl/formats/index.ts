@@ -52,6 +52,12 @@ const extOf = (name: string) => {
   return m ? m[0].toLowerCase() : "";
 };
 
+/**
+ * Mouvement G0 à G3, espacé (`G1 X10`) ou compact (`G1X10`, `N10G1X10`, celui que sonic-gcode écrit) :
+ * le mot G ne doit pas suivre une autre lettre ni être suivi d'un chiffre (`G21`, `G90` ne comptent pas).
+ */
+const GCODE_MOVE = /(?<![A-Z])G0*[0-3](?![\d.])/i;
+
 export function detectFormat(name: string, mime: string, head: Uint8Array): ImportFormat | null {
   const ext = extOf(name);
   const txt = latin1(head.subarray(0, 2048));
@@ -72,7 +78,7 @@ export function detectFormat(name: string, mime: string, head: Uint8Array): Impo
   if (mime === "image/tiff") return "tiff";
   if (mime === "application/pdf") return "pdf";
   if (/^(IN|IN;|PU|SP\d|\x1b\.)/i.test(trimmed) || /;\s*(PU|PD)[\d\s,;-]/i.test(txt.slice(0, 400))) return "hpgl";
-  if (/^\s*(;|\(|%|G[0-3]?\d\b|M[0-9]+\b|\$H|G21|G90)/im.test(trimmed) && /\bG0*[01]\b/i.test(txt)) return "gcode";
+  if (/^\s*(;|\(|%|N\d|G\d|M\d|\$H)/im.test(trimmed) && GCODE_MOVE.test(txt)) return "gcode";
   return null;
 }
 
@@ -165,7 +171,7 @@ export async function importBytes(bytes: Uint8Array, opts: { name?: string; mime
       const issues: string[] = [];
       if (lines.length > MAX_GCODE_LINES) throw new ImportError(`programme trop long (${lines.length} lignes, ${MAX_GCODE_LINES} au plus)`);
       if (lines.some((l) => /^\$/.test(l))) issues.push("commandes $ du programme retirées (réglages machine protégés)");
-      if (lines.some((l) => /\bG20\b/i.test(l))) issues.push("programme en pouces (G20)");
+      if (lines.some((l) => /(?<![A-Z])G0*20(?![\d.])/i.test(l.replace(/\(.*?\)|;.*$/g, "")))) issues.push("programme en pouces (G20)");
       return { ...base, gcode: lines.filter((l) => !/^\$/.test(l)), issues };
     }
     case "tiff": {
@@ -180,7 +186,7 @@ export async function importBytes(bytes: Uint8Array, opts: { name?: string; mime
 /** Lignes d'un G-code : sans `%`, sans lignes vides ; les commentaires sont gardés (retirés à l'envoi). */
 export function readGcodeText(text: string): string[] {
   const lines = text.split(/\r\n|\r|\n/).map((l) => l.trim()).filter((l) => l && l !== "%");
-  return lines.some((l) => /\bG0*[0-3]\b/i.test(l.replace(/\(.*?\)|;.*$/g, ""))) ? lines : [];
+  return lines.some((l) => GCODE_MOVE.test(l.replace(/\(.*?\)|;.*$/g, ""))) ? lines : [];
 }
 
 export { readDxf, aciColor } from "./dxf";

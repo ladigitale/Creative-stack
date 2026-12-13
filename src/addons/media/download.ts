@@ -6,10 +6,37 @@ import { extensionFor } from "../../shared/media/record";
 const tagName = "sonic-media-download";
 
 /**
- * Lien de téléchargement d'un média produit dans la page (photo, prise audio, export vidéo).
- * `source` = chemin DP d'un SonicMediaRef (`exportState.last`, `camState.snapshot`…).
- * Seules les URL `blob:` sont acceptées : on ne télécharge que ce que la page a créé.
+ * Lien de téléchargement d'un média produit dans la page (photo, prise audio, export vidéo) ou d'un texte
+ * qu'elle a calculé (SVG d'un plan, G-code, CSV…).
+ * `source` = chemin DP d'un SonicMediaRef (`exportState.last`, `camState.snapshot`…), d'un texte, ou d'un objet
+ * `{svg}`, `{gcode}` (texte ou lignes), `{text, mime?, name?}`.
+ * Seules les URL `blob:` sont acceptées, et les textes deviennent un fichier `blob:` créé ici : on ne télécharge
+ * que ce que la page a créé, jamais une adresse venue des données.
  */
+const MAX_TEXT = 20 * 1024 * 1024;
+
+type Ref = { url: string; mime: string; name?: string };
+
+/** Texte à enregistrer lu dans la valeur d'un DataProvider, avec son type déduit ; `null` si ce n'en est pas un. */
+export function textPayload(v: unknown, mime = ""): { text: string; mime: string; name?: string } | null {
+  let text: string | null = null, kind = "", name: string | undefined;
+  if (typeof v === "string") text = v;
+  else if (v && typeof v === "object") {
+    const o = v as Record<string, unknown>;
+    if (typeof o.url === "string") return null;
+    if (typeof o.svg === "string") { text = o.svg; kind = "image/svg+xml"; }
+    else if (typeof o.gcode === "string" || Array.isArray(o.gcode)) {
+      text = Array.isArray(o.gcode) ? o.gcode.map(String).join("\n") + "\n" : String(o.gcode);
+      kind = "text/x-gcode";
+    } else if (typeof o.text === "string") text = o.text;
+    if (typeof o.mime === "string" && o.mime) kind = o.mime;
+    if (typeof o.name === "string" && o.name) name = o.name;
+  }
+  if (text === null || !text.length || text.length > MAX_TEXT) return null;
+  if (!kind) kind = /^\s*(<\?xml[^>]*>\s*)?(<!--[\s\S]*?-->\s*)*<svg[\s>]/i.test(text) ? "image/svg+xml" : "text/plain";
+  return { text, mime: mime || kind, name };
+}
+
 @customElement(tagName)
 export class SonicMediaDownload extends LitElement {
   static styles = css`
@@ -39,6 +66,10 @@ export class SonicMediaDownload extends LitElement {
   @property({ type: String })
   label = "Télécharger";
 
+  /** Type du fichier pour une source texte (sinon déduit : `image/svg+xml`, `text/x-gcode`, `text/plain`). */
+  @property({ type: String })
+  mime = "";
+
   /**
    * Téléchargement automatique : chaque NOUVEAU média publié dans `source` (url différente de la précédente)
    * est téléchargé tout de suite ; la valeur présente au branchement ne l'est pas. Sans lien affiché :
@@ -61,7 +92,11 @@ export class SonicMediaDownload extends LitElement {
   private seen: string | null | undefined = undefined;
 
   @state()
-  private ref: { url: string; mime: string; name?: string } | null = null;
+  private ref: Ref | null = null;
+
+  /** URL `blob:` créée ici pour une source texte, libérée au texte suivant et au débranchement. */
+  private ownUrl: string | null = null;
+  private ownText: string | null = null;
 
   private unsub: (() => void) | null = null;
 
@@ -75,6 +110,9 @@ export class SonicMediaDownload extends LitElement {
     this.removeEventListener("click", this.onClick);
     this.unsub?.();
     this.unsub = null;
+    if (this.ownUrl && this.ref?.url === this.ownUrl) this.ref = null;
+    this.releaseText();
+    this.seen = undefined;
     super.disconnectedCallback();
   }
 
@@ -87,9 +125,10 @@ export class SonicMediaDownload extends LitElement {
     this.unsub = this.source
       ? listenDp(this.source, (v) => {
           const r = v as { url?: unknown; mime?: unknown; name?: unknown } | null;
-          this.ref = r && typeof r.url === "string" && /^blob:/.test(r.url)
+          this.ref = r && typeof r === "object" && typeof r.url === "string" && /^blob:/.test(r.url)
             ? { url: r.url, mime: String(r.mime ?? ""), name: typeof r.name === "string" ? r.name : undefined }
-            : null;
+            : this.fromText(v);
+          if (this.ownUrl && this.ref?.url !== this.ownUrl) this.releaseText();
           const url = this.ref?.url ?? null;
           const first = this.seen === undefined;
           const fresh = url !== this.seen;
@@ -101,6 +140,27 @@ export class SonicMediaDownload extends LitElement {
           }
         })
       : null;
+  }
+
+  private fromText(v: unknown): Ref | null {
+    const t = textPayload(v, this.mime);
+    if (!t || typeof URL.createObjectURL !== "function") return null;
+    const key = `${t.mime}\u0000${t.text}`;
+    if (!this.ownUrl || this.ownText !== key) {
+      const old = this.ownUrl;
+      this.ownUrl = URL.createObjectURL(new Blob([t.text], { type: t.mime }));
+      this.ownText = key;
+      if (old) URL.revokeObjectURL(old);
+    }
+    return { url: this.ownUrl, mime: t.mime, name: t.name };
+  }
+
+  /** Libère le fichier texte créé ici (source passée à autre chose, composant débranché). */
+  private releaseText(): void {
+    if (!this.ownUrl) return;
+    if (typeof URL.revokeObjectURL === "function") URL.revokeObjectURL(this.ownUrl);
+    this.ownUrl = null;
+    this.ownText = null;
   }
 
   private fileName(mime: string, name?: string): string {

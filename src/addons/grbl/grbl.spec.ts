@@ -121,6 +121,13 @@ describe("codec GRBL", () => {
     expect(s.hasM3).toBe(false);
     expect(analyzeGcode(["G91", "G1X5F100S1"]).relative).toBe(true);
   });
+
+  it("mesure les arcs sur leur longueur", () => {
+    const s = analyzeGcode(["G90", "M4S1000", "G0X10Y0", "G3X-10Y0I-10J0F600"]);
+    expect(s.burnMm).toBeCloseTo(31.4, 0);
+    expect(s.bbox?.h).toBeCloseTo(10, 1);
+    expect(analyzeGcode(["M4S1000", "G2X0Y0I5J0F600"]).burnMm).toBeCloseTo(31.4, 0);
+  });
 });
 
 describe("GrblLink", () => {

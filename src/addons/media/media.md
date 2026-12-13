@@ -455,6 +455,12 @@ Encode une source d'images avec WebCodecs (`VideoEncoder`, et `AudioEncoder` pou
 
 Lien `<a download>` vers le SonicMediaRef lu dans `source` (`exportState.last`, `recState.last`, `camState.snapshot`…). Seules les URL `blob:` créées dans la page sont acceptées. Caché tant qu'il n'y a rien ; contenu libre en slot (sinon `label`) ; extension déduite du format (`.webm`, `.mp4`, `.m4a`, `.jpg`…).
 
+Texte calculé par la page (SVG d'un plan de découpe, G-code, CSV) : `source` peut aussi désigner un texte, ou un objet `{svg}`, `{gcode}` (texte ou tableau de lignes) ou `{text, mime?, name?}`. Le composant en fait un fichier `blob:` créé dans la page (libéré quand le texte change), au type déduit — `image/svg+xml` (`.svg`), `text/x-gcode` (`.gcode`), sinon `text/plain` (`.txt`) — ou imposé par `mime`. Une adresse lue dans les données n'est jamais suivie.
+
+```json
+{ "tagName": "sonic-media-download", "attributes": { "source": "planche.svg", "filename": "boite-bois-1" }, "nodes": [ { "tagName": "span", "textContent": "Télécharger le SVG" } ] }
+```
+
 `auto` : aucun lien affiché ; chaque **nouveau** média publié dans `source` est téléchargé aussitôt (pas celui déjà présent au branchement). Pour un bouton « Télécharger » qui produit puis télécharge : le bouton déclenche la production (`save` d'un `sonic-shader`, `savePng` d'un `sonic-sketch`…) et un `sonic-media-download auto` branché sur l'état de sortie envoie le fichier dès qu'il est prêt.
 
 `wait` : comme `auto`, mais seulement pour le média demandé par un clic sur le contenu du composant (son slot, le bouton). Utile quand plusieurs boutons déclenchent la même production : « Télécharger » (`sonic-media-download wait`) et « Partager » (`sonic-share wait`, addon device) ne partent chacun que pour leur propre clic.

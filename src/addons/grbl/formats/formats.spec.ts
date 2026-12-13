@@ -32,6 +32,8 @@ describe("détection du format", () => {
     expect(detectFormat("x", "", latin("IN;SP1;PU0,0;PD100,0;"))).toBe("hpgl");
     expect(detectFormat("job.nc", "", latin("G21\nG90\nG0 X1 Y1\n"))).toBe("gcode");
     expect(detectFormat("x", "", latin("; LightBurn\nG21\nG0 X1\nG1 X2 S100\n"))).toBe("gcode");
+    expect(detectFormat("boite-pelotes", "", latin("G21\nG90\nM5\nG0X10Y10\nM4S0\nG1X20Y10S1000F250\nM5\n"))).toBe("gcode");
+    expect(detectFormat("plan.txt", "text/plain", latin("G21\nG90\nG0X1Y1\n"))).toBe("gcode");
     expect(detectFormat("x.tif", "", Uint8Array.from([0x49, 0x49, 42, 0]))).toBe("tiff");
     expect(detectFormat("x.svgz", "", Uint8Array.from([0x1f, 0x8b]))).toBe("svg");
     expect(detectFormat("a.svg", "", latin('<?xml version="1.0"?><svg xmlns="http://www.w3.org/2000/svg">'))).toBe("svg");
@@ -253,6 +255,9 @@ describe("G-code et images", () => {
     expect(res.gcode).toEqual(["; LightBurn", "G21", "G90", "M4 S0", "G0 X10 Y10", "G1 X20 S500 F1200", "M5"]);
     expect(res.issues.join()).toMatch(/\$/);
     expect(readGcodeText("hello\nworld")).toEqual([]);
+    expect(readGcodeText("G21\nG90\nG91\nM5")).toEqual([]);
+    expect(readGcodeText("G21\nG90\nG0X1.5Y2\nM4S0\nG1X10Y2S500F1200\nM5")).toHaveLength(6);
+    expect(readGcodeText("N10 G21\nN20G1X3Y4")).toHaveLength(2);
   });
 
   it("décode un TIFF gris 8 bits PackBits et un TIFF RVB", async () => {

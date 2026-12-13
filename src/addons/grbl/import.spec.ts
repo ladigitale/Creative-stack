@@ -47,6 +47,26 @@ describe("sonic-laser-import", () => {
     expect(prog.getState()).toMatchObject({ kind: "program", ready: true, burnMm: 10 });
   });
 
+  it("rouvre le G-code que sonic-gcode a écrit, même sans extension", async () => {
+    set("dessinRt", { svg: '<svg xmlns="http://www.w3.org/2000/svg" width="30mm" height="20mm" viewBox="0 0 30 20"><rect x="2" y="2" width="26" height="16" fill="none" stroke="#ff0000"/></svg>' });
+    set("fichierRt", null);
+    document.body.insertAdjacentHTML("beforeend", '<sonic-gcode id="progSrc" svg-from="dessinRt" mode="line"></sonic-gcode><sonic-laser-import id="imp4" from="fichierRt" drawing-provider="progRt"></sonic-laser-import><sonic-gcode id="progRt" svg-from="progRt"></sonic-gcode>');
+    const src = document.getElementById("progSrc") as unknown as SonicGcode;
+    const imp = document.getElementById("imp4") as unknown as SonicLaserImport;
+    const prog = document.getElementById("progRt") as unknown as SonicGcode;
+    await src.updateComplete;
+    expect(await src.run("build")).toBe(true);
+    const written = src.getGcode() ?? [];
+    expect(written.some((l) => /^G1X/.test(l))).toBe(true);
+    await imp.updateComplete;
+    set("fichierRt", { url: dataUrl(written.join("\n")), name: "boite-pelotes" });
+    await wait(() => imp.getState().ready || imp.getState().status === "error");
+    expect(imp.getState()).toMatchObject({ status: "ready", format: "gcode", kind: "program" });
+    await prog.updateComplete;
+    expect(await prog.run("build")).toBe(true);
+    expect(prog.getState().burnMm).toBeCloseTo(src.getState().burnMm ?? 0, 0);
+  });
+
   it("refuse un format fermé avec un conseil", async () => {
     set("fichierCdr", null);
     document.body.insertAdjacentHTML("beforeend", '<sonic-laser-import id="imp3" from="fichierCdr"></sonic-laser-import>');

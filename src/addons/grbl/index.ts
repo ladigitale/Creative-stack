@@ -7,7 +7,7 @@
 export { SonicGrbl, type GrblState, type GrblJob } from "./grbl";
 export { SonicGcode, type GcodeState, type GcodeSettings } from "./gcode";
 export {
-  RT, RX_BUFFER, MAX_LINE, parseGrblLine, parseStatus, cleanLine, checkLine, analyzeGcode, prepareJob, grblErrorMessage, grblAlarmMessage, num,
+  RT, RX_BUFFER, MAX_LINE, parseGrblLine, parseStatus, cleanLine, checkLine, analyzeGcode, arcPoints, prepareJob, grblErrorMessage, grblAlarmMessage, num,
   type GrblMessage, type GrblReport, type GcodeStats, type PreparedJob,
 } from "./codec";
 export { GrblLink, type Ack, type JobEnd } from "./link";

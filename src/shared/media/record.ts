@@ -53,6 +53,7 @@ export function extensionFor(mime: string): string {
   if (m === "text/plain") return "txt";
   if (m === "text/csv") return "csv";
   if (m === "text/markdown") return "md";
+  if (m === "text/x-gcode") return "gcode";
   // Un enregistrement sans type (MediaRecorder sans mime) reste un webm ; un type inconnu garde un fichier binaire.
   return m ? "bin" : "webm";
 }
