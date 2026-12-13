@@ -261,9 +261,9 @@ function extrude(b: Builder, pts: number[][], depth: number, face = 0) {
   }
 }
 
-function tube(b: Builder, pts: number[][], r0: number, r1: number, seg: number) {
+function tube(b: Builder, pts: number[][], r0: number, r1: number, seg: number, sides = Math.max(5, Math.round(seg * 0.6))) {
   const n = pts.length;
-  const m = Math.max(5, Math.round(seg * 0.6));
+  const m = sides;
   const base = b.pos.length / 3;
   let px = [1, 0, 0];
   let run = 0;
@@ -315,11 +315,24 @@ function tube(b: Builder, pts: number[][], r0: number, r1: number, seg: number) 
 
 const cache = new Map<string, Geo>();
 
+/** Clé courte d'un faisceau (des milliers de points) : empreinte de ses coordonnées. */
+function linesKey(lines: number[][][]): string {
+  let h = 2166136261;
+  let n = 0;
+  for (const l of lines)
+    for (const q of l)
+      for (const v of q) {
+        h = Math.imul(h ^ Math.round(v * 1000), 16777619);
+        n++;
+      }
+  return `${lines.length}:${n}:${h >>> 0}`;
+}
+
 /** Maillage d'une forme (null si la pièce n'en a pas : articulation pure). */
 export function geometryOf(part: Part, detail: number): Geo | null {
   const s = part.shape;
   if (!s) return null;
-  const key = `${detail}|${s.kind}|${s.a.join(",")}|${JSON.stringify(s.pts)}|${part.off.join(",")}`;
+  const key = `${detail}|${s.kind}|${s.a.join(",")}|${JSON.stringify(s.pts)}|${s.lines ? linesKey(s.lines) : ""}|${part.off.join(",")}`;
   const hit = cache.get(key);
   if (hit) return hit;
   const g = build(s, SEG[detail] ?? 14).done(part.off);
@@ -355,7 +368,9 @@ function build(s: Shape, seg: number): Builder {
       extrude(b, s.pts, a[0], a[1] ?? 0);
       break;
     case "tube":
-      tube(b, s.pts, a[0], a[1], seg);
+      // faisceau de traits fins (gravures) : peu de facettes, un seul maillage pour tous
+      if (s.lines) for (const l of s.lines) tube(b, l, a[0], a[1], seg, Math.max(4, Math.round(seg * 0.25)));
+      else tube(b, s.pts, a[0], a[1], seg);
       break;
     case "plane": {
       const hx = a[0] / 2, hz = a[1] / 2;

@@ -116,7 +116,10 @@ function closedRing(pts: Pt[]): Pt[] {
 
 type Piece = { ring: Pt[]; holes: Pt[][]; cuts: Pt[][]; lines: { pts: Pt[]; kind: Kind }[]; decals: Pt[][]; cx: number; cy: number };
 
-const MAX_TUBES = 6000;
+/** Points gravés montrés en tout, et par faisceau (une pièce `tube.lines` du monde). */
+const MAX_POINTS = 150000;
+const BUNDLE_POINTS = 12000;
+const BUNDLE_LINES = 4000;
 const PER_MODEL = 150;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
@@ -204,6 +207,7 @@ export function svgToMonde(svg: string, o: SolidOptions = {}): SolidResult | nul
   const details: Record<string, unknown>[] = [];
   let shown = 0;
   let dropped = 0;
+  let used = 0;
   pieces.forEach((pc, i) => {
     const pl = placeOf(pc);
     if (!pl) return;
@@ -214,18 +218,34 @@ export function svgToMonde(svg: string, o: SolidOptions = {}): SolidResult | nul
     solids.push({ name: `piece${i}`, extrude: { pts: thin(pc.ring, 0.05, 1000).map(loc), depth: t }, ...base, color, ...(wood ? { tex: "bois" } : {}) });
     for (const h of pc.holes) details.push({ extrude: { pts: thin(h, 0.05, 1000).map(loc), depth: t + 0.3 }, ...base, color: "#2b1d14" });
     for (const d of pc.decals) details.push({ extrude: { pts: thin(d, 0.05, 1000).map(loc), depth: 0.14 }, off: [0, 0, t / 2 + 0.07], ...base, color: "#4a2f1d" });
+    // sillons d'une même sorte regroupés en faisceaux : quelques maillages par pièce, pas un par trait
+    const bundles = new Map<string, { r: number; col: string; lines: number[][][]; n: number }>();
+    const flush = (k: string) => {
+      const b = bundles.get(k);
+      if (b?.lines.length) details.push({ tube: { lines: b.lines, r: b.r }, ...base, color: b.col });
+      bundles.delete(k);
+    };
     const tube = (pts: Pt[], r: number, col: string) => {
-      const q = thin(pts, 0.25, 100000).map(loc);
-      for (let s = 0; s < q.length - 1; s += 59) {
-        if (details.length >= MAX_TUBES) {
-          dropped++;
-          return;
-        }
-        details.push({ tube: { pts: q.slice(s, s + 60).map(([x, y]) => [x, y, r2(t / 2 + r * 0.4)]), r }, ...base, color: col });
+      const q = thin(pts, 0.25, BUNDLE_POINTS).map(loc);
+      if (q.length < 2) return;
+      if (used + q.length > MAX_POINTS) {
+        dropped++;
+        return;
       }
+      used += q.length;
+      const k = `${r}|${col}`;
+      let b = bundles.get(k);
+      if (b && (b.n + q.length > BUNDLE_POINTS || b.lines.length >= BUNDLE_LINES)) {
+        flush(k);
+        b = undefined;
+      }
+      if (!b) bundles.set(k, (b = { r, col, lines: [], n: 0 }));
+      b.lines.push(q.map(([x, y]) => [x, y, r2(t / 2 + r * 0.4)]));
+      b.n += q.length;
     };
     for (const l of pc.lines) tube(l.pts, l.kind === "mark" ? 0.22 : 0.3, l.kind === "mark" ? "#7c5a3c" : "#4a2f1d");
     for (const c of pc.cuts) tube(c, 0.2, "#2b1d14");
+    for (const k of [...bundles.keys()]) flush(k);
   });
   if (!shown) return null;
   if (dropped) notes.push(`Aperçu 3D allégé : ${dropped} traits gravés ne sont pas montrés.`);

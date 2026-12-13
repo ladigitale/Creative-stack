@@ -101,6 +101,23 @@ describe("monde : formes", () => {
     }
   });
 
+  it("tube en faisceau : plusieurs traits dans un seul maillage, au-delà des 64 points d'un tube", () => {
+    const lines = Array.from({ length: 40 }, (_, k) => Array.from({ length: 90 }, (_, i) => [i, k * 2, Math.sin(i / 5)]));
+    const m = readMonde({ unite: "mm", models: { a: { parts: [{ name: "g", tube: { lines, r: 0.3 } }] } }, place: [{ model: "a" }] });
+    expect(m.issues).toEqual([]);
+    const part = [...m.models.values()][0].parts[0];
+    const s = part.shape!;
+    expect(s.lines!.length).toBe(40);
+    expect(s.lines![0].length).toBe(90);
+    expect(s.lines![0][5][0]).toBeCloseTo(0.005); // millimètres convertis
+    const g = geometryOf(part, 2)!;
+    const n = g.pos.length / 3;
+    expect(n).toBe(40 * (90 * 7 + 2)); // 6 facettes (+1 couture) par point en détail haut, deux centres de bouchon par trait
+    expect([...g.idx].every((i) => i < n)).toBe(true);
+    const bad = readMonde({ models: { a: { parts: [{ name: "g", tube: { lines: [[[0, 0, 0]]] } }] } } });
+    expect(bad.issues.some((i) => i.message.includes("lines"))).toBe(true);
+  });
+
   it("extrude : un contour à créneaux de plus de 64 points est triangulé en entier", () => {
     // paroi avant d'une boîte découpée au laser (mm) : bord haut droit, créneaux sur les trois autres côtés
     const pts: number[][] = [
