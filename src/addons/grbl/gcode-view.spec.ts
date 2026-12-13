@@ -23,6 +23,26 @@ describe("sonic-gcode-view", () => {
     expect(p.bbox).toEqual({ x: 5, y: 5, w: 10, h: 5 });
   });
 
+  it("trace les arcs G2 / G3 (I J, R, cercle complet) au lieu d'une corde", () => {
+    const rect = parseProgram(["G90", "M4", "G0X5Y5", "G1X85Y5S1000F250", "G2X95Y15I0J10", "G1Y65", "G3X85Y75I-10J0"]);
+    expect(rect.count).toBeGreaterThan(10);
+    expect(rect.bbox).toEqual({ x: 5, y: 5, w: 90, h: 70 });
+    const mid = (p: ReturnType<typeof parseProgram>, i: number) => [p.xy[i * 4 + 2], p.xy[i * 4 + 3]];
+    // Quart de cercle horaire de (85, 5) à (95, 15) autour de (85, 15) : ses points restent à 10 mm du centre.
+    const q = parseProgram(["G0X85Y5", "M4S1000", "G2X95Y15I0J10F600"]);
+    const [qx, qy] = mid(q, Math.floor(q.count / 2));
+    expect(Math.hypot(qx - 85, qy - 15)).toBeCloseTo(10, 3);
+    // Cercle complet de rayon 10 : périmètre ≈ 62,8 mm, une seule ligne du programme.
+    const c = parseProgram(["G0X60Y40", "M4S500", "G2X60Y40I-10J0F600"]);
+    expect(c.bbox).toMatchObject({ w: expect.closeTo(20, 1), h: expect.closeTo(20, 1) });
+    expect(new Set(Array.from(c.line.slice(1, c.count))).size).toBe(1);
+    expect((c.total - c.tEnd[0]) * 10).toBeCloseTo(62.83, 0);
+    // R : petit arc anti-horaire de (0, 0) à (20, 0), rayon 10 → demi-cercle sous l'axe.
+    const r = parseProgram(["M4S500", "G3X20Y0R10F600"]);
+    expect(r.bbox?.y).toBeCloseTo(-10, 1);
+    expect(parseProgram(["M4S500", "G2X20Y0R10F600"]).bbox?.h).toBeCloseTo(10, 1);
+  });
+
   it("sans faisceau allumé, l'emprise est celle des mouvements de travail", () => {
     expect(parseProgram(["G0X50Y50", "G1X60Y55F500", "G1X70Y50"]).bbox).toEqual({ x: 50, y: 50, w: 20, h: 5 });
     expect(parseProgram(["G91", "G1X5Y0F100", "G1X5Y5"]).bbox).toEqual({ x: 0, y: 0, w: 10, h: 5 });

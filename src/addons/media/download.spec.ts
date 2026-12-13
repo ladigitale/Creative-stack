@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { PublisherManager } from "@supersoniks/concorde/utils";
 import "./index";
-import type { SonicMediaDownload } from "./download";
+import { textPayload, type SonicMediaDownload } from "./download";
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -77,5 +77,59 @@ describe("sonic-media-download auto", () => {
     PublisherManager.get("dlWait").set({ last: { url: "blob:d", mime: "image/png" } });
     await flush();
     expect(clicks).toEqual(["blob:c"]);
+  });
+
+  it("enregistre un texte calculé par la page : SVG, G-code, texte, jamais une URL des données", async () => {
+    let n = 0;
+    const revoked: string[] = [];
+    const blobs: Blob[] = [];
+    const saved = { createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL };
+    Object.assign(URL, {
+      createObjectURL: (b: Blob) => { blobs.push(b); return `blob:texte-${++n}`; },
+      revokeObjectURL: (u: string) => { revoked.push(u); },
+    });
+    const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="10mm" height="10mm"><path d="M0 0H10" stroke="#ff0000"/></svg>';
+    PublisherManager.get("plancheDl").set({ svg, lib: "Bois 1" });
+    const el = document.createElement("sonic-media-download") as SonicMediaDownload;
+    el.setAttribute("source", "plancheDl.svg");
+    el.setAttribute("filename", "boite-bois-1");
+    document.body.appendChild(el);
+    await el.updateComplete;
+    await flush();
+    await el.updateComplete;
+    const a = el.shadowRoot?.querySelector("a[part=link]");
+    expect(a?.getAttribute("href")).toBe("blob:texte-1");
+    expect(a?.getAttribute("download")).toBe("boite-bois-1.svg");
+    expect(blobs[0].type).toBe("image/svg+xml");
+    const read = await new Promise<string>((ok) => { const r = new FileReader(); r.onload = () => ok(String(r.result)); r.readAsText(blobs[0]); });
+    expect(read).toBe(svg);
+
+    // Même texte republié : même fichier ; nouveau texte : nouveau fichier, l'ancien est libéré.
+    PublisherManager.get("plancheDl").set({ svg, lib: "Bois 1" });
+    await flush();
+    expect(n).toBe(1);
+    PublisherManager.get("plancheDl").set({ svg: svg.replace("H10", "H5"), lib: "Bois 1" });
+    await flush();
+    expect(n).toBe(2);
+    expect(revoked).toEqual(["blob:texte-1"]);
+
+    // Une adresse venue des données n'est jamais suivie.
+    PublisherManager.get("plancheDl").set({ svg: { url: "https://exemple.org/x.svg" } });
+    await flush();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("a[part=link]")).toBeNull();
+    expect(revoked).toEqual(["blob:texte-1", "blob:texte-2"]);
+    el.remove();
+    Object.assign(URL, saved);
+  });
+
+  it("déduit le type d'un texte", () => {
+    expect(textPayload("<?xml version=\"1.0\"?>\n<svg viewBox=\"0 0 1 1\"></svg>")?.mime).toBe("image/svg+xml");
+    expect(textPayload({ gcode: ["G21", "G0X1Y1"], name: "job" })).toEqual({ text: "G21\nG0X1Y1\n", mime: "text/x-gcode", name: "job" });
+    expect(textPayload({ text: "a;b", mime: "text/csv" })?.mime).toBe("text/csv");
+    expect(textPayload("x,y", "text/csv")?.mime).toBe("text/csv");
+    expect(textPayload("")).toBeNull();
+    expect(textPayload({ url: "blob:x" })).toBeNull();
+    expect(textPayload(42)).toBeNull();
   });
 });

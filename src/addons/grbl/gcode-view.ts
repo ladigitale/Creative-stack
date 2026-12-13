@@ -5,7 +5,7 @@ import { listenDp, plain } from "../../shared/audio/dp";
 import { applyGestures, gestureMode, wheelToPage } from "../../shared/gestures";
 import { clampZoomTo, fitBox, screenToWorld, viewMatrix, worldToScreen, ViewGestures, type View2D } from "../../shared/view2d";
 import { dispatch } from "../interactive";
-import { cleanLine, num } from "./codec";
+import { arcPoints, cleanLine, num } from "./codec";
 import { getMachine, isGcodeSource } from "./machines";
 
 const tagName = "sonic-gcode-view";
@@ -32,11 +32,11 @@ export type ParsedProgram = {
   lines: number;
 };
 
-const WORD = /([GXYSMF])([+-]?(?:\d+\.?\d*|\.\d+))/g;
+const WORD = /([GXYSMFIJR])([+-]?(?:\d+\.?\d*|\.\d+))/g;
 const MAX_SEGMENTS = 1_500_000;
 
 /**
- * Lit un programme G-code (absolu ou relatif, mm) en segments typés, avec l'instant de fin de chacun (vitesse F des
+ * Lit un programme G-code (absolu ou relatif, mm ; arcs G2 / G3 en cordes) en segments typés, avec l'instant de fin de chacun (vitesse F des
  * mouvements de travail, `rapid` mm/min pour les G0, sans les accélérations). Pur, testable.
  */
 export function parseProgram(source: string[], maxS = 1000, rapid = 3000): ParsedProgram {
@@ -72,7 +72,7 @@ export function parseProgram(source: string[], maxS = 1000, rapid = 3000): Parse
     const l = cleanLine(text);
     if (!l || l === "%") continue;
     const index = prepared++;
-    let nx: number | null = null, ny: number | null = null;
+    let nx: number | null = null, ny: number | null = null, ni: number | null = null, nj: number | null = null, nr: number | null = null;
     WORD.lastIndex = 0;
     for (let m = WORD.exec(l); m; m = WORD.exec(l)) {
       const v = Number(m[2]);
@@ -82,28 +82,40 @@ export function parseProgram(source: string[], maxS = 1000, rapid = 3000): Parse
       else if (m[1] === "F" && v > 0) feed = v;
       else if (m[1] === "X") nx = v;
       else if (m[1] === "Y") ny = v;
+      else if (m[1] === "I") ni = v;
+      else if (m[1] === "J") nj = v;
+      else if (m[1] === "R") nr = v;
     }
-    if (nx === null && ny === null) continue;
+    const arc = (motion === 2 || motion === 3) && (ni !== null || nj !== null || nr !== null);
+    if (nx === null && ny === null && !arc) continue;
     const tx = nx === null ? x : abs ? nx : x + nx;
     const ty = ny === null ? y : abs ? ny : y + ny;
-    if (count < MAX_SEGMENTS && (tx !== x || ty !== y)) {
-      if (count >= cap) grow();
-      const burn = motion !== 0 && on && s > 0;
-      xy[count * 4] = x; xy[count * 4 + 1] = y; xy[count * 4 + 2] = tx; xy[count * 4 + 3] = ty;
-      color[count] = current;
-      level[count] = burn ? Math.min(3, Math.floor((s / Math.max(1, maxS)) * 4)) : -1;
-      line[count] = index;
-      t += Math.hypot(tx - x, ty - y) / (Math.max(1, motion === 0 ? rapid : feed) / 60);
-      tEnd[count] = t;
-      count++;
-      if (burn) {
-        bMinX = Math.min(bMinX, x, tx); bMaxX = Math.max(bMaxX, x, tx);
-        bMinY = Math.min(bMinY, y, ty); bMaxY = Math.max(bMaxY, y, ty);
+    const burn = motion !== 0 && on && s > 0;
+    const lvl = burn ? Math.min(3, Math.floor((s / Math.max(1, maxS)) * 4)) : -1;
+    const speed = Math.max(1, motion === 0 ? rapid : feed) / 60;
+    // Un arc G2 / G3 devient une suite de cordes, toutes rattachées à sa ligne du programme.
+    const pts = arc ? arcPoints(x, y, tx, ty, motion === 2, { i: ni, j: nj, r: nr }) : [[tx, ty]];
+    let px = x, py = y;
+    for (const [qx, qy] of pts) {
+      if (count < MAX_SEGMENTS && (qx !== px || qy !== py)) {
+        if (count >= cap) grow();
+        xy[count * 4] = px; xy[count * 4 + 1] = py; xy[count * 4 + 2] = qx; xy[count * 4 + 3] = qy;
+        color[count] = current;
+        level[count] = lvl;
+        line[count] = index;
+        t += Math.hypot(qx - px, qy - py) / speed;
+        tEnd[count] = t;
+        count++;
+        if (burn) {
+          bMinX = Math.min(bMinX, px, qx); bMaxX = Math.max(bMaxX, px, qx);
+          bMinY = Math.min(bMinY, py, qy); bMaxY = Math.max(bMaxY, py, qy);
+        }
+        if (motion !== 0) {
+          aMinX = Math.min(aMinX, px, qx); aMaxX = Math.max(aMaxX, px, qx);
+          aMinY = Math.min(aMinY, py, qy); aMaxY = Math.max(aMaxY, py, qy);
+        }
       }
-      if (motion !== 0) {
-        aMinX = Math.min(aMinX, x, tx); aMaxX = Math.max(aMaxX, x, tx);
-        aMinY = Math.min(aMinY, y, ty); aMaxY = Math.max(aMaxY, y, ty);
-      }
+      px = qx; py = qy;
     }
     x = tx;
     y = ty;

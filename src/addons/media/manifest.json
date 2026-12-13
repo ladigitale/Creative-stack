@@ -547,7 +547,7 @@
     },
     {
       "name": "sonic-media-download",
-      "description": "Lien de téléchargement d'une prise (blob: uniquement) : source = chemin DP d'un SonicMediaRef (ex. exportState.last) ; caché tant qu'il n'y a rien ; contenu libre en slot ; filename (sans extension) ou, absent, le name du média (fichiers de sonic-solid…), sinon « creation » ; auto : sans lien, télécharge chaque NOUVEAU média publié dans source (un bouton déclenche la production, le fichier part dès qu'il est prêt) ; wait : comme auto, mais seulement pour le média demandé par un clic sur le contenu (slot) — plusieurs boutons (télécharger, partager avec sonic-share wait) peuvent partager une même production",
+      "description": "Lien de téléchargement d'une prise (blob: uniquement) ou d'un texte calculé par la page : source = chemin DP d'un SonicMediaRef (ex. exportState.last), d'un texte, ou d'un objet {svg} (plan, dessin), {gcode} (texte ou lignes), {text, mime?, name?} — le texte devient un fichier créé dans la page (type déduit : SVG, G-code, texte ; ou mime), jamais une adresse lue dans les données ; caché tant qu'il n'y a rien ; contenu libre en slot ; filename (sans extension) ou, absent, le name du média (fichiers de sonic-solid…), sinon « creation » ; auto : sans lien, télécharge chaque NOUVEAU média publié dans source (un bouton déclenche la production, le fichier part dès qu'il est prêt) ; wait : comme auto, mais seulement pour le média demandé par un clic sur le contenu (slot) — plusieurs boutons (télécharger, partager avec sonic-share wait) peuvent partager une même production",
       "props": {
         "source": {
           "type": "string"
@@ -558,6 +558,10 @@
         },
         "label": {
           "type": "string"
+        },
+        "mime": {
+          "type": "string",
+          "description": "type du fichier pour une source texte (ex. text/csv) ; absent : déduit (image/svg+xml, text/x-gcode, text/plain)"
         },
         "auto": {
           "type": "boolean"

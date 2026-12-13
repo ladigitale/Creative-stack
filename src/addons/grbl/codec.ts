@@ -157,6 +157,45 @@ export type GcodeStats = {
   inches: boolean;
 };
 
+/**
+ * Points d'un arc G2 (horaire) ou G3 (anti-horaire) de (x, y) à (tx, ty), départ exclu, arrivée exacte en dernier.
+ * Centre donné par I / J (décalage depuis le départ, mode par défaut de GRBL) ou rayon R (négatif : plus d'un
+ * demi-tour). Avec I / J, même départ et arrivée = cercle complet. Cordes de `step` mm au plus. Arc impossible
+ * (rayon nul, R trop court) : ligne droite vers l'arrivée, comme une machine qui ignorerait l'arc.
+ */
+export function arcPoints(
+  x: number, y: number, tx: number, ty: number, cw: boolean,
+  c: { i?: number | null; j?: number | null; r?: number | null }, step = 0.5,
+): Array<[number, number]> {
+  let cx: number, cy: number;
+  if (c.i == null && c.j == null && c.r != null) {
+    const dx = tx - x, dy = ty - y, d = Math.hypot(dx, dy), r = Math.abs(c.r);
+    if (d === 0 || d > 2 * r + 1e-6) return [[tx, ty]];
+    const h = Math.sqrt(Math.max(0, r * r - (d * d) / 4));
+    // Petit arc : centre à gauche de la corde en anti-horaire, à droite en horaire ; R négatif : l'autre côté.
+    const side = (cw ? -1 : 1) * (c.r < 0 ? -1 : 1);
+    cx = (x + tx) / 2 - (side * dy * h) / d;
+    cy = (y + ty) / 2 + (side * dx * h) / d;
+  } else {
+    cx = x + (c.i ?? 0);
+    cy = y + (c.j ?? 0);
+  }
+  const r0 = Math.hypot(x - cx, y - cy);
+  if (!(r0 > 1e-9)) return [[tx, ty]];
+  const a0 = Math.atan2(y - cy, x - cx), a1 = Math.atan2(ty - cy, tx - cx);
+  let sweep = cw ? a0 - a1 : a1 - a0;
+  while (sweep <= 1e-9) sweep += Math.PI * 2;
+  const n = Math.min(3600, Math.max(1, Math.ceil((r0 * sweep) / Math.max(0.01, step))));
+  const dir = cw ? -1 : 1;
+  const pts: Array<[number, number]> = [];
+  for (let k = 1; k < n; k++) {
+    const a = a0 + (dir * sweep * k) / n;
+    pts.push([cx + r0 * Math.cos(a), cy + r0 * Math.sin(a)]);
+  }
+  pts.push([tx, ty]);
+  return pts;
+}
+
 /** Lecture modale minimale d'un programme (lignes nettoyées) : emprise, puissance maximale, distances, durée. */
 export function analyzeGcode(lines: string[], travelFeed = 3000): GcodeStats {
   let x = 0, y = 0, abs = true, motion = 0, feed = 0, s = 0, laserOn = false;
@@ -165,11 +204,14 @@ export function analyzeGcode(lines: string[], travelFeed = 3000): GcodeStats {
   const re = /([A-Z])([+-]?(?:\d+\.?\d*|\.\d+))/g;
   for (const line of lines) {
     if (line.startsWith("$")) continue;
-    let nx: number | null = null, ny: number | null = null;
+    let nx: number | null = null, ny: number | null = null, ni: number | null = null, nj: number | null = null, nr: number | null = null;
     re.lastIndex = 0;
     for (let m = re.exec(line); m; m = re.exec(line)) {
       const v = Number(m[2]);
       switch (m[1]) {
+        case "I": ni = v; break;
+        case "J": nj = v; break;
+        case "R": nr = v; break;
         case "G":
           if (v === 0 || v === 1 || v === 2 || v === 3) motion = v;
           else if (v === 90) abs = true;
@@ -187,10 +229,20 @@ export function analyzeGcode(lines: string[], travelFeed = 3000): GcodeStats {
         case "S": s = v; if (v > stats.maxS) stats.maxS = v; break;
       }
     }
-    if (nx === null && ny === null) continue;
+    const arc = (motion === 2 || motion === 3) && (ni !== null || nj !== null || nr !== null);
+    if (nx === null && ny === null && !arc) continue;
     const tx = nx === null ? x : abs ? nx : x + nx;
     const ty = ny === null ? y : abs ? ny : y + ny;
-    const d = Math.hypot(tx - x, ty - y);
+    let d = Math.hypot(tx - x, ty - y);
+    if (arc) {
+      d = 0;
+      let px = x, py = y;
+      for (const [ax, ay] of arcPoints(x, y, tx, ty, motion === 2, { i: ni, j: nj, r: nr })) {
+        d += Math.hypot(ax - px, ay - py);
+        px = ax; py = ay;
+        minX = Math.min(minX, ax); minY = Math.min(minY, ay); maxX = Math.max(maxX, ax); maxY = Math.max(maxY, ay);
+      }
+    }
     const burning = motion !== 0 && laserOn && s > 0;
     if (burning) stats.burnMm += d;
     else stats.travelMm += d;
