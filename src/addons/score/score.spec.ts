@@ -4,7 +4,7 @@ import { AudioEngine } from "../../shared/audio/engine";
 import type { SonicNoteEvent } from "../../shared/audio/contracts";
 import { FakeAudioContext } from "../sound/fake-audio";
 import { abcKeyAccidentals, abcKeys, loadVerovio, setVerovioLoader, type VerovioToolkit } from "./engine";
-import { flag, inkSvg, scoreFormat, scoreTextOf, type ScoreState, type SonicScore } from "./score";
+import { flag, inkSvg, noteMarks, scoreFormat, scoreTextOf, type ScoreState, type SonicScore } from "./score";
 import "./index";
 
 const AU_CLAIR = "X:1\nT:Au clair de la lune\nM:4/4\nL:1/4\nQ:1/4=100\nK:C\nCCCD|E2D2|CEDD|C4|]";
@@ -169,6 +169,46 @@ describe("sonic-score", () => {
     expect(s.sounding.length).toBe(1);
     set("ctlP", { tempo: 2, play: "false" });
     await until(() => state("s4"), (v) => v?.playing === false);
+  });
+
+  it("surligne les notes jouées par un halo, sans refaire l'image de la page", async () => {
+    const ac = new FakeAudioContext();
+    ac.state = "running";
+    AudioEngine.setContextFactory(() => ac as unknown as BaseAudioContext);
+    const piano = Object.assign(document.createElement("div"), { schedule: () => undefined, allNotesOff: () => undefined });
+    piano.id = "piano";
+    document.body.appendChild(piano);
+    set("ctlH", { tempo: 1 });
+    const el = mount({ data: AU_CLAIR, target: "#piano", control: "ctlH", "out-data-provider": "s9" });
+    const ready = await until(() => state("s9"), (v) => v?.status === "ready");
+    // repères : une tête par note, dans la page
+    const svg = (el as unknown as { svgs: string[] }).svgs[0];
+    const marks = noteMarks(svg);
+    expect(marks.size).toBe(ready.count);
+    for (const m of marks.values()) {
+      expect(m.x).toBeGreaterThan(0); expect(m.x).toBeLessThan(1);
+      expect(m.y).toBeGreaterThan(0); expect(m.y).toBeLessThan(1);
+    }
+    const xs = ready.notes.map((n) => marks.get(n.id)!.x);
+    expect(xs).toEqual([...xs].sort((a, b) => a - b));
+    await el.updateComplete;
+    const src = () => el.shadowRoot!.querySelector("img")!.getAttribute("src");
+    const before = src();
+    set("ctlH", { tempo: 1, play: ["true"] });
+    await until(() => state("s9"), (v) => v?.playing === true);
+    const tick = () => (el as unknown as { tick(): void }).tick();
+    const seen = new Set<string>();
+    for (let i = 0; i < 30; i++) {
+      ac.advance(0.05);
+      tick();
+      await el.updateComplete;
+      const halos = el.shadowRoot!.querySelectorAll(".hl");
+      if (halos.length) seen.add((halos[0] as HTMLElement).style.left);
+      expect(src()).toBe(before);
+    }
+    expect(seen.size).toBeGreaterThan(1);
+    set("ctlH", { tempo: 1, play: "false" });
+    await until(() => state("s9"), (v) => v?.playing === false);
   });
 
   it("attend que le contexte audio tourne avant de caler la première note", async () => {
