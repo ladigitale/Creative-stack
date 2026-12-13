@@ -5,6 +5,8 @@
  */
 import type { LaserOp } from "./toolpath";
 import { optimizeStrokes, type Polyline } from "./lineart";
+import { DECORS, decorFill, decorInPolygon, decorPas, clipOutsidePolygon, circlePolygon, roundRectPolygon } from "../../shared/laser/decor";
+import type { AssemblyItem, Axis, Placement } from "./solid3d";
 import { clipToCircle, clipToRect, coral, fitLines, flowField, guilloche, harmonograph, LEAF_FILLS, maze, repeatTiles, REPEATS, subdivide, SUBDIV_MODES, rosette as rosetteLines, spirograph, TILE_SHAPES, tree, truchet, waves } from "./generative";
 
 export const ENGRAVE = "#16130f";
@@ -14,7 +16,9 @@ export const CUT = "#e11d48";
 type Pt = [number, number];
 export type Pattern = { svg: string; widthMm: number; heightMm: number; ops?: LaserOp[]; notes: string[];
   /** Conseils de montage et de finition : ordre d'assemblage, collage, serrage, ponçage, sens du fil, matière. */
-  advice: string[] };
+  advice: string[];
+  /** Où va chaque pièce une fois montée (aperçu 3D `sonic-laser-3d`), pour les boîtes. */
+  assembly?: AssemblyItem[] };
 /** `options` : paramètre à choix (valeur = index du libellé), à présenter en liste plutôt qu'en curseur. */
 export type ParamSpec = { key: string; label: string; min: number; max: number; step: number; default: number; unit?: string; options?: string[] };
 /** Familles du catalogue : objets découpés, motifs gravés, plaques, essais. */
@@ -123,16 +127,6 @@ function fingerEdge(a: Pt, b: Pt, n: number, out: number, t: number): Pt[] {
   return pts;
 }
 
-/** Panneau rectangulaire à encoches ; `tabs` = (haut, droite, bas, gauche) : +1 dents, −1 creux, 0 lisse. */
-function panel(x: number, y: number, w: number, h: number, nw: number, nh: number, t: number, tabs: [number, number, number, number]): string {
-  const c: Pt[] = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
-  const counts = [nw, nh, nw, nh];
-  const pts: Pt[] = [];
-  for (let k = 0; k < 4; k++) pts.push(...fingerEdge(c[k], c[(k + 1) % 4], counts[k], tabs[k], t));
-  const clean = pts.filter((p, i) => i === 0 || Math.abs(p[0] - pts[i - 1][0]) > 1e-6 || Math.abs(p[1] - pts[i - 1][1]) > 1e-6);
-  return line(poly(clean));
-}
-
 /** Nombre impair de créneaux d'environ `size` mm sur une longueur (3 au moins). */
 const fingers = (len: number, size: number) => {
   const n = Math.max(3, Math.round(len / Math.max(size, 2)));
@@ -141,29 +135,34 @@ const fingers = (len: number, size: number) => {
 
 function box(p: Record<string, number>): Pattern {
   const W = p.largeur, D = p.profondeur, H = p.hauteur, t = p.epaisseur, gap = 5;
-  const nw = fingers(W, p.creneau), nd = fingers(D, p.creneau), nh = fingers(H, p.creneau);
+  const nw = fingers(W, p.creneau), nd = fingers(D, p.creneau);
   const lid = p.couvercle >= 0.5;
-  let body = "";
-  const x0 = t + 1;
-  let y = t + 1;
-  body += panel(x0, y, W, D, nw, nd, t, [1, 1, 1, 1]);
-  if (lid) {
-    body += panel(x0 + W + 2 * t + gap, y, W, D, nw, nd, t, [1, 1, 1, 1]);
-    body += motif(p.motif, x0 + W + 2 * t + gap + W / 2, y + D / 2, Math.min(W, D) * 0.45);
+  const dec = decorOf(p);
+  const [bottom, front, back, right, left] = openBox(W, D, H, t, p.creneau, { top: lid ? -1 : 0, walls: onWalls(p, dec) });
+  const topDec = onLid(p, dec);
+  const lidPiece: Piece = {
+    ...fingerPanel(W, D, nw, nd, t, [1, 1, 1, 1], (x, y) => face(topDec, rectZone(x + t + 1.5, y + t + 1.5, W - 2 * t - 3, D - 2 * t - 3), p.motif, x + W / 2, y + D / 2, Math.min(W, D) * 0.45)),
+    place: placeAt(t, [-W / 2, H - t / 2, -D / 2], "+x", "-z"),
+  };
+  // Disposition fixe : fond et couvercle, les deux façades, les deux côtés.
+  const rows: Piece[][] = [lid ? [bottom, lidPiece] : [bottom], [front, back], [right, left]];
+  let body = "", y = 1, width = 0;
+  const items: AssemblyItem[] = [];
+  for (const row of rows) {
+    let x = 1;
+    for (const pc of row) {
+      body += pc.draw(x, y);
+      items.push({ x: r2(x), y: r2(y), w: r2(pc.w), h: r2(pc.h), place: pc.place ?? null });
+      x += pc.w + gap;
+    }
+    width = Math.max(width, x - gap + 1);
+    y += Math.max(...row.map((pc) => pc.h)) + gap;
   }
-  y += D + 2 * t + gap;
-  // Façades : creux en bas (et en haut avec couvercle), dents sur les côtés.
-  const top = lid ? -1 : 0;
-  body += panel(x0, y, W, H, nw, nh, t, [top, 1, -1, 1]);
-  body += panel(x0 + W + 2 * t + gap, y, W, H, nw, nh, t, [top, 1, -1, 1]);
-  y += H + 2 * t + gap;
-  body += panel(x0, y, D, H, nd, nh, t, [top, -1, -1, -1]);
-  body += panel(x0 + D + 2 * t + gap, y, D, H, nd, nh, t, [top, -1, -1, -1]);
-  const width = Math.max(2 * (W + 2 * t) + gap, 2 * (D + 2 * t) + gap) + 2;
+  const height = y - gap + 1;
   return {
-    svg: svgDoc(width, y + H + t + 1, body), widthMm: width, heightMm: y + H + t + 1,
+    svg: svgDoc(width, height, body), widthMm: width, heightMm: height,
     notes: [`Pour du ${f(t)} mm : mesurez l'épaisseur réelle (contreplaqué « 3 mm » = 2,7 à 3,2 mm) et ajustez avant de découper.`, "Compensez la largeur du trait (onglet Calques) pour un emboîtement serré."],
-    advice: ADVICE.boite,
+    advice: ADVICE.boite, assembly: assemblyOf(items),
   };
 }
 
@@ -243,7 +242,10 @@ function keychain(p: Record<string, number>): Pattern {
   let body = line(roundRect(0.5, 0.5, W - 1, H - 1, r)) + circle(Math.min(r, H / 2) + 2, H / 2, p.trou / 2);
   if (p.bordure >= 0.5) body += line(roundRect(2.5, 2.5, W - 5, H - 5, Math.max(0, r - 2)), MARK);
   const left = Math.min(r, H / 2) + 2 + p.trou / 2 + 3;
-  body += motif(p.motif, (left + W) / 2, H / 2, Math.min(H * 0.7, W - left - 4));
+  const dec = decorOf(p), inset = p.bordure >= 0.5 ? 4 : 2;
+  const zone = roundRectPolygon(inset, inset, W - 2 * inset, H - 2 * inset, Math.max(0, r - inset)) as Pt[];
+  const hole = circlePolygon(Math.min(r, H / 2) + 2, H / 2, p.trou / 2 + 2) as Pt[];
+  body += face(dec, zone, p.motif, (left + W) / 2, H / 2, Math.min(H * (dec ? 0.85 : 0.7), W - left - 4), [hole]);
   return { svg: svgDoc(W, H, body), widthMm: W, heightMm: H, notes: [], advice: ADVICE.porteCles };
 }
 
@@ -251,7 +253,9 @@ function pendant(p: Record<string, number>): Pattern {
   const d = p.diametre, r = d / 2, c = r + 0.5;
   let body = circle(c, c, r) + circle(c, c - r + p.trou / 2 + 1.5, p.trou / 2);
   if (p.bordure >= 0.5) body += circle(c, c, r - 3, MARK);
-  body += motif(p.motif, c, c + r * 0.06, d * 0.55);
+  const dec = decorOf(p);
+  const bail = circlePolygon(c, c - r + p.trou / 2 + 1.5, p.trou / 2 + 2) as Pt[];
+  body += face(dec, circlePolygon(c, c, r - (p.bordure >= 0.5 ? 4.5 : 2)) as Pt[], p.motif, c, c + r * 0.06, dec ? d * 0.42 : d * 0.55, [bail]);
   return { svg: svgDoc(d + 1, d + 1, body), widthMm: d + 1, heightMm: d + 1, notes: [], advice: ADVICE.pendentif };
 }
 
@@ -259,7 +263,9 @@ function coaster(p: Record<string, number>): Pattern {
   const d = p.diametre, r = d / 2, c = r + 0.5;
   let body = circle(c, c, r);
   for (let i = 0; i < Math.round(p.anneaux); i++) body += circle(c, c, r - 4 - i * 1.5, MARK);
-  body += motif(p.motif, c, c, d * 0.75);
+  const dec = decorOf(p);
+  const rIn = Math.round(p.anneaux) ? r - 4 - (Math.round(p.anneaux) - 1) * 1.5 - 1.5 : r - 2.5;
+  body += face(dec, circlePolygon(c, c, rIn) as Pt[], p.motif, c, c, dec ? d * 0.42 : d * 0.75);
   return { svg: svgDoc(d + 1, d + 1, body), widthMm: d + 1, heightMm: d + 1, notes: [], advice: ADVICE.dessous };
 }
 
@@ -340,24 +346,75 @@ const ADVICE = {
 };
 
 // ─── Pièces et rangement ──────────────────────────────────────────────────────────────────────────────────────────
-type Piece = { w: number; h: number; draw: (x: number, y: number) => string };
+/** Pièce à ranger : emprise `w × h`, dessin à (x, y), et sa place une fois montée (origine relative à l'emprise). */
+type Piece = { w: number; h: number; draw: (x: number, y: number) => string; place?: Placement | null };
 /** Range les pièces par rangées, sans chevauchement, `gap` mm entre elles. */
-function pack(pieces: Piece[], maxW = 380, gap = 4): { body: string; w: number; h: number } {
+function pack(pieces: Piece[], maxW = 380, gap = 4): { body: string; w: number; h: number; items: AssemblyItem[] } {
   const limit = Math.max(maxW, ...pieces.map((p) => p.w + 2));
   let x = 1, y = 1, rowH = 0, w = 0, body = "";
+  const items: AssemblyItem[] = [];
   for (const p of pieces) {
     if (x > 1 && x + p.w > limit) { x = 1; y += rowH + gap; rowH = 0; }
     body += p.draw(x, y);
+    items.push({ x: r2(x), y: r2(y), w: r2(p.w), h: r2(p.h), place: p.place ?? null });
     x += p.w + gap;
     rowH = Math.max(rowH, p.h);
     w = Math.max(w, x - gap + 1);
   }
-  return { body, w, h: y + rowH + 1 };
+  return { body, w, h: y + rowH + 1, items };
 }
+const r2 = (v: number) => Math.round(v * 100) / 100;
+/** Assemblage publié seulement si au moins une pièce sait où aller. */
+const assemblyOf = (items: AssemblyItem[]) => (items.some((i) => i.place) ? items.map((i) => (i.place ? { ...i, place: roundPlace(i.place) } : i)) : undefined);
+const roundPlace = (p: Placement): Placement => ({ ...p, o: [r2(p.o[0]), r2(p.o[1])], at: [r2(p.at[0]), r2(p.at[1]), r2(p.at[2])] });
 const packed = (pieces: Piece[], notes: string[], advice: string[], maxW?: number): Pattern => {
-  const { body, w, h } = pack(pieces, maxW);
-  return { svg: svgDoc(w, h, body), widthMm: w, heightMm: h, notes, advice };
+  const { body, w, h, items } = pack(pieces, maxW);
+  return { svg: svgDoc(w, h, body), widthMm: w, heightMm: h, notes, advice, assembly: assemblyOf(items) };
 };
+type V3 = [number, number, number];
+/** Place d'une pièce dessinée par `segPanel` : origine au coin haut-gauche nominal (t, t). */
+const placeAt = (t: number, at: V3, right: Axis, up: Axis, o: Pt = [t, t]): Placement => ({ o, at, right, up });
+const moved = (p: Placement | null | undefined, d: V3): Placement | null => (p ? { ...p, at: [p.at[0] + d[0], p.at[1] + d[1], p.at[2] + d[2]] } : null);
+
+// ─── Décors gravés (bibliothèque partagée `shared/laser/decor`) ─────────────────────────────────────────────────
+type DecorSpec = { id: string; pas: number; seed: number } | null;
+/** Décor choisi dans les paramètres (`decor` : 0 aucun, sinon index + 1 dans DECORS ; `decorEchelle` en %). */
+function decorOf(p: Record<string, number>): DecorSpec {
+  const d = DECORS[Math.round(p.decor ?? 0) - 1];
+  return d ? { id: d.id, pas: (decorPas(d.id) * (p.decorEchelle ?? 100)) / 100, seed: Math.round(p.graine ?? 1) } : null;
+}
+/** Le décor va-t-il sur les parois, sur le couvercle (`decorOu` : 0 les deux, 1 parois, 2 couvercle) ? */
+const onWalls = (p: Record<string, number>, d: DecorSpec): DecorSpec => (d && (p.decorOu ?? 0) !== 2 ? d : null);
+const onLid = (p: Record<string, number>, d: DecorSpec): DecorSpec => (d && (p.decorOu ?? 0) !== 1 ? d : null);
+
+/** Traits gravés optimisés (un passage par point) en un seul chemin. */
+function engraveLines(lines: Polyline[]): string {
+  if (!lines.length) return "";
+  const d = optimizeStrokes(lines, { gap: 0.15, snap: 0.01 }).filter((l) => l.length >= 2).map((l) => poly(l, false)).join("");
+  return d ? line(d, ENGRAVE) : "";
+}
+
+/**
+ * Face gravée : décor dans `zone` (polygone), hors des `reserves` (trous, prises), motif en médaillon au centre (cx, cy)
+ * de taille `s`. Sans décor : le motif seul, comme avant.
+ */
+function face(dec: DecorSpec, zone: Pt[], kind: number, cx: number, cy: number, s: number, reserves: Pt[][] = []): string {
+  const k = Math.round(kind);
+  if (!dec) return motif(k, cx, cy, s);
+  let lines = decorInPolygon(dec.id, zone, dec) as Polyline[];
+  for (const r of reserves) lines = clipOutsidePolygon(lines, r) as Polyline[];
+  let out = "";
+  if (k) {
+    const rm = s * 0.5;
+    lines = clipOutsidePolygon(lines, circlePolygon(cx, cy, rm + 1.2)) as Polyline[];
+    out = circle(cx, cy, rm, MARK) + motif(k, cx, cy, s * 0.72);
+  }
+  return engraveLines(lines) + out;
+}
+const rectZone = (x: number, y: number, w: number, h: number): Pt[] => roundRectPolygon(x, y, Math.max(0, w), Math.max(0, h), 0) as Pt[];
+/** Décor d'une paroi à encoches : rectangle nominal rentré de t + 1,5 mm (hors des créneaux). */
+const wallDecor = (dec: DecorSpec, w: number, h: number, t: number) =>
+  dec && w > 2 * t + 8 && h > 2 * t + 8 ? (x: number, y: number) => face(dec, rectZone(x + t + 1.5, y + t + 1.5, w - 2 * t - 3, h - 2 * t - 3), 0, 0, 0, 0) : undefined;
 
 type Seg = { len: number; n: number; out: number };
 /** Bord fait de tronçons : créneaux sur une partie, lisse sur une autre. */
@@ -394,13 +451,23 @@ const fingerPanel = (w: number, h: number, nw: number, nh: number, t: number, ta
 /** Largeur dessinée d'une fente pour une matière d'épaisseur `t` : épaisseur − serrage − trait (0,3 mm au moins). */
 export const slotWidth = (t: number, serrage: number, trait: number) => Math.max(0.3, t - serrage - trait);
 
-/** Boîte ouverte à encoches (fond + 4 parois), dimensions intérieures du fond `W × D`, hauteur `H` (fond compris). */
-function openBox(W: number, D: number, H: number, t: number, cr: number, lidMotif?: (x: number, y: number) => string): Piece[] {
+/**
+ * Boîte ouverte à encoches (fond + 4 parois), dimensions intérieures du fond `W × D`, hauteur `H` (fond compris).
+ * Les côtés font D + 2t : leurs bouts lisses ferment les coins (sinon un vide de t × t à chaque arête verticale).
+ * `top` : −1 si un dessus à créneaux vient fermer la boîte. Montée : extérieur centré en x et z, fond en y = 0.
+ */
+function openBox(W: number, D: number, H: number, t: number, cr: number, o: { top?: number; walls?: DecorSpec } = {}): Piece[] {
   const nw = fingers(W, cr), nd = fingers(D, cr), nh = fingers(H, cr);
+  const top = o.top ?? 0;
+  const ends = (n: number, out: number): Seg[] => [{ len: t, n: 1, out: 0 }, { len: D, n, out }, { len: t, n: 1, out: 0 }];
+  const side = (): Piece => segPanel(D + 2 * t, H, t, [top ? ends(nd, top) : [{ len: D + 2 * t, n: 1, out: 0 }], [{ len: H, n: nh, out: -1 }], ends(nd, -1), [{ len: H, n: nh, out: -1 }]],
+    wallDecor(o.walls ?? null, D + 2 * t, H, t));
   return [
-    fingerPanel(W, D, nw, nd, t, [1, 1, 1, 1], lidMotif),
-    fingerPanel(W, H, nw, nh, t, [0, 1, -1, 1]), fingerPanel(W, H, nw, nh, t, [0, 1, -1, 1]),
-    fingerPanel(D, H, nd, nh, t, [0, -1, -1, -1]), fingerPanel(D, H, nd, nh, t, [0, -1, -1, -1]),
+    { ...fingerPanel(W, D, nw, nd, t, [1, 1, 1, 1]), place: placeAt(t, [-W / 2, t / 2, D / 2], "+x", "+z") },
+    { ...fingerPanel(W, H, nw, nh, t, [top, 1, -1, 1], wallDecor(o.walls ?? null, W, H, t)), place: placeAt(t, [-W / 2, H, D / 2 + t / 2], "+x", "+y") },
+    { ...fingerPanel(W, H, nw, nh, t, [top, 1, -1, 1], wallDecor(o.walls ?? null, W, H, t)), place: placeAt(t, [W / 2, H, -D / 2 - t / 2], "-x", "+y") },
+    { ...side(), place: placeAt(t, [W / 2 + t / 2, H, D / 2 + t], "-z", "+y") },
+    { ...side(), place: placeAt(t, [-W / 2 - t / 2, H, -D / 2 - t], "+z", "+y") },
   ];
 }
 
@@ -423,14 +490,16 @@ export function flexCuts(x: number, y: number, w: number, h: number, step: numbe
 
 function hingeBox(p: Record<string, number>): Pattern {
   const W = p.largeur, D = p.profondeur, H = p.hauteur, t = p.epaisseur;
-  const pieces = openBox(W, D, H, t, p.creneau);
+  const dec = decorOf(p), topDec = onLid(p, dec);
+  const pieces = openBox(W, D, H, t, p.creneau, { walls: onWalls(p, dec) });
   // Couvercle d'une pièce : dessus (couvre les parois), zone souple (90° autour de l'arête arrière), patte collée au dos.
   const LW = W + 2 * t, LD = D + 2 * t, flex = Math.max(10, Math.PI * 2 * t), band = Math.max(10, H * 0.6);
   const LH = LD + flex + band;
   pieces.push({
     w: LW, h: LH,
     draw: (x, y) => line(roundRect(x, y, LW, LH, 1)) + flexCuts(x, y + LD, LW, flex, p.pas, p.pont, Math.max(8, p.pont * 4)) +
-      line(`M${f(x)} ${f(y + LD + flex)} H${f(x + 2)} M${f(x + LW - 2)} ${f(y + LD + flex)} H${f(x + LW)}`, MARK) + motif(p.motif, x + LW / 2, y + LD / 2, Math.min(LW, LD) * 0.45),
+      line(`M${f(x)} ${f(y + LD + flex)} H${f(x + 2)} M${f(x + LW - 2)} ${f(y + LD + flex)} H${f(x + LW)}`, MARK) +
+      face(topDec, rectZone(x + 3, y + 3, LW - 6, LD - 6), p.motif, x + LW / 2, y + LD / 2, Math.min(LW, LD) * 0.45),
   });
   return packed(pieces,
     [`Couvercle d'une seule pièce : dessus ${f(LW)} × ${f(LD)} mm, charnière ${f(flex)} mm, patte ${f(band)} mm (repères bleus à la jonction).`, "Boîte ouverte : fond, deux façades, deux côtés."],
@@ -446,24 +515,34 @@ function slideBox(p: Record<string, number>): Pattern {
   const nw = fingers(W, cr), nd = fingers(D, cr), nh = fingers(H, cr), nf = fingers(H - t, cr);
   const lip = t + 4, railW = 6;
   const lidW = W - 2 * j, lidL = D + t;
+  const dec = decorOf(p), walls = onWalls(p, dec), topDec = onLid(p, dec);
   const pieces: Piece[] = [
-    fingerPanel(W, D, nw, nd, t, [1, 1, 1, 1]),
-    fingerPanel(W, H, nw, nh, t, [0, 1, -1, 1]),
-    fingerPanel(W, H - t, nw, nf, t, [0, 1, -1, 1]),
+    { ...fingerPanel(W, D, nw, nd, t, [1, 1, 1, 1]), place: placeAt(t, [-W / 2, t / 2, D / 2], "+x", "+z") },
+    { ...fingerPanel(W, H, nw, nh, t, [0, 1, -1, 1], wallDecor(walls, W, H, t)), place: placeAt(t, [W / 2, H, -D / 2 - t / 2], "-x", "+y") },
+    { ...fingerPanel(W, H - t, nw, nf, t, [0, 1, -1, 1], wallDecor(walls, W, H - t, t)), place: placeAt(t, [-W / 2, H - t, D / 2 + t / 2], "+x", "+y") },
   ];
-  // Côtés : arrière à créneaux sur toute la hauteur, avant à créneaux sur la hauteur de la façade basse (H − t), lisse au-dessus.
-  const side = segPanel(D, H, t, [[{ len: D, n: 1, out: 0 }], [{ len: H, n: nh, out: -1 }], [{ len: D, n: nd, out: -1 }], [{ len: H - t, n: nf, out: -1 }, { len: t, n: 1, out: 0 }]]);
-  pieces.push(side, side);
-  for (let i = 0; i < 2; i++) pieces.push({ w: D, h: railW, draw: (x, y) => line(roundRect(x, y, D, railW, 0)) });
-  for (let i = 0; i < 2; i++) pieces.push({ w: D + 2 * t, h: lip, draw: (x, y) => line(roundRect(x, y, D + 2 * t, lip, 0)) });
+  // Côtés (D + 2t, bouts lisses aux coins) : arrière à créneaux sur toute la hauteur, avant à créneaux sur la hauteur de la
+  // façade basse (H − t), lisse au-dessus. Le second est le miroir du premier : les deux faces gravées sont dehors.
+  const flatT: Seg = { len: t, n: 1, out: 0 };
+  const ends: Seg[] = [flatT, { len: D, n: nd, out: -1 }, flatT];
+  const full: Seg[] = [{ len: H, n: nh, out: -1 }];
+  const sideR = segPanel(D + 2 * t, H, t, [[{ len: D + 2 * t, n: 1, out: 0 }], full, ends, [{ len: H - t, n: nf, out: -1 }, flatT]], wallDecor(walls, D + 2 * t, H, t));
+  const sideL = segPanel(D + 2 * t, H, t, [[{ len: D + 2 * t, n: 1, out: 0 }], [flatT, { len: H - t, n: nf, out: -1 }], ends, full], wallDecor(walls, D + 2 * t, H, t));
+  pieces.push({ ...sideR, place: placeAt(t, [W / 2 + t / 2, H, D / 2 + t], "-z", "+y") }, { ...sideL, place: placeAt(t, [-W / 2 - t / 2, H, -D / 2 - t], "+z", "+y") });
+  // Rails sous le couvercle, contre les côtés ; rebords sur le chant des côtés, 4 mm vers l'intérieur.
+  pieces.push({ w: D, h: railW, draw: (x, y) => line(roundRect(x, y, D, railW, 0)), place: placeAt(0, [W / 2 - t / 2, H - t, D / 2], "-z", "+y", [0, 0]) });
+  pieces.push({ w: D, h: railW, draw: (x, y) => line(roundRect(x, y, D, railW, 0)), place: placeAt(0, [-W / 2 + t / 2, H - t, -D / 2], "+z", "+y", [0, 0]) });
+  pieces.push({ w: D + 2 * t, h: lip, draw: (x, y) => line(roundRect(x, y, D + 2 * t, lip, 0)), place: placeAt(0, [W / 2 + t - lip, H + t / 2, D / 2 + t], "-z", "-x", [0, 0]) });
+  pieces.push({ w: D + 2 * t, h: lip, draw: (x, y) => line(roundRect(x, y, D + 2 * t, lip, 0)), place: placeAt(0, [-W / 2 - t + lip, H + t / 2, -D / 2 - t], "+z", "+x", [0, 0]) });
   pieces.push({
     w: lidW, h: lidL,
     draw: (x, y) => line(roundRect(x, y, lidW, lidL, 0.5)) + fill(`M${f(x + lidW / 2 - 9)} ${f(y + lidL - 7)} a9 3.5 0 1 0 18 0 a9 3.5 0 1 0 -18 0 Z`) +
-      motif(p.motif, x + lidW / 2, y + lidL * 0.45, Math.min(lidW, lidL) * 0.45),
+      face(topDec, rectZone(x + 2.5, y + 2.5, lidW - 5, lidL - 5), p.motif, x + lidW / 2, y + lidL * 0.45, Math.min(lidW, lidL) * 0.45, [roundRectPolygon(x + lidW / 2 - 11, y + lidL - 12.5, 22, 11, 4) as Pt[]]),
+    place: placeAt(0, [-lidW / 2, H - t / 2, -D / 2], "+x", "-z", [0, 0]),
   });
   return packed(pieces,
     [`Couvercle ${f(lidW)} × ${f(lidL)} mm, façade basse de ${f(H - t)} mm : le couvercle glisse par-dessus.`, "2 rails (sous le couvercle) et 2 rebords (au-dessus) à coller sur les côtés."],
-    [THICK, "Ordre : fond, dos, façade basse, puis les deux côtés (identiques : retournez le second, la partie lisse en haut vers l'avant). " + GLUE_WOOD,
+    [THICK, "Ordre : fond, dos, façade basse, puis les deux côtés (symétriques, face gravée dehors : la partie lisse en haut va vers l'avant). " + GLUE_WOOD,
       "Rails : collez-les à l'intérieur des côtés, sous le couvercle, avec le couvercle en place comme gabarit et une feuille de papier dessus pour garder du jeu.",
       "Rebords : collez-les sur le chant supérieur des côtés, débordant de 4 mm vers l'intérieur au-dessus du couvercle ; retirez le couvercle avant la prise complète (15 min) pour qu'il ne reste pas collé.",
       "Si le couvercle frotte, poncez ses chants plutôt que les rails, puis cirez-les (bougie) : il glisse mieux.", SAND, FINISH]);
@@ -472,12 +551,19 @@ function slideBox(p: Record<string, number>): Pattern {
 // ─── Boîte à couvercle emboîtant ──────────────────────────────────────────────────────────────────────────────────
 function lidBox(p: Record<string, number>): Pattern {
   const W = p.largeur, D = p.profondeur, H = p.hauteur, t = p.epaisseur, j = Math.max(0.1, p.jeu);
-  const pieces = openBox(W, D, H, t, p.creneau);
+  const dec = decorOf(p), topDec = onLid(p, dec);
+  const pieces = openBox(W, D, H, t, p.creneau, { walls: onWalls(p, dec) });
   const TW = W + 2 * t + 2 * p.debord, TD = D + 2 * t + 2 * p.debord;
-  pieces.push({ w: TW, h: TD, draw: (x, y) => line(roundRect(x, y, TW, TD, p.debord ? 2 : 0.5)) + motif(p.motif, x + TW / 2, y + TD / 2, Math.min(TW, TD) * 0.45) });
+  const knob = p.bouton ? [circlePolygon(0, 0, 12.5) as Pt[]] : [];
+  pieces.push({
+    w: TW, h: TD,
+    draw: (x, y) => line(roundRect(x, y, TW, TD, p.debord ? 2 : 0.5)) +
+      face(topDec, rectZone(x + 3, y + 3, TW - 6, TD - 6), p.motif, x + TW / 2, y + TD / 2, Math.min(TW, TD) * 0.45, p.motif ? [] : knob.map((k) => k.map(([a, b]) => [a + x + TW / 2, b + y + TD / 2] as Pt))),
+    place: placeAt(0, [-TW / 2, H + t / 2, -TD / 2], "+x", "-z", [0, 0]),
+  });
   const iw = W - 2 * j, id = D - 2 * j;
-  pieces.push({ w: iw, h: id, draw: (x, y) => line(roundRect(x, y, iw, id, 0.5)) });
-  if (p.bouton) pieces.push({ w: 22, h: 22, draw: (x, y) => circle(x + 11, y + 11, 10) + circle(x + 11, y + 11, 7, MARK) });
+  pieces.push({ w: iw, h: id, draw: (x, y) => line(roundRect(x, y, iw, id, 0.5)), place: placeAt(0, [-iw / 2, H - t / 2, -id / 2], "+x", "-z", [0, 0]) });
+  if (p.bouton) pieces.push({ w: 22, h: 22, draw: (x, y) => circle(x + 11, y + 11, 10) + circle(x + 11, y + 11, 7, MARK), place: placeAt(0, [-11, H + 1.5 * t, -11], "+x", "-z", [0, 0]) });
   return packed(pieces, [`Dessus ${f(TW)} × ${f(TD)} mm, bouchon ${f(iw)} × ${f(id)} mm (jeu ${f(j)} mm par côté) qui entre dans la boîte.`],
     [THICK, "Ordre : boîte ouverte (fond, façades, côtés), puis le couvercle. " + GLUE_WOOD,
       "Couvercle : posez le bouchon dans la boîte, encollez son dessus, posez le dessus centré par-dessus et chargez-le d'un livre 30 min : le bouchon se cale tout seul au bon endroit.",
@@ -490,19 +576,34 @@ function drawerBox(p: Record<string, number>): Pattern {
   const nw = fingers(W, cr), nd = fingers(D, cr), nh = fingers(H, cr);
   const flat = (len: number): Seg[] => [{ len, n: 1, out: 0 }];
   const fing = (len: number, n: number, out: number): Seg[] => [{ len, n, out }];
-  // Caisson ouvert à l'avant : fond et dessus (avant lisse), dos, deux côtés (avant lisse).
-  const plate = segPanel(W, D, t, [fing(W, nw, 1), fing(D, nd, 1), flat(W), fing(D, nd, 1)]);
-  const back = fingerPanel(W, H, nw, nh, t, [-1, 1, -1, 1]);
-  const side = segPanel(D, H, t, [fing(D, nd, -1), fing(H, nh, -1), fing(D, nd, -1), flat(H)]);
-  // Tiroir : boîte ouverte dont l'extérieur fait W − 2j × D − j × H − 2j.
-  const dw = W - 2 * j - 2 * t, dd = D - j - 2 * t, dh = H - 2 * j;
-  const fw = W + 2 * t - 1, fh = H + 2 * t - 1;
+  const dec = decorOf(p), walls = onWalls(p, dec), topDec = onLid(p, dec);
+  // Caisson ouvert à l'avant : fond et dessus (avant lisse), dos, deux côtés (avant lisse, bout arrière lisse de t qui ferme
+  // le coin). Le fond et le dessus sont pris entre les côtés : la hauteur intérieure est H − 2t.
+  const plate = (extra?: (x: number, y: number) => string) => segPanel(W, D, t, [fing(W, nw, 1), fing(D, nd, 1), flat(W), fing(D, nd, 1)], extra);
+  const back = fingerPanel(W, H, nw, nh, t, [-1, 1, -1, 1], wallDecor(walls, W, H, t));
+  const flatT: Seg = { len: t, n: 1, out: 0 };
+  // Côté droit : avant à gauche du dessin ; côté gauche : son miroir, pour graver les deux faces extérieures.
+  const sideR = segPanel(D + t, H, t, [[...fing(D, nd, -1), flatT], fing(H, nh, -1), [flatT, ...fing(D, nd, -1)], flat(H)], wallDecor(walls, D + t, H, t));
+  const sideL = segPanel(D + t, H, t, [[flatT, ...fing(D, nd, -1)], flat(H), [...fing(D, nd, -1), flatT], fing(H, nh, -1)], wallDecor(walls, D + t, H, t));
+  // Tiroir : boîte ouverte dont l'extérieur fait W − 2j × D − j × (H − 2t − 2j), posée sur le fond, façade affleurante.
+  const dw = W - 2 * j - 2 * t, dd = D - j - 2 * t, dh = H - 2 * t - 2 * j;
+  const fw = W + 2 * t - 1, fh = H - 1;
+  const grip = p.poignee ? roundRectPolygon(fw / 2 - 17, fh * 0.35 - 7, 34, 14, 7) : circlePolygon(fw / 2, fh / 2, 4.5);
   const front: Piece = {
     w: fw, h: fh,
-    draw: (x, y) => line(roundRect(x, y, fw, fh, 1)) + (p.poignee ? line(roundRect(x + fw / 2 - 15, y + fh * 0.35 - 5, 30, 10, 5)) : circle(x + fw / 2, y + fh / 2, 2)),
+    draw: (x, y) => line(roundRect(x, y, fw, fh, 1)) + (p.poignee ? line(roundRect(x + fw / 2 - 15, y + fh * 0.35 - 5, 30, 10, 5)) : circle(x + fw / 2, y + fh / 2, 2)) +
+      (walls ? face(walls, rectZone(x + 3, y + 3, fw - 6, fh - 6), 0, 0, 0, 0, [grip.map(([a, b]) => [a + x, b + y] as Pt)]) : ""),
+    place: placeAt(0, [-fw / 2, H - 0.5, D / 2 + t / 2], "+x", "+y", [0, 0]),
   };
-  return packed([plate, plate, back, side, side, ...openBox(dw, dd, dh, t, cr), front],
-    [`Caisson intérieur ${f(W)} × ${f(D)} × ${f(H)} mm, tiroir extérieur ${f(dw + 2 * t)} × ${f(dd + 2 * t)} × ${f(dh)} mm.`,
+  const drawer = openBox(dw, dd, dh, t, cr).map((pc) => ({ ...pc, place: moved(pc.place, [0, t, j / 2]) }));
+  return packed([
+    { ...plate(), place: placeAt(t, [-W / 2, t / 2, -D / 2], "+x", "-z") },
+    { ...plate(topDec ? (x, y) => face(topDec, rectZone(x + t + 1.5, y + t + 1.5, W - 2 * t - 3, D - t - 3), 0, 0, 0, 0) : undefined), place: placeAt(t, [-W / 2, H - t / 2, -D / 2], "+x", "-z") },
+    { ...back, place: placeAt(t, [W / 2, H, -D / 2 - t / 2], "-x", "+y") },
+    { ...sideR, place: placeAt(t, [W / 2 + t / 2, H, D / 2], "-z", "+y") },
+    { ...sideL, place: placeAt(t, [-W / 2 - t / 2, H, -D / 2 - t], "+z", "+y") },
+    ...drawer, front],
+    [`Caisson intérieur ${f(W)} × ${f(D)} × ${f(H - 2 * t)} mm (extérieur ${f(W + 2 * t)} × ${f(D + t)} × ${f(H)} mm), tiroir extérieur ${f(dw + 2 * t)} × ${f(dd + 2 * t)} × ${f(dh)} mm.`,
       p.poignee ? "Façade du tiroir avec prise découpée." : "Façade du tiroir percée au centre pour un bouton à vis (Ø 4 mm)."],
     [THICK, "Caisson : fond, dos, deux côtés, puis le dessus ; l'avant reste ouvert. " + GLUE_WOOD,
       "Tiroir : fond, deux façades, deux côtés (comme une boîte ouverte), puis la façade décorative collée sur la face avant du tiroir.",
@@ -529,6 +630,7 @@ function polyBox(p: Record<string, number>): Pattern {
   const margin = Math.max(3, t);
   const rPlate = (ri + t / 2 + margin) / Math.cos(Math.PI / n);
   const closed = p.couvercle === 2;
+  const dec = decorOf(p), walls = onWalls(p, dec), topDec = onLid(p, dec);
   const plate = (mortises: boolean, withMotif: boolean): Piece => ({
     w: 2 * rPlate, h: 2 * rPlate,
     draw: (x, y) => {
@@ -538,7 +640,11 @@ function polyBox(p: Record<string, number>): Pattern {
         const a = (2 * Math.PI * i) / n, nx = Math.cos(a), ny = Math.sin(a), tx = -ny, ty = nx;
         for (const k of [-1, 1]) s += line(rectAt(cx + nx * ri + (tx * k * sIn) / 4, cy + ny * ri + (ty * k * sIn) / 4, tab + 0.2, sw, a + Math.PI / 2));
       }
-      if (withMotif) s += motif(p.motif, cx, cy, ri * 1.1);
+      if (withMotif) {
+        // Décor dans le polygone, en deçà des mortaises (ou du bord) ; motif en médaillon.
+        const inner = mortises ? ri - t / 2 - 1.5 : (rPlate * Math.cos(Math.PI / n)) - 2.5;
+        s += face(topDec, ngon(cx, cy, inner / Math.cos(Math.PI / n), n, Math.PI / n), p.motif, cx, cy, ri * 1.1);
+      }
       return s;
     },
   });
@@ -553,7 +659,7 @@ function polyBox(p: Record<string, number>): Pattern {
       pts.push([x + sIn, yt], [x + sIn, yb]);
       for (const c of [(3 * sIn) / 4, sIn / 4]) pts.push([x + c + tab / 2, yb], [x + c + tab / 2, yb + t], [x + c - tab / 2, yb + t], [x + c - tab / 2, yb]);
       pts.push([x, yb]);
-      return line(poly(pts));
+      return line(poly(pts)) + (walls && sIn > 10 && H > 10 ? face(walls, rectZone(x + 1.5, yt + 1.5, sIn - 3, H - 3), 0, 0, 0, 0) : "");
     },
   };
   const pieces: Piece[] = [plate(true, false), ...Array.from({ length: n }, () => wall)];
@@ -815,6 +921,12 @@ const P = (key: string, label: string, min: number, max: number, step: number, d
 const C = (key: string, label: string, options: readonly string[], def = 0): ParamSpec => ({ key, label, min: 0, max: options.length - 1, step: 1, default: def, options: [...options] });
 const OUI_NON = ["Non", "Oui"];
 const MOTIF = C("motif", "Motif", ["Aucun", "Cœur", "Étoile", "Fleur", "Rosace"], 1);
+/** Décor gravé (motifs classiques et d'artistes, `shared/laser/decor`) : 0 aucun. */
+const DECOR = C("decor", "Décor gravé", ["Aucun", ...DECORS.map((d) => d.label)], 0);
+const DECOR_ECH = P("decorEchelle", "Échelle du décor", 40, 250, 10, 100, "%");
+const DECOR_OU = C("decorOu", "Décor sur", ["Parois et couvercle", "Parois", "Couvercle"], 0);
+const DECOR_BOITE = [DECOR, DECOR_OU, DECOR_ECH];
+const DECOR_OBJET = [DECOR, DECOR_ECH];
 
 // ─── Boîtes, assemblages et formes : définitions ─────────────────────────────────────────────────────────────
 const EP = P("epaisseur", "Épaisseur", 1, 10, 0.1, 3, "mm");
@@ -824,16 +936,16 @@ const TRAIT = P("trait", "Trait (largeur de coupe)", 0, 0.4, 0.01, 0.1, "mm");
 const DIMS = (w: number, d: number, h: number) => [P("largeur", "Largeur", 20, 300, 5, w, "mm"), P("profondeur", "Profondeur", 20, 300, 5, d, "mm"), P("hauteur", "Hauteur", 10, 200, 5, h, "mm")];
 const ASSEMBLAGES: PatternDef[] = [
   { id: "boite-charniere", family: "assemblages", label: "Boîte à charnière", description: "Boîte à encoches dont le couvercle d'une pièce se plie grâce à une charnière vivante (fentes souples).", build: hingeBox,
-    params: [...DIMS(80, 50, 40), EP, CRENEAU, P("pas", "Écart des fentes", 0.8, 4, 0.1, 1.5, "mm"), P("pont", "Ponts", 1.5, 8, 0.5, 3, "mm"), MOTIF] },
+    params: [...DIMS(80, 50, 40), EP, CRENEAU, P("pas", "Écart des fentes", 0.8, 4, 0.1, 1.5, "mm"), P("pont", "Ponts", 1.5, 8, 0.5, 3, "mm"), MOTIF, ...DECOR_BOITE] },
   { id: "boite-coulissante", family: "assemblages", label: "Boîte à couvercle coulissant", description: "Boîte à encoches, couvercle qui glisse entre rails et rebords, encoche pour le pouce.", build: slideBox,
-    params: [...DIMS(70, 100, 40), EP, CRENEAU, MOTIF] },
+    params: [...DIMS(70, 100, 40), EP, CRENEAU, MOTIF, ...DECOR_BOITE] },
   { id: "boite-couvercle", family: "assemblages", label: "Boîte à couvercle emboîtant", description: "Boîte à encoches et couvercle à bouchon qui s'emboîte, bouton en option.", build: lidBox,
-    params: [...DIMS(70, 70, 40), EP, CRENEAU, P("jeu", "Jeu du bouchon", 0.1, 1, 0.05, 0.25, "mm"), P("debord", "Débord du dessus", 0, 10, 0.5, 2, "mm"), C("bouton", "Bouton", OUI_NON, 1), MOTIF] },
+    params: [...DIMS(70, 70, 40), EP, CRENEAU, P("jeu", "Jeu du bouchon", 0.1, 1, 0.05, 0.25, "mm"), P("debord", "Débord du dessus", 0, 10, 0.5, 2, "mm"), C("bouton", "Bouton", OUI_NON, 1), MOTIF, ...DECOR_BOITE] },
   { id: "boite-tiroir", family: "assemblages", label: "Boîte à tiroir", description: "Caisson à encoches ouvert à l'avant et son tiroir, façade avec prise.", build: drawerBox,
-    params: [...DIMS(90, 100, 45), EP, CRENEAU, C("poignee", "Prise", ["Trou de bouton", "Prise découpée"], 1)] },
+    params: [...DIMS(90, 100, 45), EP, CRENEAU, C("poignee", "Prise", ["Trou de bouton", "Prise découpée"], 1), DECOR, { ...DECOR_OU, options: ["Parois, façade et dessus", "Parois et façade", "Dessus"] }, DECOR_ECH] },
   { id: "boite-polygone", family: "assemblages", label: "Boîte polygonale", description: "Boîte hexagonale (ou de 5 à 12 côtés) : parois à tenons dans un fond à mortaises, couvercle à bouchon.", build: polyBox,
     params: [P("cotes", "Côtés", 5, 12, 1, 6), P("cote", "Longueur d'un côté", 15, 150, 1, 40, "mm"), P("hauteur", "Hauteur", 10, 200, 1, 40, "mm"), EP, SERRAGE, TRAIT,
-      C("couvercle", "Couvercle", ["Aucun", "Bouchon", "Fermée (collée)"], 1), MOTIF] },
+      C("couvercle", "Couvercle", ["Aucun", "Bouchon", "Fermée (collée)"], 1), MOTIF, ...DECOR_BOITE] },
   { id: "croisillon", family: "assemblages", label: "Forme 3D à fentes croisées", description: "Deux silhouettes (sapin, étoile, boule, cœur) qui s'emboîtent à angle droit par des fentes à mi-hauteur.", build: crossShape,
     params: [C("forme", "Forme", ["Sapin", "Étoile", "Boule", "Cœur"], 0), P("hauteur", "Hauteur", 30, 300, 1, 100, "mm"), EP, SERRAGE, TRAIT, C("attache", "Trou d'attache", OUI_NON, 1)] },
   { id: "polyedre", family: "assemblages", label: "Polyèdre à connecteurs", description: "Solide de Platon (tétraèdre, cube, octaèdre, dodécaèdre, icosaèdre) : faces à fentes tenues par des connecteurs en V, ajours en option (lanterne).", build: polyhedron,
@@ -884,6 +996,14 @@ function zone(p: Record<string, number>): { w: number; h: number; m: number } {
 const shift = (lines: Polyline[], m: number): Polyline[] => (m ? lines.map((l) => l.map(([x, y]) => [x + m, y + m] as [number, number])) : lines);
 
 const MOTIFS: PatternDef[] = [
+  { id: "decor", family: "motifs", label: "Décor classique ou d'artiste", description: "Motifs de surface au trait : art déco, Wright, Mondrian, Riley, Albers, chevrons, point de Hongrie, écailles, vagues japonaises, frise grecque, nid d'abeille…",
+    params: [...FORMAT, { ...DECOR, label: "Décor", options: DECORS.map((d) => d.label), max: DECORS.length - 1 }, DECOR_ECH, GRAINE, ECART],
+    build: (p) => {
+      const z = zone(p);
+      const d = DECORS[Math.round(p.decor)] ?? DECORS[0];
+      const lines = decorFill(d.id, z.w, z.h, { pas: (decorPas(d.id) * p.decorEchelle) / 100, seed: p.graine }) as Polyline[];
+      return strokes(shift(lines, z.m), p, { fit: false, notes: [`${d.label} : ${d.description}`] });
+    } },
   { id: "subdivision", family: "motifs", label: "Subdivision", description: "L'espace découpé récursivement en sous-espaces enfants : coupes, quadtree, triangles, polygones, cercles dans les cercles ; feuilles remplies.",
     params: [...FORMAT, C("mode", "Découpage", SUBDIV_MODES, 0), P("profondeur", "Profondeur max.", 1, 12, 1, 6), P("minimum", "Profondeur min.", 0, 12, 1, 2),
       P("chance", "Chance de se diviser", 0, 100, 1, 70, "%"), P("irregularite", "Irrégularité des coupes", 0, 100, 1, 60, "%"), P("enfants", "Enfants (cercles, triangles)", 2, 12, 1, 4),
@@ -956,7 +1076,7 @@ export const PATTERNS: PatternDef[] = [
       P("case", "Case", 4, 20, 1, 8, "mm"), C("decoupe", "Découper le cadre", OUI_NON, 0)] },
   { id: "boite", family: "assemblages", label: "Boîte à encoches", description: "Six panneaux qui s'emboîtent, couvercle gravé.", build: box,
     params: [P("largeur", "Largeur", 20, 300, 5, 60, "mm"), P("profondeur", "Profondeur", 20, 300, 5, 40, "mm"), P("hauteur", "Hauteur", 10, 200, 5, 30, "mm"),
-      P("epaisseur", "Épaisseur", 1, 10, 0.1, 3, "mm"), P("creneau", "Créneau", 3, 30, 1, 8, "mm"), C("couvercle", "Couvercle", OUI_NON, 1), MOTIF] },
+      P("epaisseur", "Épaisseur", 1, 10, 0.1, 3, "mm"), P("creneau", "Créneau", 3, 30, 1, 8, "mm"), C("couvercle", "Couvercle", OUI_NON, 1), MOTIF, ...DECOR_BOITE] },
   { id: "engrenages", family: "objets", label: "Engrenages", description: "Deux roues dentées qui engrènent, avec axe et évidements.", build: gears,
     params: [P("dents1", "Dents (grande)", 8, 80, 1, 24), P("dents2", "Dents (petite, 0 = aucune)", 0, 60, 1, 12), P("module", "Module", 1, 5, 0.5, 2, "mm"),
       P("axe", "Axe", 1, 20, 0.5, 5, "mm"), P("rayons", "Rayons (0 = plein)", 0, 8, 1, 5)] },
@@ -968,11 +1088,11 @@ export const PATTERNS: PatternDef[] = [
       C("anneau", "Anneau", OUI_NON, 1), C("miroir", "Miroir", OUI_NON, 1)] },
   { id: "porte-cles", family: "objets", label: "Porte-clés", description: "Plaque arrondie, trou, bordure marquée, motif gravé.", build: keychain,
     params: [P("largeur", "Largeur", 20, 120, 1, 60, "mm"), P("hauteur", "Hauteur", 10, 60, 1, 26, "mm"), P("rayon", "Rayon des coins", 0, 20, 1, 6, "mm"),
-      P("trou", "Trou", 2, 10, 0.5, 5, "mm"), C("bordure", "Bordure", OUI_NON, 1), { ...MOTIF, default: 2 }] },
+      P("trou", "Trou", 2, 10, 0.5, 5, "mm"), C("bordure", "Bordure", OUI_NON, 1), { ...MOTIF, default: 2 }, ...DECOR_OBJET] },
   { id: "pendentif", family: "objets", label: "Pendentif", description: "Disque, bélière, anneau marqué, motif gravé.", build: pendant,
-    params: [P("diametre", "Diamètre", 15, 100, 1, 38, "mm"), P("trou", "Bélière", 1, 8, 0.5, 2.8, "mm"), C("bordure", "Anneau", OUI_NON, 1), MOTIF] },
+    params: [P("diametre", "Diamètre", 15, 100, 1, 38, "mm"), P("trou", "Bélière", 1, 8, 0.5, 2.8, "mm"), C("bordure", "Anneau", OUI_NON, 1), MOTIF, ...DECOR_OBJET] },
   { id: "dessous", family: "objets", label: "Dessous de verre", description: "Disque découpé, anneaux marqués, rosace gravée.", build: coaster,
-    params: [P("diametre", "Diamètre", 50, 150, 1, 90, "mm"), P("anneaux", "Anneaux", 0, 4, 1, 2), { ...MOTIF, default: 4 }] },
+    params: [P("diametre", "Diamètre", 50, 150, 1, 90, "mm"), P("anneaux", "Anneaux", 0, 4, 1, 2), { ...MOTIF, default: 4 }, ...DECOR_OBJET] },
   { id: "regle", family: "objets", label: "Règle", description: "Graduations au millimètre marquées, repères gravés, contour découpé.", build: ruler,
     params: [P("longueur", "Longueur", 5, 40, 1, 15, "cm"), P("largeur", "Largeur", 15, 50, 1, 25, "mm")] },
   ...ASSEMBLAGES,

@@ -167,6 +167,39 @@ describe("boîtes et assemblages", () => {
     for (const q of mort.slice(0, 12)) expect(side(q)).toBeCloseTo(2.85, 1);
   });
 
+  it("décor gravé sur toutes les boîtes et les objets, médaillon autour du motif", () => {
+    for (const id of ["boite", "boite-charniere", "boite-coulissante", "boite-couvercle", "boite-tiroir", "boite-polygone", "porte-cles", "pendentif", "dessous"]) {
+      const def = getPattern(id)!;
+      const spec = def.params.find((q) => q.key === "decor")!;
+      expect(spec.options!.length, id).toBe(19);
+      const sans = def.build(patternParams(def, {}));
+      const avec = def.build(patternParams(def, { decor: 11 }));
+      const engraved = (svg: string) => (svg.match(/stroke="#16130f"/g) ?? []).length;
+      expect(engraved(avec.svg), id).toBeGreaterThan(engraved(sans.svg));
+      expect(avec.svg.length, id).toBeGreaterThan(sans.svg.length + 500);
+    }
+    // Sans décor, le modèle ne change pas ; avec, le motif passe dans un cercle marqué.
+    const box = getPattern("boite")!;
+    expect(box.build(patternParams(box, { decor: 0 })).svg).toBe(box.build(patternParams(box, {})).svg);
+    expect(box.build(patternParams(box, { decor: 1, motif: 1 })).svg).toContain('<circle');
+    // Parois seules : le couvercle garde son motif plein, sans décor autour.
+    const walls = box.build(patternParams(box, { decor: 1, decorOu: 1 })).svg;
+    const lid = box.build(patternParams(box, { decor: 1, decorOu: 2 })).svg;
+    expect(walls).not.toBe(lid);
+  });
+
+  it("boîtes : côtés à bouts lisses (coins fermés), tiroir à la hauteur intérieure du caisson", () => {
+    const box = getPattern("boite")!;
+    const out = box.build(patternParams(box, { largeur: 60, profondeur: 40, hauteur: 30, epaisseur: 3 }));
+    const sides = out.assembly!.filter((a) => a.place && /z/.test(a.place.right));
+    expect(sides.length).toBe(2);
+    for (const s of sides) expect(s.w).toBeCloseTo(40 + 4 * 3, 6);
+    const tiroir = getPattern("boite-tiroir")!;
+    const t = tiroir.build(patternParams(tiroir, { hauteur: 45, epaisseur: 3 }));
+    expect(t.notes[0]).toContain("× 39 mm (extérieur");
+    expect(t.notes[0]).toMatch(/tiroir extérieur [\d,.]+ × [\d,.]+ × 38 mm/);
+  });
+
   it("charnière vivante : fentes ouvertes dans le couvercle", () => {
     const def = getPattern("boite-charniere")!;
     const out = def.build(patternParams(def, {}));

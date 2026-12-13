@@ -7,6 +7,7 @@ Addon `@supersoniks/creative-stack/grbl` : du dessin à la machine, par DataProv
 | `sonic-laser-import` | Ouverture des fichiers laser courants : SVG, DXF, PDF, AI, EPS, PLT / HPGL, LightBurn, G-code, images, TIFF |
 | `sonic-gcode` | Préparation : dessin (SVG ou image) → programme G-code, aperçu, durée, emprise |
 | `sonic-laser-pattern` | Modèles paramétriques avec conseils de montage : boîtes (à encoches, charnière vivante, couvercle coulissant ou emboîtant, tiroir, polygonale), formes 3D à fentes, polyèdres, abat-jour en modules, formes géométriques, engrenages, puzzle, tampon, porte-clés, pendentif, dessous de verre, règle, motifs génératifs, grille d'essais |
+| `sonic-laser-3d` | Aperçu 3D d'un plan de découpe : pièces dans l'épaisseur de la matière, gravures, boîtes montées en volume |
 | `sonic-gcode-view` | Contrôle : parcours réel à zoom libre, repère en mm (grille, règles, origine, plateau), tête, avancement, simulation, placement au doigt |
 | `sonic-grbl` | Pilote : machine GRBL derrière un `sonic-serial` (état, déplacements, cadrage, essai à vide, envoi, pause, arrêt, reprise) |
 
@@ -218,17 +219,43 @@ Chaque modèle publie `notes` (ce qui a été produit : nombre de pièces, cotes
 | Modèle | Paramètres |
 |---|---|
 | `grille` | `puissances`, `pmin`, `pmax`, `vitesses`, `vmin`, `vmax`, `case`, `decoupe` |
-| `boite` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `couvercle`, `motif` |
+| `boite` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `couvercle`, `motif`, décor |
 | `formes` | `forme` (polygone, étoile, cercle), `cotes`, `taille`, `nombre` (couronnes emboîtées), `pas`, `torsion` (polygone), `creux`, `trou` |
 | `engrenages` | `dents1`, `dents2`, `module`, `axe`, `rayons` |
 | `puzzle` | `colonnes`, `lignes`, `piece`, `coins`, `graine`, `motif` |
 | `tampon` | `taille`, `forme` (étoile, cœur, fleur), `branches`, `anneau`, `miroir` |
-| `porte-cles` | `largeur`, `hauteur`, `rayon`, `trou`, `bordure`, `motif` |
-| `pendentif` | `diametre`, `trou`, `bordure`, `motif` |
-| `dessous` | `diametre`, `anneaux`, `motif` |
+| `porte-cles` | `largeur`, `hauteur`, `rayon`, `trou`, `bordure`, `motif`, décor |
+| `pendentif` | `diametre`, `trou`, `bordure`, `motif`, décor |
+| `dessous` | `diametre`, `anneaux`, `motif`, décor |
 | `regle` | `longueur` (cm), `largeur` |
 
 `motif` : aucun, cœur, étoile, fleur, rosace (index 0 à 4).
+
+### Décors gravés
+
+Toutes les boîtes (`boite`, `boite-charniere`, `boite-coulissante`, `boite-couvercle`, `boite-tiroir`, `boite-polygone`) et `porte-cles`, `pendentif`, `dessous` acceptent un décor de surface gravé au trait :
+
+- `decor` : 0 aucun, sinon 1 à 18 dans l'ordre de la bibliothèque `shared/laser/decor` (`deco`, `wright`, `mondrian`, `riley`, `albers`, `chevrons`, `hongrie`, `losanges`, `treillis`, `ecailles`, `seigaiha`, `grecque`, `hexagones`, `briques`, `pois`, `ogives`, `tricot`, `croix`) ; libellés dans `specs` ;
+- `decorOu` (boîtes) : 0 parois et couvercle, 1 parois, 2 couvercle (tiroir : parois, façade et dessus) ;
+- `decorEchelle` : taille du module, 40 à 250 % ;
+- avec un `motif`, celui-ci passe en médaillon (cercle marqué) au milieu du décor ; trous, bélière et prises sont épargnés.
+
+Le décor reste à t + 1,5 mm des bords à créneaux. Le modèle `decor` (famille `motifs`) grave un décor seul, avec `largeur`, `hauteur`, `cadre`, `decor` (index 0 à 17), `decorEchelle`, `graine`. Les mêmes décors existent en JSONata pour les artefacts qui dessinent leurs pièces : `$laserDecors()`, `$laserDecor(id, largeur, hauteur, {pas, seed})` (polylignes en mm, y vers le bas), `$laserDecorIn(id, polygone, {pas, seed})`.
+
+## `sonic-laser-3d`
+
+Aperçu 3D, sans JS : lit un dessin et publie un monde pour `sonic-3d` (clé `monde` de son `data-provider`).
+
+```json
+{ "tagName": "sonic-laser-3d", "attributes": { "id": "vue3d", "svg-from": "modeleState" } }
+{ "tagName": "sonic-3d", "attributes": { "data-provider": "vue3dState", "camera": "orbit", "style": "height: 420px" } }
+```
+
+- `svg-from` : SVG en texte, `{svg}`, fichier SVG ouvert (`sonic-file-open`), ou état d'un `sonic-laser-pattern` (qui apporte `assembly` et `thicknessMm`) ;
+- contours découpés (rouge) fermés → plaques de l'épaisseur ; contours dans une plaque → trous ; traits gravés (noir) et marqués (bleu) → sillons sur la face ; aplats gravés → décalques sombres ; sans aucun contour découpé, le dessin est montré sur une planche ;
+- `mode` : `monte` (défaut) monte les boîtes en volume, face gravée dehors (les pièces sans place, comme le couvercle souple de la charnière, ne sont pas montrées) ; `plat` pose tout comme sur la planche ;
+- `thickness` (mm, 0 : celle du modèle, sinon 3), `color` (#rrggbb), `control` `{mode, thickness}` ;
+- état `{status, error, monde, pieces, assembled, canAssemble, thicknessMm, notes}` ; recalcul groupé (120 ms) ; au-delà de 6000 sillons, l'aperçu est allégé (`notes`).
 
 ### Boîtes et assemblages (famille `assemblages`)
 
@@ -240,7 +267,7 @@ Pièces rangées sans chevauchement, découpe en rouge. Les modèles à fentes o
 | `boite-charniere` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `pas` (écart des fentes souples), `pont`, `motif` : boîte ouverte + couvercle d'une pièce à charnière vivante, patte collée au dos |
 | `boite-coulissante` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `motif` : façade basse, 2 rails, 2 rebords, couvercle à encoche pour le pouce |
 | `boite-couvercle` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `jeu`, `debord`, `bouton`, `motif` : couvercle = dessus + bouchon collé dessous |
-| `boite-tiroir` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `poignee` : caisson ouvert à l'avant, tiroir, façade |
+| `boite-tiroir` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `poignee`, décor : caisson ouvert à l'avant (hauteur intérieure H − 2t), tiroir, façade |
 | `boite-polygone` | `cotes` (5 à 12), `cote`, `hauteur`, `epaisseur`, `serrage`, `trait`, `couvercle` (aucun, bouchon, fermée), `motif` : parois à tenons, fond à mortaises |
 | `croisillon` | `forme` (sapin, étoile, boule, cœur), `hauteur`, `epaisseur`, `serrage`, `trait`, `attache` : deux silhouettes à fentes croisées |
 | `polyedre` | `solide` (tétraèdre, cube, octaèdre, dodécaèdre, icosaèdre), `arete`, `epaisseur`, `serrage`, `trait`, `ajours` : faces à fentes et connecteurs en V à l'angle dièdre (un par arête) |

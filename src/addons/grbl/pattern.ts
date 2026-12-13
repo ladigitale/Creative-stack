@@ -3,6 +3,7 @@ import { get } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { DeviceElement, type CommandMap, type DeviceBaseState } from "../../shared/device/base";
 import { listenDp, plain } from "../../shared/audio/dp";
 import type { LaserOp } from "./toolpath";
+import type { AssemblyItem } from "./solid3d";
 import { FAMILIES, getPattern, patternParams, PATTERNS, type ParamSpec } from "./patterns";
 
 const tagName = "sonic-laser-pattern";
@@ -23,6 +24,10 @@ export type PatternState = DeviceBaseState & {
   notes: string[];
   /** Conseils de montage et de finition (ordre d'assemblage, où et comment coller, serrage, ponçage, sens du fil, matière). */
   advice: string[];
+  /** Boîtes : emplacement de chaque pièce sur la planche et sa place montée, pour `sonic-laser-3d` (sinon `null`). */
+  assembly: AssemblyItem[] | null;
+  /** Épaisseur de la matière (paramètre `epaisseur`, sinon 3 mm). */
+  thicknessMm: number;
   seq: number;
   /** Modèles disponibles, avec leur famille (`families` : libellés). */
   catalog: { id: string; label: string; description: string; family: string }[];
@@ -48,7 +53,7 @@ export class SonicLaserPattern extends DeviceElement<PatternState> {
   protected readonly defaultCommand = "build";
   protected state: PatternState = {
     status: "idle", error: null, supported: true, allowed: "unknown", active: false,
-    pattern: "", label: "", description: "", params: {}, specs: [], svg: "", widthMm: 0, heightMm: 0, ops: null, notes: [], advice: [], seq: 0,
+    pattern: "", label: "", description: "", params: {}, specs: [], svg: "", widthMm: 0, heightMm: 0, ops: null, notes: [], advice: [], assembly: null, thicknessMm: 3, seq: 0,
     catalog: PATTERNS.map((p) => ({ id: p.id, label: p.label, description: p.description, family: p.family ?? "objets" })),
     families: FAMILIES,
   };
@@ -109,7 +114,8 @@ export class SonicLaserPattern extends DeviceElement<PatternState> {
       const out = def.build(params);
       this.patch({
         status: "ready", error: null, active: true, pattern: def.id, label: def.label, description: def.description, params, specs: def.params,
-        svg: out.svg, widthMm: Math.round(out.widthMm * 10) / 10, heightMm: Math.round(out.heightMm * 10) / 10, ops: out.ops ?? null, notes: out.notes, advice: out.advice, seq: this.state.seq + 1,
+        svg: out.svg, widthMm: Math.round(out.widthMm * 10) / 10, heightMm: Math.round(out.heightMm * 10) / 10, ops: out.ops ?? null, notes: out.notes, advice: out.advice,
+        assembly: out.assembly ?? null, thicknessMm: params.epaisseur > 0 ? params.epaisseur : 3, seq: this.state.seq + 1,
       });
       return true;
     } catch (e) {
