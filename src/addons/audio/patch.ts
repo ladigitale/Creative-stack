@@ -445,7 +445,9 @@ export class SonicPatch extends LitElement implements SonicInstrument {
     this.wireInputs();
     const fresh = this.pending.filter((p) => performance.now() - p.at < 500);
     this.pending = [];
-    for (const p of fresh) this.schedule(p.events.map((e) => ({ ...e, when: undefined })));
+    // Les notes datées gardent leur place (lecteur de partition, séquenceur : programmées d'avance sur la
+    // même horloge) ; schedule() joue tout de suite celles déjà passées. Les autres partent maintenant.
+    for (const p of fresh) this.schedule(p.events.map((e) => ({ ...e })));
     this.publish();
   }
 
