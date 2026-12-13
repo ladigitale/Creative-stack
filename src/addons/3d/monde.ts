@@ -971,7 +971,10 @@ export class Monde3d {
           this.group.add(hv.mesh);
         }
       }
-      if (!p.hidden) j.add(new THREE.Mesh(this.bufferOf(g), mat));
+      if (p.hidden) return;
+      const mesh = new THREE.Mesh(this.bufferOf(g), mat);
+      castFlags(mesh, m, model);
+      j.add(mesh);
     });
     if (local.some(Boolean)) {
       b.accLocal = local;
@@ -1108,6 +1111,7 @@ export class Monde3d {
         if (!g || p.hidden) return;
         const im = new THREE.InstancedMesh(this.bufferOf(g), this.mats.get(partColor(model, p, undefined, m.palette), p.glow, partTex(m, p), true, p.finish), list.length);
         im.name = `${name}~decor~${p.name}`;
+        castFlags(im, m, model);
         const color = new THREE.Color();
         const pm = new THREE.Matrix4();
         list.forEach((pl, k) => {
