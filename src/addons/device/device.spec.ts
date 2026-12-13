@@ -8,6 +8,7 @@ import type { SonicFullscreen } from "./fullscreen";
 import type { SonicPointerLock } from "./pointer-lock";
 import type { SonicWakeLock } from "./wake-lock";
 import type { SonicOrientation } from "./orientation";
+import { NO_DATA_ERROR, NO_DATA_MS } from "./orientation";
 import type { SonicClipboard } from "./clipboard";
 import type { SonicShare } from "./share";
 import type { SonicVibrate } from "./vibrate";
@@ -602,6 +603,61 @@ describe("sonic-orientation", () => {
     answers.splice(0, 2, "granted", "granted");
     expect(await el.run("sensors")).toBe(true);
     expect(el.getState()).toMatchObject({ permission: "granted", sensors: true });
+  });
+
+  it("Chrome récent : requestPermission répond « prompt » → on écoute quand même (pas de faux refus)", async () => {
+    const ask = vi.fn(async () => "prompt");
+    stub(window, "DeviceOrientationEvent", val(Object.assign(class {}, { requestPermission: ask })));
+    stub(window, "DeviceMotionEvent", val(Object.assign(class {}, { requestPermission: ask })));
+    const el = await mount<SonicOrientation>(`<sonic-orientation id="or10"></sonic-orientation>`, "sonic-orientation");
+    expect(await el.run("sensors")).toBe(true);
+    expect(el.getState()).toMatchObject({ permission: "prompt", status: "ready", sensors: true, error: null, receiving: false });
+    fire("deviceorientation", { alpha: 12, beta: 3, gamma: 4 });
+    expect(el.getState()).toMatchObject({ alpha: 12, receiving: true });
+  });
+
+  it("iOS : la demande « mouvement » échoue mais « orientation » est accordée → on écoute", async () => {
+    stub(window, "DeviceOrientationEvent", val(Object.assign(class {}, { requestPermission: vi.fn(async () => "granted") })));
+    stub(window, "DeviceMotionEvent", val(Object.assign(class {}, { requestPermission: vi.fn(async () => { throw domError("NotAllowedError"); }) })));
+    const el = await mount<SonicOrientation>(`<sonic-orientation id="or11"></sonic-orientation>`, "sonic-orientation");
+    expect(await el.run("sensors")).toBe(true);
+    expect(el.getState()).toMatchObject({ permission: "granted", sensors: true, status: "ready" });
+  });
+
+  it("demande hors geste (toutes rejetées) : message qui dit de passer par un bouton", async () => {
+    const ask = vi.fn(() => { throw domError("NotAllowedError"); });
+    stub(window, "DeviceOrientationEvent", val(Object.assign(class {}, { requestPermission: ask })));
+    stub(window, "DeviceMotionEvent", val(Object.assign(class {}, { requestPermission: ask })));
+    const el = await mount<SonicOrientation>(`<sonic-orientation id="or12"></sonic-orientation>`, "sonic-orientation");
+    expect(await el.run("sensors")).toBe(false);
+    expect(el.getState()).toMatchObject({ status: "denied", sensors: false, permission: "prompt" });
+    expect(el.getState().error).toContain("bouton");
+  });
+
+  it("aucune mesure : message au bout du délai, retiré à la première mesure", async () => {
+    vi.useFakeTimers();
+    try {
+      const el = await mount<SonicOrientation>(`<sonic-orientation id="or13"></sonic-orientation>`, "sonic-orientation");
+      expect(await el.run("sensors")).toBe(true);
+      fire("deviceorientation", { alpha: null, beta: null, gamma: null });
+      vi.advanceTimersByTime(NO_DATA_MS + 10);
+      expect(el.getState()).toMatchObject({ status: "ready", receiving: false, error: NO_DATA_ERROR });
+      fire("deviceorientation", { alpha: 1, beta: 2, gamma: 3 });
+      expect(el.getState()).toMatchObject({ receiving: true, error: null, beta: 2 });
+      el.stopSensors();
+      expect(el.getState()).toMatchObject({ receiving: false, sensors: false });
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("capteurs interdits par la page hôte (Permissions Policy) : denied sans écouter", async () => {
+    stub(document, "permissionsPolicy", val({ allowsFeature: () => false, features: () => ["accelerometer", "gyroscope"] }));
+    const el = await mount<SonicOrientation>(`<sonic-orientation id="or14"></sonic-orientation>`, "sonic-orientation");
+    expect(el.getState().allowed).toBe(false);
+    expect(await el.run("sensors")).toBe(false);
+    expect(el.getState()).toMatchObject({ status: "denied", sensors: false });
+    expect(el.getState().error).toContain("Permissions Policy");
   });
 
   it("clic direct (for) démarre les capteurs ; compteur de verrouillage avec type", async () => {

@@ -130,7 +130,7 @@ Un clic sur le canevas verrouille la souris. `viseeState` : `{ active, dx, dy, x
 { "tagName": "sonic-orientation", "attributes": { "id": "tilt", "for": "btn-capteurs", "smoothing": "0.4", "rate": "30" } }
 ```
 
-Un clic démarre les capteurs (sous iOS, la permission est demandée dans le clic). `tiltState` : `alpha` / `beta` / `gamma` (degrés), `ax` / `ay` / `az` (accélération), `ra` / `rb` / `rg` (rotation), `null` quand l'appareil n'en envoie pas (ordinateur).
+Un clic démarre les capteurs (sous iOS, la permission est demandée dans le clic). `tiltState` : `alpha` / `beta` / `gamma` (degrés), `ax` / `ay` / `az` (accélération), `ra` / `rb` / `rg` (rotation), `null` quand l'appareil n'en envoie pas (ordinateur). `permission` vaut `prompt` quand le navigateur n'a pas encore tranché (Chrome récent) : les capteurs écoutent quand même, seul `denied` bloque. `receiving` passe à `true` à la première mesure ; sans mesure au bout de 2,5 s, `error` le signale (appareil sans gyroscope, ou capteurs de mouvement coupés dans les réglages du site) : l'afficher dans un toast plutôt qu'en texte permanent.
 
 ### Position et lieux proches
 
