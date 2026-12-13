@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { styleMap } from "lit/directives/style-map.js";
 import { get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { AudioEngine, resolveAudioElement } from "../../shared/audio/engine";
 import { isInstrument, type SonicNoteEvent } from "../../shared/audio/contracts";
@@ -107,6 +108,50 @@ export function inkSvg(svg: string, ink: string, highlight: string, ids: string[
   return svg.replace(/<svg\b([^>]*)>/, (_m, attrs: string) => `<svg${attrs} style="color:${ink};fill:${ink}">${style}`);
 }
 
+/** Repère d'une note gravée : centre de la tête et rayon du halo, en fractions de la largeur et de la hauteur de la page. */
+export type NoteMark = { x: number; y: number; r: number };
+
+const TRANSLATE = /translate\(\s*(-?[\d.]+)[\s,]+(-?[\d.]+)\s*\)/;
+
+/**
+ * Position des têtes de note d'une page SVG de Verovio (document analysé, jamais inséré dans la page) :
+ * le surlignage pendant la lecture se pose par-dessus l'image, qui n'est plus refaite à chaque note.
+ */
+export function noteMarks(svg: string): Map<string, NoteMark> {
+  const marks = new Map<string, NoteMark>();
+  if (typeof DOMParser === "undefined" || !svg) return marks;
+  const doc = new DOMParser().parseFromString(svg, "image/svg+xml");
+  const inner = doc.querySelector("svg.definition-scale");
+  const vb = (inner?.getAttribute("viewBox") ?? "").trim().split(/[\s,]+/).map(Number);
+  const [vw, vh] = [vb[2], vb[3]];
+  if (!inner || !(vw > 0) || !(vh > 0)) return marks;
+  // interligne : écart des lignes de la première portée (repli : 180 unités, la valeur par défaut de Verovio)
+  const ys = [...(doc.querySelector("g.staff")?.children ?? [])]
+    .map((el) => /^M\s*-?[\d.]+\s+(-?[\d.]+)\s*L\s*-?[\d.]+\s+(-?[\d.]+)$/.exec((el.tagName === "path" && el.getAttribute("d")) || ""))
+    .filter((m): m is RegExpExecArray => !!m && m[1] === m[2])
+    .map((m) => Number(m[1]))
+    .sort((a, b) => a - b);
+  const gaps = ys.slice(1).map((y, i) => y - ys[i]).filter((g) => g > 0);
+  const sp = gaps.length ? gaps[Math.floor(gaps.length / 2)] : 180;
+  for (const note of doc.querySelectorAll("g.note[id]")) {
+    const head = note.querySelector("g.notehead use") ?? note.querySelector("use");
+    const t = TRANSLATE.exec(head?.getAttribute("transform") ?? "");
+    let x = t ? Number(t[1]) : Number(head?.getAttribute("x"));
+    let y = t ? Number(t[2]) : Number(head?.getAttribute("y"));
+    if (!Number.isFinite(x) || !Number.isFinite(y)) continue;
+    for (let el = note.parentElement; el && el !== inner; el = el.parentElement) {
+      const a = TRANSLATE.exec(el.getAttribute("transform") ?? "");
+      if (a) {
+        x += Number(a[1]);
+        y += Number(a[2]);
+      }
+    }
+    // la tête fait environ 1,2 interligne de large, son origine est à gauche, sur la ligne
+    marks.set(note.id, { x: (x + 0.65 * sp) / vw, y: y / vh, r: (1.15 * sp) / vw });
+  }
+  return marks;
+}
+
 /** Notes jouées d'une partition chargée, triées par début. */
 export function notesOf(tk: VerovioToolkit): ScoreNote[] {
   const notes: ScoreNote[] = [];
@@ -138,11 +183,22 @@ export class SonicScore extends LitElement {
       flex-direction: column;
       gap: 12px;
     }
+    .page {
+      position: relative;
+    }
     img {
       display: block;
       width: 100%;
       height: auto;
       user-select: none;
+    }
+    .hl {
+      position: absolute;
+      aspect-ratio: 1;
+      border-radius: 50%;
+      transform: translate(-50%, -50%);
+      opacity: 0.38;
+      pointer-events: none;
     }
   `;
 
@@ -173,6 +229,12 @@ export class SonicScore extends LitElement {
   @property({ type: String, attribute: "out-data-provider" }) outDataProvider = "";
 
   @state() private images: string[] = [];
+  /** Notes surlignées (ids gravés) et pages affichées : le halo se pose sur l'image, sans la refaire. */
+  @state() private lit: string[] = [];
+  private shownPages: number[] = [];
+  private marks: Map<string, NoteMark>[] = [];
+  private hlColor = "#d1495b";
+  private imgKey = "";
 
   stateValue: ScoreState = { ...IDLE, settings: this.readSettings() };
   private tk: VerovioToolkit | null = null;
@@ -180,7 +242,6 @@ export class SonicScore extends LitElement {
   private text: string | null = null;
   private svgs: string[] = [];
   private notesAll: ScoreNote[] = [];
-  private pageOf = new Map<string, number>();
   private unsubs: Array<() => void> = [];
   private ctl: Record<string, unknown> = {};
   private seq = 0;
@@ -345,7 +406,13 @@ export class SonicScore extends LitElement {
       notes = notesOf(tk);
       this.notesAll = notes;
     }
-    this.pageOf.clear();
+    this.marks = this.svgs.map((svg) => {
+      try {
+        return noteMarks(svg);
+      } catch {
+        return new Map<string, NoteMark>();
+      }
+    });
     const warnings = tk.getLog().split("\n").map((l) => l.trim()).filter((l) => /^\[Warning\]/.test(l)).slice(0, 8);
     const duration = notes.reduce((m, n) => Math.max(m, n.t + n.d), 0);
     this.patch({
@@ -374,33 +441,41 @@ export class SonicScore extends LitElement {
     this.relayoutTimer = setTimeout(() => void this.refresh(), 200);
   }
 
-  private pageWith(id: string): number {
-    let p = this.pageOf.get(id);
-    if (p === undefined && this.tk) {
-      p = this.tk.getPageWithElement(id) || 0;
-      this.pageOf.set(id, p);
-    }
-    return p ?? 0;
-  }
-
-  /** Images des pages, avec les notes en cours en couleur. */
+  /**
+   * Images des pages (refaites seulement quand la gravure, la page ou les couleurs changent) et notes en cours,
+   * surlignées par un halo posé dessus. Refaire l'image à chaque note faisait décoder et redessiner toute la
+   * partition plusieurs fois par seconde : sur téléphone, de quoi faire craquer le son.
+   */
   private show(force = false): void {
     const s = this.readSettings();
     const pages = this.svgs.length;
     const page = s.page > 0 ? Math.min(s.page, pages) : 0;
     const sounding = s.follow ? this.stateValue.sounding : [];
-    const key = `${page}|${sounding.join(",")}`;
-    if (!force && key === this.shownIds) return;
-    this.shownIds = key;
-    const cs = typeof getComputedStyle === "function" ? getComputedStyle(this) : null;
-    const ink = safeColor(cs?.color ?? "", "#000");
-    const hl = safeColor(this.highlight || cs?.getPropertyValue("--sc-primary") || "", "#d1495b");
     const list = page ? [page] : Array.from({ length: pages }, (_, i) => i + 1);
-    this.images = list.map((p) => {
-      const ids = sounding.filter((id) => this.pageWith(id) === p);
-      return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(inkSvg(this.svgs[p - 1] ?? "", ink, hl, ids))}`;
-    });
+    // page sans repères (SVG inattendu) : repli sur l'image recoloriée
+    const fallback = sounding.length > 0 && list.some((p) => !this.marks[p - 1]?.size);
+    const imgKey = `${page}|${pages}|${fallback ? sounding.join(",") : ""}`;
+    if (force || imgKey !== this.imgKey) {
+      this.imgKey = imgKey;
+      const cs = typeof getComputedStyle === "function" ? getComputedStyle(this) : null;
+      const ink = safeColor(cs?.color ?? "", "#000");
+      this.hlColor = safeColor(this.highlight || cs?.getPropertyValue("--sc-primary") || "", "#d1495b");
+      this.shownPages = list;
+      this.images = list.map((p) => {
+        const ids = fallback ? sounding.filter((id) => !this.marks[p - 1]?.size && this.onPage(id, p)) : [];
+        return `data:image/svg+xml;charset=utf-8,${encodeURIComponent(inkSvg(this.svgs[p - 1] ?? "", ink, this.hlColor, ids))}`;
+      });
+    }
+    const key = sounding.join(",");
+    if (force || key !== this.shownIds) {
+      this.shownIds = key;
+      this.lit = sounding.slice();
+    }
     if (this.stateValue.page !== page) this.patch({ page });
+  }
+
+  private onPage(id: string, p: number): boolean {
+    return this.marks[p - 1]?.has(id) || (this.tk?.getPageWithElement(id) || 0) === p;
   }
 
   // ---- lecture ----
@@ -553,7 +628,13 @@ export class SonicScore extends LitElement {
   render() {
     if (!this.images.length) return nothing;
     const n = this.images.length;
-    return html`<div class="pages" part="pages">${this.images.map((src, i) => html`<img part="page" src=${src} alt=${n > 1 ? `${this.label}, page ${i + 1}` : this.label} draggable="false" />`)}</div>`;
+    return html`<div class="pages" part="pages">${this.images.map((src, i) => {
+      const marks = this.marks[(this.shownPages[i] ?? 0) - 1];
+      const halos = marks ? this.lit.map((id) => marks.get(id)).filter((m): m is NoteMark => !!m) : [];
+      return html`<div class="page"><img part="page" src=${src} alt=${n > 1 ? `${this.label}, page ${i + 1}` : this.label} draggable="false" />${halos.map(
+        (m) => html`<span class="hl" part="highlight" style=${styleMap({ left: `${m.x * 100}%`, top: `${m.y * 100}%`, width: `${m.r * 200}%`, background: this.hlColor })}></span>`,
+      )}</div>`;
+    })}</div>`;
   }
 }
 
