@@ -1,0 +1,31 @@
+{
+  "$schema": "../../../schemas/addon-manifest.schema.json",
+  "id": "splat-train",
+  "label": "Entraînement de Gaussian splats dans le navigateur (Brush)",
+  "description": "Entraîne une scène en Gaussian splats sur la carte graphique de l'appareil (WebGPU, moteur Brush en WebAssembly) à partir d'un jeu COLMAP (photos placées en 3D par sonic-reconstruct) : aperçus réguliers en .ply pour sonic-3d, fichier final à télécharger. Rien n'est envoyé ; Chrome ou Edge récents (ordinateur, Android)",
+  "status": "experimental",
+  "enabledByDefault": true,
+  "requires": [],
+  "docs": "splat-train.md",
+  "examples": [],
+  "components": [
+    {
+      "name": "sonic-splat-train",
+      "description": "Entraînement de Gaussian splats (Brush, WebGPU) : source = DP d'une URL https ou blob: (ou {url}) d'un ZIP COLMAP (images/ + sparse/0 : dataset de sonic-reconstruct, source=\"recoState.dataset\") ou d'un .ply de splats à affiner (plusieurs DP séparés par des virgules : le dernier mis à jour l'emporte, ex. source=\"recoState.dataset,colmap\" avec un sonic-file-open ref-provider=\"colmap\") ; control {start: n, stop: n, export: n, pause: bool} ou auto (démarre dès qu'une source arrive) ; iterations (défaut 3000, 100 à 30000), max-resolution (côté max des photos, défaut 640), sh-degree (0 à 3, défaut 1), max-splats (défaut 300000), preview-every (itérations entre deux aperçus, défaut 500 ; 0 : à la fin), flip (retourne la scène dans sonic-3d), name, settings (DP {iterations, maxResolution, shDegree, maxSplats, previewEvery} lu à chaque start : choix de qualité) ; le moteur (8 Mo compressés) se télécharge au premier start. État <id>State {status idle|unsupported|loading|training|paused|done|stopped|error, phase moteur|donnees|entrainement, error, engine 0..1, iter, total, progress 0..1, splats, psnr, ssim, views, elapsedMs, stepsPerSecond, previews, asset {kind: splat, format: ply, url, name} (sonic-3d dataProvider=\"<id>State\" avec son propre out-data-provider), ply {url, name, mime} (sonic-media-download), bytes}. Sans WebGPU : status unsupported",
+      "props": {
+        "source": { "type": "string", "description": "DP (chemin pointé) d'une URL https / blob: ou d'un objet {url} : le jeu COLMAP (ZIP) ou un .ply ; plusieurs DP séparés par des virgules : le dernier mis à jour l'emporte" },
+        "control": { "type": "string", "description": "DP {start: n, stop: n, export: n, pause: bool}" },
+        "auto": { "type": "boolean", "description": "Démarre dès qu'une source est disponible" },
+        "iterations": { "type": "number", "description": "Itérations d'entraînement (défaut 3000, 100 à 30000)" },
+        "max-resolution": { "type": "number", "description": "Côté maximal des photos à l'entraînement (défaut 640, 128 à 1920)" },
+        "sh-degree": { "type": "number", "description": "Degré des harmoniques sphériques (0 à 3, défaut 1) : reflets selon l'angle de vue" },
+        "max-splats": { "type": "number", "description": "Nombre maximal de splats (défaut 300000)" },
+        "preview-every": { "type": "number", "description": "Itérations entre deux aperçus .ply (défaut 500 ; 0 : à la fin seulement)" },
+        "flip": { "type": "boolean", "description": "Retourne la scène dans l'aperçu sonic-3d (repère COLMAP, Y vers le bas)" },
+        "name": { "type": "string", "description": "Préfixe du fichier .ply" },
+        "settings": { "type": "string", "description": "DP {iterations, maxResolution, shDegree, maxSplats, previewEvery} lu à chaque start (remplace les attributs : choix de qualité dans l'interface)" },
+        "out-data-provider": { "type": "string", "description": "État (défaut <id>State)" }
+      }
+    }
+  ]
+}
