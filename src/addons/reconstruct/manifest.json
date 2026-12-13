@@ -1,0 +1,27 @@
+{
+  "$schema": "../../../schemas/addon-manifest.schema.json",
+  "id": "reconstruct",
+  "label": "Photogrammétrie sur le serveur (COLMAP)",
+  "description": "Envoie le ZIP d'un jeu de photos (export de sonic-capture-set) au worker COLMAP de Tadaaa, qui place les photos en 3D : nuage de points coloré (PLY, pour sonic-3d) et jeu COLMAP (images + sparse/0, pour sonic-splat-train). Les photos quittent l'appareil sur commande seulement et sont supprimées du serveur au bout de 24 h",
+  "status": "experimental",
+  "enabledByDefault": true,
+  "requires": [],
+  "docs": "reconstruct.md",
+  "examples": [],
+  "components": [
+    {
+      "name": "sonic-reconstruct",
+      "description": "Reconstruction photogrammétrique sur le serveur : source = DP du ZIP {url, name} (export-provider de sonic-capture-set ; 8 à 200 photos JPEG/PNG/WebP, 160 Mo au plus) ; control {send: n, forget: n} (compteurs : send envoie le ZIP courant, forget oublie la tâche) ou auto-send ; artifact, api et link-token sont imposés par le viewer. Une reconstruction à la fois sur le serveur (quelques minutes pour 50 photos ; file d'attente), 4 envois par heure et par adresse ; une tâche en cours est reprise au rechargement. État <id>State {status idle|uploading|queued|running|done|failed|expired|error, step photos|points|appariement|reconstruction|export, label (français), progress 0..1, uploaded 0..1, position (rang dans la file), images, placed, stats {images, registered, points, reprojectionError, trackLength, seconds{…}, bytes{…}}, error, id, expiresAt, asset {kind: splat, format: ply, url, name, flip} (nuage de points en petits splats colorés : sonic-3d dataProvider=\"<id>State\" avec son propre out-data-provider), dataset {url, name, mime} (jeu COLMAP : sonic-splat-train source=\"<id>State.dataset\", ou sonic-media-download), points {url, name, mime}}",
+      "props": {
+        "api": { "type": "string", "description": "Origine de l'API Tadaaa (imposée par le viewer)" },
+        "artifact": { "type": "string", "description": "Slug de l'artefact (imposé par le viewer)" },
+        "link-token": { "type": "string", "description": "Jeton ?k= d'un artefact « lien secret » (imposé par le viewer)" },
+        "source": { "type": "string", "description": "DP (chemin pointé) du ZIP à envoyer : SonicMediaRef {url blob:, name}" },
+        "control": { "type": "string", "description": "DP {send: n, forget: n} (compteurs)" },
+        "auto-send": { "type": "boolean", "description": "Envoie chaque nouveau ZIP de source sans attendre send" },
+        "poll": { "type": "number", "description": "Intervalle de suivi en ms (défaut 3000, 1000 à 60000)" },
+        "out-data-provider": { "type": "string", "description": "État (défaut <id>State)" }
+      }
+    }
+  ]
+}
