@@ -101,6 +101,62 @@ describe("monde : formes", () => {
     }
   });
 
+  it("extrude : un contour à créneaux de plus de 64 points est triangulé en entier", () => {
+    // paroi avant d'une boîte découpée au laser (mm) : bord haut droit, créneaux sur les trois autres côtés
+    const pts: number[][] = [
+      [0, 60], [294, 60], [294, 51.4], [291, 51.4], [291, 42.9], [294, 42.9], [294, 34.3], [291, 34.3], [291, 25.7], [294, 25.7], [294, 17.1],
+      [291, 17.1], [291, 8.6], [294, 8.6], [294, 3], [283.9, 3], [283.9, 0], [273.7, 0], [273.7, 3], [263.6, 3], [263.6, 0], [253.4, 0], [253.4, 3],
+      [243.3, 3], [243.3, 0], [233.2, 0], [233.2, 3], [223, 3], [223, 0], [212.9, 0], [212.9, 3], [202.8, 3], [202.8, 0], [192.6, 0], [192.6, 3],
+      [182.5, 3], [182.5, 0], [172.3, 0], [172.3, 3], [162.2, 3], [162.2, 0], [152.1, 0], [152.1, 3], [141.9, 3], [141.9, 0], [131.8, 0], [131.8, 3],
+      [121.7, 3], [121.7, 0], [111.5, 0], [111.5, 3], [101.4, 3], [101.4, 0], [91.2, 0], [91.2, 3], [81.1, 3], [81.1, 0], [71, 0], [71, 3],
+      [60.8, 3], [60.8, 0], [50.7, 0], [50.7, 3], [40.6, 3], [40.6, 0], [30.4, 0], [30.4, 3], [20.3, 3], [20.3, 0], [10.1, 0], [10.1, 3], [0, 3],
+      [0, 8.6], [3, 8.6], [3, 17.1], [0, 17.1], [0, 25.7], [3, 25.7], [3, 34.3], [0, 34.3], [0, 42.9], [3, 42.9], [3, 51.4], [0, 51.4],
+    ];
+    expect(pts.length).toBeGreaterThan(64);
+    let area = 0;
+    for (let i = 0; i < pts.length; i++) {
+      const [x0, y0] = pts[i],
+        [x1, y1] = pts[(i + 1) % pts.length];
+      area += (x0 * y1 - x1 * y0) / 2;
+    }
+    const mm = pts.map(([x, y]) => [x / 1000, y / 1000]);
+    const m = readMonde({
+      models: {
+        a: { parts: [{ name: "x", extrude: { pts: mm, depth: 0.003 } }] },
+      },
+    });
+    expect(m.issues).toEqual([]);
+    const part = m.models.get("a")!.parts[0];
+    expect(part.shape!.pts.length).toBe(pts.length);
+    const g = geometryOf(part, 1)!;
+    let face = 0;
+    for (let t = 0; t < g.idx.length; t += 3) {
+      const [a, b, c] = [g.idx[t], g.idx[t + 1], g.idx[t + 2]];
+      if (g.nrm[a * 3 + 2] < 0.99) continue;
+      const P = (i: number) => [g.pos[i * 3], g.pos[i * 3 + 1]];
+      const [pa, pb, pc] = [P(a), P(b), P(c)];
+      face +=
+        Math.abs(
+          (pb[0] - pa[0]) * (pc[1] - pa[1]) - (pb[1] - pa[1]) * (pc[0] - pa[0]),
+        ) / 2;
+    }
+    expect(face * 1e6).toBeCloseTo(Math.abs(area), 0);
+  });
+
+  it("extrude : un contour trop long est signalé, pas tronqué en silence", () => {
+    const pts = Array.from({ length: 300 }, (_, i) => [
+      Math.cos((i / 300) * Math.PI * 2),
+      Math.sin((i / 300) * Math.PI * 2),
+    ]);
+    const m = readMonde({
+      models: { a: { parts: [{ name: "x", extrude: { pts, depth: 0.1 } }] } },
+    });
+    expect(m.models.get("a")!.parts[0].shape!.pts.length).toBe(256);
+    expect(
+      m.issues.some((i) => /300 points, 256 au plus/.test(i.message)),
+    ).toBe(true);
+  });
+
   it("normales sortantes et triangles dans le sens trigonométrique vu de dehors (sphère)", () => {
     const m = readMonde({ models: { a: { parts: [{ name: "x", sphere: 1 }] } } });
     const g = geometryOf(m.models.get("a")!.parts[0], 1)!;

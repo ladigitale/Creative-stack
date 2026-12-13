@@ -589,7 +589,10 @@ export const LIMITS = {
   namedParts: 6000,
   clipsPerModel: 32,
   keys: 32,
+  /** Points d'un `lathe` ou d'un `tube`. */
   points: 64,
+  /** Points du contour d'un `extrude` (assemblages à créneaux d'une boîte découpée : plus de 150 points). */
+  extrudePoints: 256,
 } as const;
 
 const DEFAULT_PALETTE: Record<string, string> = {
@@ -654,11 +657,13 @@ function readShape(p: PartIn, path: string, issues: Issue[]): Shape | null {
   const raw = p[kind];
   const arr = (v: unknown) => (Array.isArray(v) ? v : typeof v === "number" ? [v] : []);
   const nums = (v: unknown) => arr(v).filter((x): x is number => typeof x === "number" && Number.isFinite(x));
-  const ptsOf = (v: unknown, dim: number) =>
-    (Array.isArray(v) ? v : [])
-      .filter((q): q is number[] => Array.isArray(q) && q.length >= dim && q.slice(0, dim).every((x) => typeof x === "number" && Number.isFinite(x)))
-      .slice(0, LIMITS.points)
-      .map((q) => q.slice(0, dim));
+  const ptsOf = (v: unknown, dim: number, max: number = LIMITS.points) => {
+    const ok = (Array.isArray(v) ? v : []).filter(
+      (q): q is number[] => Array.isArray(q) && q.length >= dim && q.slice(0, dim).every((x) => typeof x === "number" && Number.isFinite(x)),
+    );
+    if (ok.length > max) issues.push({ path, message: `${kind} : ${ok.length} points, ${max} au plus (les suivants sont ignorés)` });
+    return ok.slice(0, max).map((q) => q.slice(0, dim));
+  };
   switch (kind) {
     case "box": {
       const a = nums(raw);
@@ -701,7 +706,7 @@ function readShape(p: PartIn, path: string, issues: Issue[]): Shape | null {
     }
     case "extrude": {
       const o = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : { pts: raw }) as { pts?: unknown; depth?: unknown; face?: unknown };
-      const pts = ptsOf(o.pts, 2);
+      const pts = ptsOf(o.pts, 2, LIMITS.extrudePoints);
       if (pts.length < 3) {
         issues.push({ path, message: "extrude : au moins 3 points [x, y] dans pts" });
         return null;
