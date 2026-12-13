@@ -112,6 +112,19 @@ function fitToContent(ctx: FitCtx) {
   }
 }
 
+/**
+ * Contenu remplacé : faut-il recadrer ? Oui si rien n'était encore cadré (contenu vide jusque-là), ou si la caméra est
+ * toujours à son dernier cadrage automatique et que la taille du contenu a changé de plus d'un quart.
+ */
+function refitNeeded(fit: { pos: THREE.Vector3; size: THREE.Vector3 } | null, camPos: THREE.Vector3, bbox: THREE.Box3): boolean {
+  if (bbox.isEmpty()) return false;
+  if (!fit) return true;
+  if (camPos.distanceToSquared(fit.pos) > 1e-10) return false;
+  const size = bbox.getSize(new THREE.Vector3());
+  const a = Math.max(size.x, size.y, size.z), b = Math.max(fit.size.x, fit.size.y, fit.size.z);
+  return b <= 0 || a <= 0 || a / b > 1.25 || b / a > 1.25;
+}
+
 /** Merge partiel de bornes orbit (distances monde, polar radians). */
 function mergeLimits(
   current: OrbitLimits,
@@ -187,6 +200,7 @@ export const orbit = {
   applyLimitsToControls,
   setSpherical,
   fitToContent,
+  refitNeeded,
   mergeLimits,
   wheelAffectsZoom,
   bindWheelPageScrollRelay,
