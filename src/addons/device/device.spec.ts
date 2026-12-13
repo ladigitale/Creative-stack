@@ -8,7 +8,7 @@ import type { SonicFullscreen } from "./fullscreen";
 import type { SonicPointerLock } from "./pointer-lock";
 import type { SonicWakeLock } from "./wake-lock";
 import type { SonicOrientation } from "./orientation";
-import { NO_DATA_ERROR, NO_DATA_MS } from "./orientation";
+import { NO_DATA_ERROR, NO_DATA_MS, WAITING_ERROR } from "./orientation";
 import type { SonicClipboard } from "./clipboard";
 import type { SonicShare } from "./share";
 import type { SonicVibrate } from "./vibrate";
@@ -614,6 +614,86 @@ describe("sonic-orientation", () => {
     expect(el.getState()).toMatchObject({ permission: "prompt", status: "ready", sensors: true, error: null, receiving: false });
     fire("deviceorientation", { alpha: 12, beta: 3, gamma: 4 });
     expect(el.getState()).toMatchObject({ alpha: 12, receiving: true });
+  });
+
+  it("permission « prompt » : un nouvel appel redemande même en écoute, et l'accord rebranche le flux", async () => {
+    const answers = ["prompt", "prompt", "granted", "granted"];
+    const ask = vi.fn(async () => answers.shift() as string);
+    stub(window, "DeviceOrientationEvent", val(Object.assign(class {}, { requestPermission: ask })));
+    stub(window, "DeviceMotionEvent", val(Object.assign(class {}, { requestPermission: ask })));
+    const el = await mount<SonicOrientation>(`<sonic-orientation id="or15"></sonic-orientation>`, "sonic-orientation");
+    expect(await el.run("sensors")).toBe(true);
+    expect(el.getState().permission).toBe("prompt");
+    expect(await el.run("sensors")).toBe(true);
+    expect(ask).toHaveBeenCalledTimes(4);
+    expect(el.getState()).toMatchObject({ permission: "granted", sensors: true, status: "ready" });
+    fire("deviceorientation", { alpha: 5, beta: 6, gamma: 7 });
+    expect(el.getState()).toMatchObject({ beta: 6, receiving: true });
+    // accordée : plus de redemande
+    expect(await el.run("sensors")).toBe(true);
+    expect(ask).toHaveBeenCalledTimes(4);
+  });
+
+  it("permission « prompt » et flux figé après la valeur de départ : attente signalée, le toucher suivant redemande", async () => {
+    vi.useFakeTimers();
+    try {
+      const answers = ["prompt", "prompt", "granted", "granted"];
+      const ask = vi.fn(async () => answers.shift() as string);
+      stub(window, "DeviceOrientationEvent", val(Object.assign(class {}, { requestPermission: ask })));
+      stub(window, "DeviceMotionEvent", val(Object.assign(class {}, { requestPermission: ask })));
+      const el = await mount<SonicOrientation>(`<sonic-orientation id="or16" rate="60"></sonic-orientation>`, "sonic-orientation");
+      expect(await el.run("sensors")).toBe(true);
+      fire("deviceorientation", { alpha: 1, beta: 2, gamma: 3 });
+      expect(el.getState().receiving).toBe(true);
+      vi.advanceTimersByTime(NO_DATA_MS + 1100);
+      expect(el.getState()).toMatchObject({ receiving: false, error: WAITING_ERROR });
+      document.body.click();
+      await vi.waitFor(() => expect(el.getState().permission).toBe("granted"));
+      expect(ask).toHaveBeenCalledTimes(4);
+      fire("deviceorientation", { alpha: 1, beta: 30, gamma: 3 });
+      expect(el.getState()).toMatchObject({ beta: 30, receiving: true, error: null });
+      el.stopSensors();
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+
+  it("demande hors geste refusée : le toucher suivant n'importe où relance la demande", async () => {
+    let inGesture = false;
+    const ask = vi.fn(async () => {
+      if (!inGesture) throw domError("NotAllowedError");
+      return "granted";
+    });
+    stub(window, "DeviceOrientationEvent", val(Object.assign(class {}, { requestPermission: ask })));
+    stub(window, "DeviceMotionEvent", val(Object.assign(class {}, { requestPermission: ask })));
+    const el = await mount<SonicOrientation>(`<sonic-orientation id="or17" sensors></sonic-orientation>`, "sonic-orientation");
+    await vi.waitFor(() => expect(el.getState().status).toBe("denied"));
+    inGesture = true;
+    document.body.click();
+    await vi.waitFor(() => expect(el.getState()).toMatchObject({ sensors: true, permission: "granted", status: "ready" }));
+    el.stopSensors();
+  });
+
+  it("retiré puis réinséré : l'écoute reprend, l'état ne reste pas « en écoute » pendant l'absence", async () => {
+    const el = await mount<SonicOrientation>(`<sonic-orientation id="or18" rate="60"></sonic-orientation>`, "sonic-orientation");
+    expect(await el.run("sensors")).toBe(true);
+    const parent = el.parentElement as HTMLElement;
+    el.remove();
+    expect(el.getState()).toMatchObject({ sensors: false, receiving: false });
+    parent.appendChild(el);
+    await vi.waitFor(() => expect(el.getState().sensors).toBe(true));
+    fire("deviceorientation", { alpha: 3, beta: 44, gamma: 1 });
+    expect(el.getState().beta).toBe(44);
+    el.stopSensors();
+  });
+
+  it("retour sur la page : écouteurs rebranchés, les mesures continuent", async () => {
+    const el = await mount<SonicOrientation>(`<sonic-orientation id="or19" rate="60"></sonic-orientation>`, "sonic-orientation");
+    expect(await el.run("sensors")).toBe(true);
+    document.dispatchEvent(new Event("visibilitychange"));
+    fire("deviceorientation", { alpha: 3, beta: 12, gamma: 1 });
+    expect(el.getState().beta).toBe(12);
+    el.stopSensors();
   });
 
   it("iOS : la demande « mouvement » échoue mais « orientation » est accordée → on écoute", async () => {

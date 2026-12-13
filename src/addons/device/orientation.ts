@@ -45,6 +45,8 @@ const r1 = (v: number) => Math.round(v * 10) / 10;
 /** Délai sans aucune mesure avant de signaler l'absence de capteur (ms). */
 export const NO_DATA_MS = 2500;
 export const NO_DATA_ERROR = "aucune mesure des capteurs : appareil sans gyroscope, ou capteurs de mouvement coupés dans les réglages du navigateur pour ce site";
+/** Permission pas encore accordée et plus aucune mesure : le navigateur n'a envoyé que la valeur de départ. */
+export const WAITING_ERROR = "capteurs en attente d'autorisation : toucher l'écran pour les activer";
 
 /**
  * Orientation de l'écran (lecture, verrouillage) et capteurs de mouvement (inclinaison, accélération).
@@ -61,6 +63,11 @@ export const NO_DATA_ERROR = "aucune mesure des capteurs : appareil sans gyrosco
  *
  * Le verrouillage d'orientation exige souvent le plein écran sur mobile (`sonic-fullscreen`). Dans une iframe,
  * l'hôte doit autoriser `accelerometer; gyroscope; magnetometer`.
+ *
+ * Flux continu : tant que la permission n'est pas accordée (`prompt`, ou demande hors geste), le prochain toucher
+ * n'importe où sur la page la redemande. Chrome n'envoie sinon que la valeur de départ, et la mesure reste figée.
+ * Les écouteurs sont rebranchés au retour sur la page (onglet, écran verrouillé, dialogue de permission) et
+ * l'écoute reprend après un retrait puis une réinsertion du composant.
  */
 @customElement(tagName)
 export class SonicOrientation extends DeviceElement<OrientationState> {
@@ -80,6 +87,13 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
 
   private listening = false;
   private noDataTimer: ReturnType<typeof setTimeout> | null = null;
+  /** Capteurs demandés (attribut, commande ou clic) et pas arrêtés : l'écoute reprend après une réinsertion. */
+  private wanted = false;
+  /** Demande en cours : un clic `for` et le toucher de reprise partent dans le même geste, une seule demande. */
+  private starting: Promise<boolean> | null = null;
+  private retryArmed = false;
+  private lastEventAt = 0;
+  private stallTimer: ReturnType<typeof setInterval> | null = null;
 
   protected commands(): CommandMap {
     return {
@@ -96,12 +110,19 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
     so?.addEventListener?.("change", this.onScreenChange);
     const supported = !!so || typeof window.DeviceOrientationEvent !== "undefined";
     this.patch({ supported, allowed: this.sensorsAllowed(), status: supported ? "idle" : "unsupported", type: so?.type ?? null, angle: so?.angle ?? null });
-    if (this.sensors && supported) void this.startSensors();
+    document.addEventListener("visibilitychange", this.onVisible);
+    window.addEventListener("pageshow", this.onVisible);
+    if ((this.sensors || this.wanted) && supported) void this.startSensors();
   }
 
   disconnectedCallback(): void {
     this.screenOrientation()?.removeEventListener?.("change", this.onScreenChange);
+    document.removeEventListener("visibilitychange", this.onVisible);
+    window.removeEventListener("pageshow", this.onVisible);
     this.detach();
+    this.disarmRetry();
+    // état honnête : plus d'écoute (la reprise se fera à la réinsertion, `wanted` est gardé)
+    if (this.state.sensors) this.patch({ sensors: false, receiving: false, active: this.state.locked, status: this.state.locked ? "ready" : "idle" });
     this.unlistenSettings?.();
     this.unlistenSettings = null;
     super.disconnectedCallback();
@@ -186,14 +207,24 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
    *
    * `requestPermission` existe sous iOS Safari, et aussi dans Chrome récent où elle peut répondre `prompt`
    * (permission pas encore tranchée) : seul un `denied` explicite est un refus ; sinon on écoute, et l'absence de
-   * mesures est signalée à part (`receiving`, erreur au bout de NO_DATA_MS).
+   * mesures est signalée à part (`receiving`, erreur au bout de NO_DATA_MS). Tant que la permission n'est pas
+   * accordée, chaque nouvel appel (dans un geste) la redemande, même si l'écoute est déjà en place.
    */
-  async startSensors(): Promise<boolean> {
+  startSensors(): Promise<boolean> {
     if (typeof window.DeviceOrientationEvent === "undefined" && typeof window.DeviceMotionEvent === "undefined") {
       this.patch({ status: "unsupported", error: "capteurs de mouvement non disponibles ici", supported: !!this.screenOrientation() });
-      return false;
+      return Promise.resolve(false);
     }
-    if (this.listening) return true;
+    this.wanted = true;
+    if (this.listening && this.state.permission !== "prompt") return Promise.resolve(true);
+    if (this.starting) return this.starting;
+    this.starting = this.requestAndListen().finally(() => {
+      this.starting = null;
+    });
+    return this.starting;
+  }
+
+  private async requestAndListen(): Promise<boolean> {
     const allowed = this.sensorsAllowed();
     if (allowed === false) {
       this.patch({ allowed, status: "denied", error: "capteurs de mouvement interdits par la page hôte (Permissions Policy : accelerometer, gyroscope)", sensors: false });
@@ -217,10 +248,15 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
         const settled = await Promise.allSettled(asks);
         const answers = settled.map((r) => (r.status === "fulfilled" ? String(r.value) : "error"));
         if (answers.includes("denied")) {
-          this.patch({ permission: "denied", status: "denied", error: "capteurs de mouvement refusés (réglages du navigateur pour ce site)", sensors: false });
+          this.detach();
+          this.disarmRetry();
+          this.patch({ permission: "denied", status: "denied", error: "capteurs de mouvement refusés (réglages du navigateur pour ce site)", sensors: false, receiving: false });
           return false;
         }
         if (answers.every((a) => a === "error")) {
+          // Hors geste : le prochain toucher sur la page redemande.
+          this.armRetry();
+          if (this.listening) return true;
           const first = settled.find((r): r is PromiseRejectedResult => r.status === "rejected");
           const name = (first?.reason as { name?: string } | undefined)?.name;
           this.patch({
@@ -233,19 +269,67 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
           });
           return false;
         }
-        this.patch({ permission: answers.includes("granted") ? "granted" : "prompt" });
+        const granted = answers.includes("granted");
+        this.patch({ permission: granted ? "granted" : "prompt" });
+        if (granted) this.disarmRetry();
+        else this.armRetry();
       }
-      window.addEventListener("deviceorientation", this.onDeviceOrientation);
-      window.addEventListener("devicemotion", this.onDeviceMotion);
-      this.listening = true;
-      this.patch({ sensors: true, active: true, status: "ready", error: null, receiving: false });
-      this.armNoData();
+      const wasListening = this.listening;
+      // (re)branchement : après un accord, Chrome ne relance le flux que pour un nouvel écouteur
+      this.attach();
+      this.patch({ sensors: true, active: true, status: "ready", error: null, ...(wasListening ? {} : { receiving: false }) });
+      if (!wasListening) this.armNoData();
       return true;
     } catch (e) {
       this.fail(e, "capteurs");
       return false;
     }
   }
+
+  private attach(): void {
+    window.removeEventListener("deviceorientation", this.onDeviceOrientation);
+    window.removeEventListener("devicemotion", this.onDeviceMotion);
+    window.addEventListener("deviceorientation", this.onDeviceOrientation);
+    window.addEventListener("devicemotion", this.onDeviceMotion);
+    this.listening = true;
+    this.lastEventAt = performance.now();
+    if (!this.stallTimer) this.stallTimer = setInterval(this.checkStall, 1000);
+  }
+
+  /** Permission pas accordée : le prochain toucher (dans le geste, donc accepté par le navigateur) la redemande. */
+  private armRetry(): void {
+    if (this.retryArmed) return;
+    this.retryArmed = true;
+    document.addEventListener("click", this.onRetryGesture, true);
+  }
+
+  private disarmRetry(): void {
+    if (!this.retryArmed) return;
+    this.retryArmed = false;
+    document.removeEventListener("click", this.onRetryGesture, true);
+  }
+
+  private onRetryGesture = (): void => {
+    this.disarmRetry();
+    if (this.wanted) void this.startSensors();
+  };
+
+  /** Retour sur la page : écouteurs rebranchés (certains navigateurs coupent le flux pendant l'absence). */
+  private onVisible = (): void => {
+    if (document.visibilityState === "visible" && this.listening) this.attach();
+  };
+
+  /**
+   * Permission non accordée et plus aucune mesure depuis NO_DATA_MS : le navigateur n'a envoyé que la valeur de
+   * départ. `receiving` repasse à faux et le prochain toucher redemande la permission.
+   */
+  private checkStall = (): void => {
+    if (!this.listening || this.state.permission !== "prompt" || !this.state.receiving) return;
+    if (typeof document !== "undefined" && document.visibilityState === "hidden") return;
+    if (performance.now() - this.lastEventAt < NO_DATA_MS) return;
+    this.armRetry();
+    this.patch({ receiving: false, error: WAITING_ERROR });
+  };
 
   /** Signale l'absence de mesure si rien n'arrive dans NO_DATA_MS. */
   private armNoData(): void {
@@ -258,16 +342,20 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
 
   /** Première mesure réelle : `receiving` et retrait du message d'absence de capteur. */
   private markReceiving(values: (number | null)[]): Partial<OrientationState> {
-    if (this.state.receiving || !values.some((v) => v !== null)) return {};
+    if (!values.some((v) => v !== null)) return {};
+    this.lastEventAt = performance.now();
+    if (this.state.receiving) return {};
     if (this.noDataTimer) clearTimeout(this.noDataTimer);
     this.noDataTimer = null;
-    return this.state.error === NO_DATA_ERROR ? { receiving: true, error: null } : { receiving: true };
+    return this.state.error === NO_DATA_ERROR || this.state.error === WAITING_ERROR ? { receiving: true, error: null } : { receiving: true };
   }
 
   stopSensors(): boolean {
+    this.wanted = false;
+    this.disarmRetry();
     this.detach();
     const nulls = Object.fromEntries(SENSOR_KEYS.map((k) => [k, null])) as Partial<OrientationState>;
-    this.patch({ ...nulls, sensors: false, receiving: false, active: this.state.locked, status: this.state.locked ? "ready" : "idle", error: this.state.error === NO_DATA_ERROR ? null : this.state.error });
+    this.patch({ ...nulls, sensors: false, receiving: false, active: this.state.locked, status: this.state.locked ? "ready" : "idle", error: this.state.error === NO_DATA_ERROR || this.state.error === WAITING_ERROR ? null : this.state.error });
     return true;
   }
 
@@ -277,6 +365,8 @@ export class SonicOrientation extends DeviceElement<OrientationState> {
     this.listening = false;
     if (this.noDataTimer) clearTimeout(this.noDataTimer);
     this.noDataTimer = null;
+    if (this.stallTimer) clearInterval(this.stallTimer);
+    this.stallTimer = null;
   }
 
   private screenOrientation(): ScreenOrientation | null {
