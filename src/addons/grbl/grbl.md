@@ -244,11 +244,11 @@ Le décor reste à t + 1,5 mm des bords à créneaux. Le modèle `decor` (famill
 
 ## `sonic-laser-3d`
 
-Aperçu 3D, sans JS : lit un dessin et publie un monde pour `sonic-3d` (clé `monde` de son `data-provider`).
+Aperçu 3D, sans JS : lit un dessin et publie un monde pour `sonic-3d` (clé `monde` de son `dataProvider`).
 
 ```json
 { "tagName": "sonic-laser-3d", "attributes": { "id": "vue3d", "svg-from": "modeleState" } }
-{ "tagName": "sonic-3d", "attributes": { "data-provider": "vue3dState", "camera": "orbit", "style": "height: 420px" } }
+{ "tagName": "sonic-3d", "attributes": { "dataProvider": "vue3dState", "camera": "orbit", "style": "height: 420px" } }
 ```
 
 - `svg-from` : SVG en texte, `{svg}`, fichier SVG ouvert (`sonic-file-open`), ou état d'un `sonic-laser-pattern` (qui apporte `assembly` et `thicknessMm`) ;

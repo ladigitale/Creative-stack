@@ -8,7 +8,7 @@ import { svgToMonde, type AssemblyItem } from "./solid3d";
 const tagName = "sonic-laser-3d";
 
 export type Laser3dState = DeviceBaseState & {
-  /** Monde 3D (`sonic-3d data-provider="<id>State"` le lit par sa clé `monde`), `null` sans dessin. */
+  /** Monde 3D (`sonic-3d dataProvider="<id>State"` le lit par sa clé `monde`), `null` sans dessin. */
   monde: Record<string, unknown> | null;
   /** Pièces montrées, pièces montées (assemblage connu et mode `monte`). */
   pieces: number;

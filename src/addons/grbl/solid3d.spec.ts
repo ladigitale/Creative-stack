@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import { get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { eulerOf, rotate, svgToMonde, type Axis } from "./solid3d";
 import { getPattern, patternParams } from "./patterns";
+import { readMonde } from "../../shared/monde/format";
 import "./laser3d";
 import type { SonicLaser3d } from "./laser3d";
 
@@ -107,7 +108,9 @@ describe("aperçu 3D d'un plan laser", () => {
     const models = res.monde.models as Record<string, { parts: Record<string, unknown>[] }>;
     const details = Object.entries(models).filter(([k]) => /^d\d+$/.test(k)).flatMap(([, m]) => m.parts);
     expect(details.filter((d) => d.extrude && d.color === "#2b1d14").length).toBe(1); // bélière
-    expect(details.filter((d) => d.tube).length).toBeGreaterThan(20); // décor gravé
+    const tubes = details.filter((d) => d.tube) as { tube: { lines: unknown[] } }[];
+    expect(tubes.reduce((n, d) => n + d.tube.lines.length, 0)).toBeGreaterThan(20); // décor gravé
+    expect(tubes.length).toBeLessThanOrEqual(3); // en faisceaux, pas un maillage par trait
     const solo = svgToMonde('<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 40 20"><path d="M2 2 L38 18" stroke="#000" fill="none"/></svg>')!;
     expect(solo.pieces).toBe(1);
     expect(solo.notes[0]).toContain("planche");
@@ -121,6 +124,12 @@ describe("aperçu 3D d'un plan laser", () => {
     const models = res.monde.models as Record<string, { parts: unknown[] }>;
     for (const m of Object.values(models)) expect(m.parts.length).toBeLessThanOrEqual(150);
     expect(JSON.stringify(res.monde).length).toBeLessThan(3_000_000);
+    // sillons en faisceaux : quelques maillages par paroi, et le monde les lit sans rien couper
+    const tubes = Object.values(models).flatMap((m) => m.parts as { tube?: { lines: number[][][] } }[]).filter((p) => p.tube);
+    expect(tubes.length).toBeGreaterThan(0);
+    expect(tubes.length).toBeLessThanOrEqual(30);
+    const read = readMonde(res.monde);
+    expect(read.issues.filter((i) => i.message.includes("tube"))).toEqual([]);
   });
 });
 

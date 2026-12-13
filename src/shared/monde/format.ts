@@ -291,6 +291,8 @@ export type Shape = {
   /** Nombres de la forme (voir doc) ; `pts` pour lathe / extrude / tube. */
   a: number[];
   pts: number[][];
+  /** `tube` en faisceau : plusieurs traits dans une seule pièce (gravures, hachures), `pts` vide. */
+  lines?: number[][][];
 };
 
 /**
@@ -593,6 +595,9 @@ export const LIMITS = {
   points: 64,
   /** Points du contour d'un `extrude` (panneau à créneaux d'une boîte découpée : plusieurs centaines de points). */
   extrudePoints: 1024,
+  /** Points d'un `tube` en faisceau (`lines`), tous traits confondus, et nombre de traits. */
+  linesPoints: 12000,
+  lines: 4000,
 } as const;
 
 const DEFAULT_PALETTE: Record<string, string> = {
@@ -716,7 +721,36 @@ function readShape(p: PartIn, path: string, issues: Issue[]): Shape | null {
       return { kind, a: face ? [dim(num(o.depth, 0.1)), face] : [dim(num(o.depth, 0.1))], pts };
     }
     case "tube": {
-      const o = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : { pts: raw }) as { pts?: unknown; r?: unknown; r2?: unknown };
+      const o = (raw && typeof raw === "object" && !Array.isArray(raw) ? raw : { pts: raw }) as { pts?: unknown; r?: unknown; r2?: unknown; lines?: unknown };
+      if (Array.isArray(o.lines)) {
+        // faisceau : chaque trait d'au moins 2 points, total borné (les suivants sont ignorés)
+        const lines: number[][][] = [];
+        let total = 0;
+        let cut = false;
+        for (const l of o.lines) {
+          if (lines.length >= LIMITS.lines) {
+            cut = true;
+            break;
+          }
+          const q = (Array.isArray(l) ? l : []).filter(
+            (v): v is number[] => Array.isArray(v) && v.length >= 3 && v.slice(0, 3).every((x) => typeof x === "number" && Number.isFinite(x)),
+          );
+          if (q.length < 2) continue;
+          if (total + q.length > LIMITS.linesPoints) {
+            cut = true;
+            break;
+          }
+          total += q.length;
+          lines.push(q.map((v) => v.slice(0, 3)));
+        }
+        if (cut) issues.push({ path, message: `tube : faisceau limité à ${LIMITS.lines} traits et ${LIMITS.linesPoints} points (les suivants sont ignorés)` });
+        if (!lines.length) {
+          issues.push({ path, message: "tube : lines attend des traits d'au moins 2 points [x, y, z]" });
+          return null;
+        }
+        const r = dim(num(o.r, 0.05));
+        return { kind, a: [r, dim(num(o.r2, r))], pts: [], lines };
+      }
       const pts = ptsOf(o.pts, 3);
       if (pts.length < 2) {
         issues.push({ path, message: "tube : au moins 2 points [x, y, z] dans pts" });
@@ -1608,6 +1642,7 @@ function scalePart(part: Record<string, unknown>, u: number): Record<string, unk
     else if (v && typeof v === "object") {
       const o = { ...(v as Record<string, unknown>) };
       o.pts = mulPts(o.pts, u);
+      if (Array.isArray(o.lines)) o.lines = o.lines.map((l) => mulPts(l, u));
       for (const kk of ["depth", "r", "r2"]) if (o[kk] !== undefined) o[kk] = mulN(o[kk], u);
       p[k] = o;
     }

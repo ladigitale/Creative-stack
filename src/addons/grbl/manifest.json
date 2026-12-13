@@ -235,7 +235,7 @@
     },
     {
       "name": "sonic-laser-3d",
-      "description": "Aperçu 3D d'un plan de découpe laser, sans JS : svg-from = DP d'un SVG en millimètres (texte, {svg}, fichier SVG ouvert, ou état d'un sonic-laser-pattern) ; publie <id>State {status, error, monde, pieces, assembled, canAssemble, thicknessMm, notes[], seq}. À afficher par <sonic-3d data-provider=\"<id>State\" camera=\"orbit\"> (clé monde). Pièces découpées (rouge) en plaques de l'épaisseur de la matière, trous, traits gravés (noir) et marqués (bleu) en sillons, aplats gravés sombres ; plateau et ombres portées. mode monte (défaut) : les boîtes de sonic-laser-pattern (état assembly) sont montées en volume, face gravée dehors ; plat (ou tout autre dessin) : posé comme sur la planche. Recalcul groupé (120 ms) quand le dessin change.",
+      "description": "Aperçu 3D d'un plan de découpe laser, sans JS : svg-from = DP d'un SVG en millimètres (texte, {svg}, fichier SVG ouvert, ou état d'un sonic-laser-pattern) ; publie <id>State {status, error, monde, pieces, assembled, canAssemble, thicknessMm, notes[], seq}. À afficher par <sonic-3d dataProvider=\"<id>State\" camera=\"orbit\"> (clé monde). Pièces découpées (rouge) en plaques de l'épaisseur de la matière, trous, traits gravés (noir) et marqués (bleu) en sillons, aplats gravés sombres ; plateau et ombres portées. mode monte (défaut) : les boîtes de sonic-laser-pattern (état assembly) sont montées en volume, face gravée dehors ; plat (ou tout autre dessin) : posé comme sur la planche. Recalcul groupé (120 ms) quand le dessin change.",
       "props": {
         "svg-from": {
           "type": "string",
