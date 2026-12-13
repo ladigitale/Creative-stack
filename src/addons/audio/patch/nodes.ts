@@ -220,34 +220,82 @@ export function noiseBuffer(ac: BaseAudioContext, color: string): AudioBuffer {
   return buf;
 }
 
-const irCache = new WeakMap<BaseAudioContext, Map<string, AudioBuffer>>();
+/** Filtres en peigne de la réverbération (ms), longueurs de Freeverb : proches mais premières entre elles. */
+const REVERB_COMBS_MS = [25.3, 26.9, 29.0, 30.7, 32.2, 33.8, 35.3, 36.6];
+/** Passe-tout de diffusion (ms), en série après les peignes ; le canal droit est décalé de 0,52 ms. */
+const REVERB_ALLPASS_MS = [12.6, 10.0, 7.7, 5.1];
+const REVERB_ALLPASS_GAIN = 0.5;
+const REVERB_STEREO_SPREAD_MS = 0.52;
+/** Niveau de sortie : énergie de la queue comparable à l'ancienne réverb à convolution. */
+const REVERB_OUT_GAIN = 0.08;
 
-function impulse(ac: BaseAudioContext, sizeS: number, damp: number): AudioBuffer {
-  let cache = irCache.get(ac);
-  if (!cache) irCache.set(ac, (cache = new Map()));
-  const key = `${sizeS.toFixed(2)}:${damp.toFixed(2)}`;
-  const hit = cache.get(key);
-  if (hit) return hit;
-  const len = Math.max(1, Math.floor(ac.sampleRate * sizeS));
-  const buf = ac.createBuffer(2, len, ac.sampleRate);
-  for (let c = 0; c < 2; c++) {
-    const d = buf.getChannelData(c);
-    let seed = 0x9e3779b9 + c * 7919;
-    let lp = 0;
-    const coef = 0.05 + damp * 0.9; // filtre passe-bas qui s'assombrit avec le temps
-    for (let i = 0; i < len; i++) {
-      seed ^= seed << 13;
-      seed ^= seed >>> 17;
-      seed ^= seed << 5;
-      const w = ((seed >>> 0) / 4294967296) * 2 - 1;
-      const t = i / len;
-      const k = Math.min(0.99, coef * t);
-      lp = lp * k + w * (1 - k);
-      d[i] = lp * Math.pow(1 - t, 3);
-    }
+/** Passe-tout de Schroeder : v = x + g·v(n−D) ; y = −g·v + v(n−D). */
+function allpass(ac: BaseAudioContext, from: AudioNode, ms: number, g: number, track: <T extends AudioNode>(n: T) => T): AudioNode {
+  const v = track(ac.createGain());
+  const d = track(ac.createDelay(0.1));
+  d.delayTime.value = ms / 1000;
+  const fb = track(ac.createGain());
+  fb.gain.value = g;
+  const ff = track(ac.createGain());
+  ff.gain.value = -g;
+  const y = track(ac.createGain());
+  from.connect(v);
+  v.connect(d).connect(fb).connect(v);
+  v.connect(ff).connect(y);
+  d.connect(y);
+  return y;
+}
+
+/**
+ * Réverbération algorithmique en nœuds natifs, de type Freeverb : filtres en peigne parallèles, chacun bouclé
+ * sur lui-même et amorti par un passe-bas du premier ordre (gain ≤ 1 à toute fréquence), puis passe-tout en
+ * série par canal. Le gain de boucle donne une décroissance de 60 dB en `sizeS` secondes, comme l'ancienne
+ * réponse impulsionnelle. Chaque boucle ne contient qu'un retard : des lignes bouclées les unes sur les autres
+ * (réseau FDN) divergent dans Chrome. Pas de ConvolverNode : sa convolution d'une réponse de plusieurs secondes
+ * tourne sur un fil de fond qui décroche sur Android.
+ */
+export function reverbNetwork(
+  ac: BaseAudioContext,
+  sizeS: number,
+  damp: number,
+  track: <T extends AudioNode>(n: T) => T,
+): { input: AudioNode; output: AudioNode } {
+  const input = track(ac.createGain());
+  input.channelCount = 1;
+  input.channelCountMode = "explicit";
+  const t60 = Math.max(0.1, Number.isFinite(sizeS) ? sizeS : 2);
+  // amortissement à la Freeverb : pôle du passe-bas = damp × 0,4
+  const pole = Math.min(1, Math.max(0, Number.isFinite(damp) ? damp : 0.5)) * 0.4;
+  const left = track(ac.createGain());
+  const right = track(ac.createGain());
+  left.gain.value = right.gain.value = REVERB_OUT_GAIN;
+  REVERB_COMBS_MS.forEach((ms, i) => {
+    const v = track(ac.createGain());
+    const d = track(ac.createDelay(0.1));
+    d.delayTime.value = ms / 1000;
+    const lp = track(ac.createIIRFilter([1 - pole], [1, -pole]));
+    const fb = track(ac.createGain());
+    fb.gain.value = Math.pow(10, (-3 * ms) / 1000 / t60);
+    input.connect(v);
+    v.connect(d).connect(lp).connect(fb).connect(v);
+    lp.connect(left);
+    // à droite, un peigne sur deux inversé : les deux canaux sont décorrélés
+    if (i % 2) {
+      const inv = track(ac.createGain());
+      inv.gain.value = -1;
+      lp.connect(inv).connect(right);
+    } else lp.connect(right);
+  });
+  let l: AudioNode = left;
+  let r: AudioNode = right;
+  for (const ms of REVERB_ALLPASS_MS) {
+    l = allpass(ac, l, ms, REVERB_ALLPASS_GAIN, track);
+    r = allpass(ac, r, ms + REVERB_STEREO_SPREAD_MS, REVERB_ALLPASS_GAIN, track);
   }
-  cache.set(key, buf);
-  return buf;
+  const output = track(ac.createChannelMerger(2));
+  l.connect(output, 0, 0);
+  r.connect(output, 0, 1);
+  return { input, output };
 }
 
 function shaperCurve(kind: string, drive: number) {
@@ -484,13 +532,13 @@ export function buildModule(ac: BaseAudioContext, mod: CompiledModule, ctx: Buil
       const out = track(ac.createGain());
       const dry = track(ac.createGain());
       const wet = track(ac.createGain());
-      const conv = track(ac.createConvolver());
-      conv.buffer = impulse(ac, Number(p["size-s"]), Number(p.damp));
+      const net = reverbNetwork(ac, Number(p["size-s"]), Number(p.damp), track);
       const mix = Number(p.mix);
       dry.gain.value = 1 - mix * 0.5;
       wet.gain.value = mix;
       input.connect(dry).connect(out);
-      input.connect(conv).connect(wet).connect(out);
+      input.connect(net.input);
+      net.output.connect(wet).connect(out);
       const b = base();
       b.setters.mix = (v, t, r) => {
         ramp(dry.gain, 1 - Number(v) * 0.5, t, r);
