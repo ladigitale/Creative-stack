@@ -36,3 +36,21 @@ describe("cadrage automatique (fit) et rapport de l'écran", () => {
     expect(orthoCam.right - orthoCam.left).toBeCloseTo(wide.right - wide.left, 6);
   });
 });
+
+describe("recadrage quand le monde change", () => {
+  const box = (s: number) => new THREE.Box3(new THREE.Vector3(0, 0, 0), new THREE.Vector3(s, s / 4, s / 2));
+  const fit = { pos: new THREE.Vector3(1, 1, 1), size: new THREE.Vector3(0.3, 0.075, 0.15) };
+  it("premier contenu avec du volume après un monde vide : recadré", () => {
+    expect(orbit.refitNeeded(null, new THREE.Vector3(0, 0, 5), box(0.3))).toBe(true);
+  });
+  it("contenu encore vide : rien à cadrer", () => {
+    expect(orbit.refitNeeded(null, new THREE.Vector3(0, 0, 5), new THREE.Box3())).toBe(false);
+  });
+  it("caméra à son cadrage, taille nettement changée : recadré ; taille voisine : non", () => {
+    expect(orbit.refitNeeded(fit, fit.pos.clone(), box(0.6))).toBe(true);
+    expect(orbit.refitNeeded(fit, fit.pos.clone(), box(0.31))).toBe(false);
+  });
+  it("caméra déplacée par l'utilisateur : jamais recadré", () => {
+    expect(orbit.refitNeeded(fit, new THREE.Vector3(2, 1, 1), box(0.6))).toBe(false);
+  });
+});

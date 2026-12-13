@@ -1,4 +1,5 @@
 import * as THREE from "three";
+import { orbit } from "./orbit";
 import type { OrbitControls } from "three/addons/controls/OrbitControls.js";
 import { GLTFLoader } from "three/addons/loaders/GLTFLoader.js";
 import { Sonic3dCameraMode } from "./constants";
@@ -78,7 +79,7 @@ export class SceneRuntime {
   private postFx: PostFxPipeline;
   private lastCssW = 1;
   /** Rapport et position de la caméra au dernier cadrage automatique (null : jamais cadré). */
-  private fitPose: { aspect: number; pos: THREE.Vector3 } | null = null;
+  private fitPose: { aspect: number; pos: THREE.Vector3; size: THREE.Vector3 } | null = null;
   private lastCssH = 1;
   private damping = 0.08;
   private postFrame: PostFxUniforms = {
@@ -360,10 +361,16 @@ export class SceneRuntime {
     this.grade.set(m.grade, m.ciel, m.brume);
     this.applyLumiere(m.lumiere);
     this.photo.invalidate();
-    if (first && fit && this.fitEnabled) {
-      loadOps.updateBBox(this as never);
-      this.fitToContent();
-    } else loadOps.updateBBox(this as never);
+    loadOps.updateBBox(this as never);
+    if (fit && this.fitEnabled && (first || this.needsRefit())) this.fitToContent();
+  }
+
+  /**
+   * Monde remplacé alors que la caméra est encore à son dernier cadrage automatique : recadrer si le contenu n'avait
+   * pas encore de volume (monde vide le temps que les données arrivent) ou si sa taille a nettement changé.
+   */
+  private needsRefit(): boolean {
+    return !this.isEye && orbit.refitNeeded(this.fitPose, this.activeCam.position, this.bbox);
   }
 
   /** Lumière du monde (ambiance, `lumiere`) sur l'éclairage par défaut [ambiante, principale, appoint] ; null : rendue. */
@@ -416,7 +423,8 @@ export class SceneRuntime {
       return;
     }
     ops.fitToContent(this.asOpsCtx());
-    this.fitPose = { aspect: this.perspCam.aspect, pos: this.activeCam.position.clone() };
+    // contenu vide : rien n'est cadré, le premier monde qui aura du volume le sera
+    this.fitPose = this.bbox.isEmpty() ? null : { aspect: this.perspCam.aspect, pos: this.activeCam.position.clone(), size: this.bbox.getSize(new THREE.Vector3()) };
   }
 
   setPostConfig(config: PostFxConfig | null) {
