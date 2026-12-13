@@ -591,8 +591,8 @@ export const LIMITS = {
   keys: 32,
   /** Points d'un `lathe` ou d'un `tube`. */
   points: 64,
-  /** Points du contour d'un `extrude` (assemblages à créneaux d'une boîte découpée : plus de 150 points). */
-  extrudePoints: 256,
+  /** Points du contour d'un `extrude` (panneau à créneaux d'une boîte découpée : plusieurs centaines de points). */
+  extrudePoints: 1024,
 } as const;
 
 const DEFAULT_PALETTE: Record<string, string> = {

@@ -1,7 +1,7 @@
 /**
  * Fonctions JSONata ajoutées par la creative-stack (portées de Concorde visual-stack) :
  * `$cosine(a, b)`, `$rankBySimilarity(items, vectors, query, topN?, minScore?)`, `$mediaUrl(ref)`,
- * `$contrastColor(fond, candidates?, min?)`, `$contrastRatio(a, b)`.
+ * `$contrastColor(fond, candidates?, min?)`, `$contrastRatio(a, b)`, décors laser `$laserDecor`, `$laserDecorIn`, `$laserDecors`.
  *
  * Concorde 5.x n'offre pas de point d'extension pour les fonctions de `sonic-jsonata`.
  * Deux usages :
@@ -14,6 +14,7 @@ import { toMediaUrl } from "./mediaRef";
 import { cosine, rankBySimilarity } from "./similarity";
 import { registerAlgoHelpers } from "./algo/jsonata";
 import { contrastColor, contrastRatio } from "./contrast";
+import { registerLaserHelpers } from "./laser/jsonata";
 
 export function registerCreativeJsonataHelpers(expression: Expression): Expression {
   expression.registerFunction("cosine", (a: unknown, b: unknown) => cosine(a, b));
@@ -36,5 +37,7 @@ export function registerCreativeJsonataHelpers(expression: Expression): Expressi
   expression.registerFunction("contrastRatio", (a: unknown, b: unknown) => Math.round(contrastRatio(String(a ?? ""), String(b ?? "")) * 100) / 100);
   // algorithmes de jeu ($gridPath, $genMaze, $roll…) : src/addons/interactive/algo.md
   registerAlgoHelpers(expression);
+  // décors gravés laser ($laserDecor, $laserDecorIn, $laserDecors) : src/addons/grbl/grbl.md
+  registerLaserHelpers(expression);
   return expression;
 }

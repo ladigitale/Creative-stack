@@ -144,16 +144,16 @@ describe("monde : formes", () => {
   });
 
   it("extrude : un contour trop long est signalé, pas tronqué en silence", () => {
-    const pts = Array.from({ length: 300 }, (_, i) => [
-      Math.cos((i / 300) * Math.PI * 2),
-      Math.sin((i / 300) * Math.PI * 2),
+    const pts = Array.from({ length: 1100 }, (_, i) => [
+      Math.cos((i / 1100) * Math.PI * 2),
+      Math.sin((i / 1100) * Math.PI * 2),
     ]);
     const m = readMonde({
       models: { a: { parts: [{ name: "x", extrude: { pts, depth: 0.1 } }] } },
     });
-    expect(m.models.get("a")!.parts[0].shape!.pts.length).toBe(256);
+    expect(m.models.get("a")!.parts[0].shape!.pts.length).toBe(1024);
     expect(
-      m.issues.some((i) => /300 points, 256 au plus/.test(i.message)),
+      m.issues.some((i) => /1100 points, 1024 au plus/.test(i.message)),
     ).toBe(true);
   });
 

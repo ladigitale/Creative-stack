@@ -66,7 +66,7 @@ du monde (`rot`), en **radians** dans `nodes` (format partagé). Euler ordre XYZ
 | `rot` | Rotation de repos (degrés) |
 | `off` | Centre de la forme par rapport à l'articulation (un bras qui pend : `off: [0, -0.2, 0]`) |
 | `scale` | Nombre ou `[x, y, z]` |
-| forme | **Une** des clés : `box: [w, h, d, arrondi]`, `sphere: r` ou `[rx, ry, rz]`, `capsule: [r, longueur]` (le long de y), `cylinder: [r, h, rHaut]`, `cone: [r, h]`, `torus: [R, r, arcDeg]` (autour de y), `lathe: [[r, y], …]` (profil tourné autour de y, 64 points au plus), `extrude: {pts: [[x, y], …], depth, face}` (polygone simple dans le plan XY, 256 points au plus, épaissi en z ; `face` `avant` ou `arriere` : cette seule face, visible d'un côté), `tube: {pts: [[x, y, z], …], r, r2}` (64 points au plus), `plane: [w, d]` (sol, face vers +y). Sans forme : articulation pure |
+| forme | **Une** des clés : `box: [w, h, d, arrondi]`, `sphere: r` ou `[rx, ry, rz]`, `capsule: [r, longueur]` (le long de y), `cylinder: [r, h, rHaut]`, `cone: [r, h]`, `torus: [R, r, arcDeg]` (autour de y), `lathe: [[r, y], …]` (profil tourné autour de y, 64 points au plus), `extrude: {pts: [[x, y], …], depth, face}` (polygone simple dans le plan XY, 1024 points au plus, épaissi en z ; `face` `avant` ou `arriere` : cette seule face, visible d'un côté), `tube: {pts: [[x, y, z], …], r, r2}` (64 points au plus), `plane: [w, d]` (sol, face vers +y). Sans forme : articulation pure |
 | `role` / `color` | Rôle de couleur (palette, recolorable par instance) ou couleur fixe |
 | `tex` | Texture propre (voir Textures) |
 | `glow` | 0 à 1 : pièce lumineuse (reflet d'œil, lampe, écran) |
