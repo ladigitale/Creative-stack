@@ -3,6 +3,7 @@ import { get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { eulerOf, rotate, svgToMonde, type Axis } from "./solid3d";
 import { getPattern, patternParams } from "./patterns";
 import { readMonde } from "../../shared/monde/format";
+import { DECORS } from "../../shared/laser/decor";
 import "./laser3d";
 import type { SonicLaser3d } from "./laser3d";
 
@@ -154,5 +155,17 @@ describe("sonic-laser-3d", () => {
     set("l3dSrc", "pas un svg");
     await new Promise((r) => setTimeout(r, 200));
     expect((get("l3dState") as { monde: unknown }).monde).toBeNull();
+  });
+
+  it("tissu en aplats : hachures 3D en faisceaux, rien dans le médaillon", () => {
+    const pdp = DECORS.findIndex((d) => d.id === "pied-de-poule") + 1;
+    const { res } = boxMonde("boite", { decor: pdp, motif: 1 });
+    const models = res.monde.models as Record<string, { parts: { tube?: { lines: number[][][] }; extrude?: unknown; color?: string }[] }>;
+    const parts = Object.values(models).flatMap((m) => m.parts);
+    const hatch = parts.filter((p) => p.tube && p.color === "#4a2f1d");
+    expect(hatch.length).toBeGreaterThan(0);
+    expect(hatch.length).toBeLessThanOrEqual(40);
+    expect(hatch.reduce((n, p) => n + p.tube!.lines.length, 0)).toBeGreaterThan(500);
+    expect(readMonde(res.monde).issues.filter((i) => i.message.includes("tube"))).toEqual([]);
   });
 });

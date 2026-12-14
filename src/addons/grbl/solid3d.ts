@@ -10,7 +10,7 @@
  *
  * Fonction pure (le SVG est lu par `DOMParser`, sans l'insérer dans la page).
  */
-import { readSvgShapes } from "./toolpath";
+import { hatch, readSvgShapes } from "./toolpath";
 
 type Pt = [number, number];
 type V3 = [number, number, number];
@@ -114,13 +114,18 @@ function closedRing(pts: Pt[]): Pt[] {
   return r;
 }
 
-type Piece = { ring: Pt[]; holes: Pt[][]; cuts: Pt[][]; lines: { pts: Pt[]; kind: Kind }[]; decals: Pt[][]; cx: number; cy: number };
+/** `decals` : aplats gravés, par forme (ses contours, remplis en pair-impair : un trou reste nu). */
+type Piece = { ring: Pt[]; holes: Pt[][]; cuts: Pt[][]; lines: { pts: Pt[]; kind: Kind }[]; decals: Pt[][][]; cx: number; cy: number };
 
 /** Points gravés montrés en tout, et par faisceau (une pièce `tube.lines` du monde). */
 const MAX_POINTS = 150000;
 const BUNDLE_POINTS = 12000;
 const BUNDLE_LINES = 4000;
 const PER_MODEL = 150;
+/** Aplats montés en plaques fines tant qu'ils sont peu nombreux ; au-delà, en hachures (écart, rayon des sillons, mm). */
+const DECAL_SOLIDS = 60;
+const HATCH_STEP = 0.55;
+const HATCH_R = 0.3;
 const r2 = (v: number) => Math.round(v * 100) / 100;
 
 /** SVG de découpe → monde 3D (null si rien de lisible). */
@@ -131,8 +136,9 @@ export function svgToMonde(svg: string, o: SolidOptions = {}): SolidResult | nul
   const closedCuts: Pt[][] = [];
   const openCuts: Pt[][] = [];
   const strokes: { pts: Pt[]; kind: Kind }[] = [];
-  const fills: Pt[][] = [];
+  const fills: Pt[][][] = [];
   for (const s of doc.shapes) {
+    const group: Pt[][] = [];
     const stroke = s.stroke && s.stroke !== "none" ? kindOf(s.stroke) : null;
     const fill = s.fill && s.fill !== "none" ? kindOf(s.fill) : null;
     for (const l of s.lines) {
@@ -143,8 +149,9 @@ export function svgToMonde(svg: string, o: SolidOptions = {}): SolidResult | nul
         if (closed && pts.length > 2) closedCuts.push(closedRing(pts));
         else openCuts.push(pts);
       } else if (stroke) strokes.push({ pts, kind: stroke });
-      if (fill && fill !== "cut" && l.closed && pts.length > 2) fills.push(closedRing(pts));
+      if (fill && fill !== "cut" && l.closed && pts.length > 2) group.push(closedRing(pts));
     }
+    if (group.length) fills.push(group);
   }
   const W = doc.width * u, H = doc.height * u;
   // pièces : contours de profondeur paire (0 = extérieur), trous : profondeur impaire
@@ -190,7 +197,16 @@ export function svgToMonde(svg: string, o: SolidOptions = {}): SolidResult | nul
   const mid = (pts: Pt[]): Pt => pts[Math.floor(pts.length / 2)];
   for (const c of openCuts) owner(mid(c))?.cuts.push(c);
   for (const s of strokes) owner(mid(s.pts))?.lines.push(s);
-  for (const f of fills) owner(f[0])?.decals.push(f);
+  // aplats : chaque contour va à sa pièce, les contours d'une même forme et d'une même pièce restent ensemble
+  for (const f of fills) {
+    const by = new Map<Piece, Pt[][]>();
+    for (const r of f) {
+      const pc = owner(r[0]);
+      if (pc) by.set(pc, [...(by.get(pc) ?? []), r]);
+    }
+    for (const [pc, rings] of by) pc.decals.push(rings);
+  }
+  const decalRings = pieces.reduce((n, pc) => n + pc.decals.reduce((m, g) => m + g.length, 0), 0);
 
   // place de chaque pièce
   const assembled = o.mode === "monte" && !!o.assembly?.some((a) => a.place);
@@ -217,7 +233,12 @@ export function svgToMonde(svg: string, o: SolidOptions = {}): SolidResult | nul
     const base = { at: pl.at.map(r2), rot };
     solids.push({ name: `piece${i}`, extrude: { pts: thin(pc.ring, 0.05, 1000).map(loc), depth: t }, ...base, color, ...(wood ? { tex: "bois" } : {}) });
     for (const h of pc.holes) details.push({ extrude: { pts: thin(h, 0.05, 1000).map(loc), depth: t + 0.3 }, ...base, color: "#2b1d14" });
-    for (const d of pc.decals) details.push({ extrude: { pts: thin(d, 0.05, 1000).map(loc), depth: 0.14 }, off: [0, 0, t / 2 + 0.07], ...base, color: "#4a2f1d" });
+    // quelques aplats simples : plaques fines ; sinon (tissus, aplats troués) : hachures serrées en faisceau
+    const hatched: Pt[][][] = [];
+    for (const g of pc.decals) {
+      if (decalRings <= DECAL_SOLIDS && g.length === 1) details.push({ extrude: { pts: thin(g[0], 0.05, 1000).map(loc), depth: 0.14 }, off: [0, 0, t / 2 + 0.07], ...base, color: "#4a2f1d" });
+      else hatched.push(g);
+    }
     // sillons d'une même sorte regroupés en faisceaux : quelques maillages par pièce, pas un par trait
     const bundles = new Map<string, { r: number; col: string; lines: number[][][]; n: number }>();
     const flush = (k: string) => {
@@ -245,6 +266,7 @@ export function svgToMonde(svg: string, o: SolidOptions = {}): SolidResult | nul
     };
     for (const l of pc.lines) tube(l.pts, l.kind === "mark" ? 0.22 : 0.3, l.kind === "mark" ? "#7c5a3c" : "#4a2f1d");
     for (const c of pc.cuts) tube(c, 0.2, "#2b1d14");
+    for (const g of hatched) for (const [a, b] of hatch(g, HATCH_STEP)) tube([a, b], HATCH_R, "#4a2f1d");
     for (const k of [...bundles.keys()]) flush(k);
   });
   if (!shown) return null;

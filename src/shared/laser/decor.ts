@@ -3,14 +3,20 @@
  * polylignes, en millimètres, repère SVG (x vers la droite, y vers le bas). Partagés par les modèles de
  * `sonic-laser-pattern` (addon grbl) et par JSONata (`$laserDecor`) pour les artefacts qui dessinent leurs pièces.
  *
+ * Les tissus (pied-de-poule, vichy…, `aplats`) sont des surfaces pleines deux tons (`decorSurfaces`, moteur dans
+ * `weave.ts`) ; `outline.ts` donne la réserve qui arrête un décor au plus près d'un motif.
+ *
  * Tout est déterministe (graine) et découpé au cadre ou au contour : rien ne déborde sur une encoche.
  */
+
+import { WEAVES, hatchRings, isWeave, ringsArea, weaveRings, type Ring } from "./weave";
 
 export type Pt = [number, number];
 export type Polyline = Pt[];
 
-export type DecorFamily = "artistes" | "classiques";
-export type DecorDef = { id: string; label: string; family: DecorFamily; description: string };
+export type DecorFamily = "artistes" | "classiques" | "tissus";
+/** `aplats` : décor en surfaces gravées pleines (tissus deux tons), sinon au trait. */
+export type DecorDef = { id: string; label: string; family: DecorFamily; description: string; aplats?: boolean };
 
 export const DECORS: DecorDef[] = [
   { id: "deco", family: "artistes", label: "Art déco · éventails", description: "Éventails en quinconce, rayons et arcs concentriques." },
@@ -31,6 +37,13 @@ export const DECORS: DecorDef[] = [
   { id: "ogives", family: "classiques", label: "Ogives", description: "Arabesque en bulbes : courbes en S affrontées." },
   { id: "tricot", family: "classiques", label: "Mailles de tricot", description: "Colonnes de mailles en V, comme un jersey." },
   { id: "croix", family: "classiques", label: "Point de croix", description: "Petites croix en quinconce, comme une broderie." },
+  { id: "pied-de-poule", family: "tissus", aplats: true, label: "Pied-de-poule", description: "Sergé deux tons : dents foncées et claires imbriquées." },
+  { id: "prince-de-galles", family: "tissus", aplats: true, label: "Prince-de-Galles", description: "Carreaux de pied-de-poule et de petits carreaux en alternance." },
+  { id: "vichy", family: "tissus", aplats: true, label: "Vichy", description: "Carreaux pleins, rayés et nus, comme une nappe." },
+  { id: "ecossais", family: "tissus", aplats: true, label: "Écossais", description: "Tartan sergé : bandes larges et filets croisés." },
+  { id: "tweed", family: "tissus", aplats: true, label: "Chevrons de tweed", description: "Arêtes de poisson : sergé dont la diagonale s'inverse." },
+  { id: "damier", family: "tissus", aplats: true, label: "Damier", description: "Cases pleines et nues en alternance." },
+  { id: "jacquard", family: "tissus", aplats: true, label: "Jacquard cœurs et étoiles", description: "Bandes de tricot norvégien : zigzags, cœurs, étoiles." },
 ];
 
 export const DECOR_IDS = DECORS.map((d) => d.id);
@@ -40,6 +53,8 @@ export type DecorOptions = {
   seed?: number;
   /** Taille du module en mm (défaut propre à chaque décor, de 6 à 28). */
   pas?: number;
+  /** Tissus : couleurs inversées (le fond gravé, le motif laissé nu). */
+  inverse?: boolean;
 };
 
 const TAU = Math.PI * 2;
@@ -517,17 +532,22 @@ function clipPoly(lines: Polyline[], poly: Polyline, keepInside: boolean): Polyl
 /** Décor connu (sinon `deco`). */
 export function decorId(id: unknown): string {
   const s = String(id ?? "").trim().toLowerCase();
-  return s in GENS ? s : "deco";
+  return s in GENS || isWeave(s) ? s : "deco";
 }
 
-/** Pas par défaut d'un décor (mm). */
+/** Pas par défaut d'un décor (mm) : module d'un décor au trait, raccord d'un tissu. */
 export function decorPas(id: string): number {
-  return GENS[decorId(id)].pas;
+  const k = decorId(id);
+  return isWeave(k) ? WEAVES[k].pas : GENS[k].pas;
 }
+
+/** Le décor est-il en aplats (tissu) ? Ses traits sont alors vides : voir `decorSurfaces`. */
+export const decorHasSurfaces = (id: string) => isWeave(decorId(id)) && !isNone(id);
+const isNone = (id: string) => id === "aucun" || id === "non" || id === "";
 
 /** Remplit le rectangle [0, w] × [0, h] (mm, y vers le bas) avec le décor `id`. `aucun` / `non` : rien. */
 export function decorFill(id: string, w: number, h: number, o: DecorOptions = {}): Polyline[] {
-  if (id === "aucun" || id === "non" || id === "" || !(w > 1) || !(h > 1)) return [];
+  if (isNone(id) || !(w > 1) || !(h > 1) || isWeave(decorId(id))) return [];
   const g = GENS[decorId(id)];
   const pas = Number.isFinite(o.pas) && (o.pas as number) > 0 ? Math.max(1, Math.min(80, o.pas as number)) : g.pas;
   const seed = Number.isFinite(o.seed) ? Math.floor(Math.abs(o.seed as number)) % 1000000 : 1;
@@ -544,6 +564,27 @@ export function decorInPolygon(id: string, poly: Polyline, o: DecorOptions = {})
 }
 
 const round2 = (v: number) => Math.round(v * 100) / 100;
+
+/**
+ * Aplats d'un décor tissu dans le rectangle [0, w] × [0, h] : contours fermés à remplir en pair-impair (gravure en
+ * surface). Décor au trait : aucun aplat.
+ */
+export function decorSurfaces(id: string, w: number, h: number, o: DecorOptions = {}): Polyline[] {
+  if (!decorHasSurfaces(id) || !(w > 1) || !(h > 1)) return [];
+  return weaveRings(decorId(id), [[0, 0], [w, 0], [w, h], [0, h]], o);
+}
+
+/** Aplats d'un décor tissu dans un polygone (plaque arrondie, disque), hors des `reserves` (trous, médaillon). */
+export function decorSurfacesIn(id: string, poly: Polyline, o: DecorOptions = {}, reserves: Polyline[] = []): Polyline[] {
+  if (!decorHasSurfaces(id) || poly.length < 3) return [];
+  return weaveRings(decorId(id), poly as Ring, o, reserves as Ring[]);
+}
+
+/** Hachures d'aplats (aperçu en volume, gravure au trait d'un aplat) : segments `[[x, y], [x, y]]`, écart `step` mm. */
+export const surfaceHatch = (rings: Polyline[], step: number): Polyline[] => hatchRings(rings as Ring[], step);
+
+/** Surface gravée par des aplats (mm²) : pour estimer une durée. */
+export const surfaceArea = (rings: Polyline[]): number => ringsArea(rings as Ring[]);
 
 /** Longueur totale gravée (mm) : pour estimer une durée. */
 export function decorLength(lines: Polyline[]): number {
