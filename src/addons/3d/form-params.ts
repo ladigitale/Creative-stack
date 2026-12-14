@@ -5,6 +5,7 @@ import { playback } from "./playback";
 import { postBind } from "./post-bind";
 import { reload } from "./reload";
 import { mondeBind } from "./monde-bind";
+import { splatFxBind } from "./splat-fx-bind";
 import type { SceneRuntime } from "./runtime";
 import type { Sonic3dAsset, Sonic3dCameraMode } from "./types";
 
@@ -92,6 +93,7 @@ function applyFormParams(host: FormBindHost, data: Record<string, unknown>) {
   const needReload = formFields.applyAsset(host, data);
   mondeBind.sync(host as never, data);
   mondeBind.select(host as never, data);
+  splatFxBind.fromData(host as never, data);
 
   if (!host.runtime) {
     if (needReload) void reload.run(host as never);

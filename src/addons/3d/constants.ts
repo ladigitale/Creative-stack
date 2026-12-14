@@ -65,6 +65,7 @@ export const FORM_CONTROL_KEYS = [
   "play",
   "damping",
   "lookAt",
+  "splatFx",
 ] as const;
 
 /**
@@ -87,6 +88,7 @@ export const FORM_INPUT_ONLY_KEYS = [
   "play",
   "damping",
   "lookAt",
+  "splatFx",
 ] as const;
 
 /**
