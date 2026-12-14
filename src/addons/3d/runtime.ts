@@ -26,6 +26,8 @@ import type { Lumiere } from "../../shared/monde/ambiance";
 import type { PlacedInfo } from "../../shared/monde/arrange";
 import { load as loadOps } from "./load";
 import type { Monde } from "../../shared/monde/format";
+import { SplatFxDriver, type SplatFx } from "./splat-fx";
+import { splats } from "./splats";
 
 export type { SceneHit, SceneRuntimeOptions };
 export { PostFxCompileError };
@@ -53,6 +55,8 @@ export class SceneRuntime {
   readonly nodes = new NodeOverrides();
   /** Monde décrit en primitives (clé `monde`), ajouté au contenu chargé. */
   readonly monde = new Monde3d();
+  /** Effets procéduraux des Gaussian splats (clé `splatFx`). */
+  readonly splatFx = new SplatFxDriver(() => splats.dynoModule());
   private mondeData: Monde | null = null;
   /** Rendu photo (lancer de rayons à l'arrêt), réglé par `monde.photo`. */
   readonly photo: PhotoMode;
@@ -455,8 +459,15 @@ export class SceneRuntime {
     if (this.photo.enabled && this.photo.frame(this.scene, this.activeCam, this.raster, now)) return;
     this.raster();
   }
-  /** Avance la scène d'une image (monde, nœuds, regard, orbite, ombres), sans dessiner. */
+  /** Effet procédural des splats (`null` : aucun) ; dessine une image si la scène est prête. */
+  setSplatFx(cfg: SplatFx | null) {
+    this.splatFx.set(cfg);
+    if (this._ready) this.render();
+  }
+
+  /** Avance la scène d'une image (monde, nœuds, regard, orbite, ombres, effets de splats), sans dessiner. */
   private stepFrame(now: number) {
+    this.splatFx.step(this.content, this.bbox, now);
     if (this.mondeData) this.monde.step(now);
     this.nodes.step(now);
     if (this.mondeData) this.monde.follow();
@@ -645,6 +656,7 @@ export class SceneRuntime {
     return ops.buildSnapshot(this.asOpsCtx(), base);
   }
   dispose(loseContext = false) {
+    this.splatFx.clear();
     this.nodes.dispose();
     this.monde.dispose();
     this.postFx.dispose();

@@ -5,20 +5,27 @@
  */
 import type * as THREE from "three";
 import type { Sonic3dSplatFormat } from "./types";
+import type { DynoModule } from "./splat-fx";
 
-type SparkModule = Pick<typeof import("@sparkjsdev/spark"), "SparkRenderer" | "SplatMesh">;
+type SparkModule = Pick<typeof import("@sparkjsdev/spark"), "SparkRenderer" | "SplatMesh"> &
+  Partial<Pick<typeof import("@sparkjsdev/spark"), "dyno">>;
 export type SparkLoader = () => Promise<SparkModule>;
 
 const defaultLoader: SparkLoader = () => import("@sparkjsdev/spark");
 let loader: SparkLoader = defaultLoader;
 let shared: Promise<SparkModule> | null = null;
+/** Module chargé (pour les effets, qui le lisent à chaque image). */
+let loaded: SparkModule | null = null;
 
 /** Module Spark de la page (chargé une fois). */
 function loadSpark(): Promise<SparkModule> {
-  shared ??= loader().catch((e) => {
-    shared = null;
-    throw new Error(`chargement du moteur de splats impossible : ${String((e as Error)?.message ?? e)}`);
-  });
+  shared ??= loader().then(
+    (m) => (loaded = m),
+    (e) => {
+      shared = null;
+      throw new Error(`chargement du moteur de splats impossible : ${String((e as Error)?.message ?? e)}`);
+    },
+  );
   return shared;
 }
 
@@ -26,6 +33,7 @@ function loadSpark(): Promise<SparkModule> {
 function setLoader(l: SparkLoader | null): void {
   loader = l ?? defaultLoader;
   shared = null;
+  loaded = null;
 }
 
 export const SPLAT_FORMATS: readonly Sonic3dSplatFormat[] = ["ply", "spz", "splat", "ksplat", "sog"];
@@ -115,4 +123,9 @@ function disposeRenderer(ctx: SplatCtx): void {
   ctx.sparkRenderer = null;
 }
 
-export const splats = { create, formatOf, boundingBox, dispose, disposeRenderer, loadSpark, setLoader } as const;
+/** Graphe de shaders de Spark (`dyno`) une fois le moteur chargé ; `null` avant (ou avec un faux moteur sans `dyno`). */
+function dynoModule(): DynoModule | null {
+  return (loaded?.dyno as unknown as DynoModule | undefined) ?? null;
+}
+
+export const splats = { create, formatOf, boundingBox, dispose, disposeRenderer, loadSpark, setLoader, dynoModule } as const;

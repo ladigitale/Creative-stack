@@ -22,6 +22,14 @@ export class Sonic3dProps extends LitElement {
   @property() glb = "";
   /** Monde décrit en primitives (JSON, voir monde.md) ; aussi clé DP `monde`. */
   @property() monde = "";
+  /**
+   * Effet procédural des Gaussian splats : nom (`dissolution`, `desintegration`, `vent`, `onde`, `assemblage`,
+   * `pointillisme`, `pinceau`, `scan`) ou JSON `{effet, t, intensite, origine, lecture, duree}` ; aussi clé DP `splatFx`.
+   */
+  @property({ attribute: "splat-fx" }) splatFx = "";
+  /** Dernière configuration d'effet lue (attribut ou DP) et sa signature. */
+  splatFxCfg: import("./splat-fx").SplatFx | null = null;
+  splatFxSig = "";
   /** État interne du monde (dernière source, signature, monde lu). */
   mondeRef: unknown = undefined;
   mondeSig = "";

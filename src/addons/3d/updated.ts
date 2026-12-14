@@ -7,6 +7,7 @@ import { playback } from "./playback";
 import { postBind } from "./post-bind";
 import { reload } from "./reload";
 import { mondeBind } from "./monde-bind";
+import { splatFxBind } from "./splat-fx-bind";
 
 function hasAny(
   changed: Map<string | number | symbol, unknown>,
@@ -84,6 +85,7 @@ function updated(
       (host as unknown as { damping: number }).damping,
     );
   }
+  if (changed.has("splatFx")) splatFxBind.apply(host as never, (host as unknown as { splatFx: string }).splatFx);
   if (changed.has("src") || changed.has("asset") || changed.has("glb")) void reload.run(host as never);
   if (changed.has("monde")) {
     const h = host as unknown as { formPublisher: { get?: () => Record<string, unknown> } | null };

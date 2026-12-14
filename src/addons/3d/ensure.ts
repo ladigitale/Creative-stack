@@ -6,6 +6,7 @@ import { reload } from "./reload";
 import { SceneRuntime } from "./scene-runtime";
 import { status } from "./status";
 import { mondeBind } from "./monde-bind";
+import { splatFxBind } from "./splat-fx-bind";
 
 export type EnsureHost = {
   releasing: boolean;
@@ -63,6 +64,7 @@ async function ensureRuntime(host: EnsureHost) {
     // ce que le monde signale après coup (modèle procgen mesuré, rangement) repasse par l'élément
     mondeBind.hook(host as never);
     host.runtime.setDamping(host.damping);
+    splatFxBind.restore(host as never);
     reload.applyOrbitLimits(host as never);
     syncSize(host);
     await reload.run(host as never);
