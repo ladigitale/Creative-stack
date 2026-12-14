@@ -5,7 +5,8 @@
  */
 import type { LaserOp } from "./toolpath";
 import { optimizeStrokes, type Polyline } from "./lineart";
-import { DECORS, decorFill, decorInPolygon, decorPas, clipOutsidePolygon, circlePolygon, roundRectPolygon } from "../../shared/laser/decor";
+import { outlineAround, circleAround } from "../../shared/laser/outline";
+import { DECORS, decorFill, decorInPolygon, decorPas, decorHasSurfaces, decorSurfacesIn, surfaceArea, clipOutsidePolygon, circlePolygon, roundRectPolygon } from "../../shared/laser/decor";
 import type { AssemblyItem, Axis, Placement } from "./solid3d";
 import { clipToCircle, clipToRect, coral, fitLines, flowField, guilloche, harmonograph, LEAF_FILLS, maze, repeatTiles, REPEATS, subdivide, SUBDIV_MODES, rosette as rosetteLines, spirograph, TILE_SHAPES, tree, truchet, waves } from "./generative";
 
@@ -377,15 +378,85 @@ const placeAt = (t: number, at: V3, right: Axis, up: Axis, o: Pt = [t, t]): Plac
 const moved = (p: Placement | null | undefined, d: V3): Placement | null => (p ? { ...p, at: [p.at[0] + d[0], p.at[1] + d[1], p.at[2] + d[2]] } : null);
 
 // ─── Décors gravés (bibliothèque partagée `shared/laser/decor`) ─────────────────────────────────────────────────
-type DecorSpec = { id: string; pas: number; seed: number } | null;
-/** Décor choisi dans les paramètres (`decor` : 0 aucun, sinon index + 1 dans DECORS ; `decorEchelle` en %). */
+type DecorSpec = { id: string; pas: number; seed: number; inverse: boolean; rond: boolean; marge: number } | null;
+/**
+ * Décor choisi dans les paramètres (`decor` : 0 aucun, sinon index + 1 dans DECORS ; `decorEchelle` en % ;
+ * `decorInverse` : tissus, fond gravé et motif nu ; `decorArret` : 0 au plus près du motif, 1 en rond ;
+ * `decorMarge` : écart entre le motif et le décor, en mm).
+ */
 function decorOf(p: Record<string, number>): DecorSpec {
   const d = DECORS[Math.round(p.decor ?? 0) - 1];
-  return d ? { id: d.id, pas: (decorPas(d.id) * (p.decorEchelle ?? 100)) / 100, seed: Math.round(p.graine ?? 1) } : null;
+  return d ? { id: d.id, pas: (decorPas(d.id) * (p.decorEchelle ?? 100)) / 100, seed: Math.round(p.graine ?? 1), inverse: (p.decorInverse ?? 0) >= 0.5,
+    rond: (p.decorArret ?? 0) >= 0.5, marge: clamp(p.decorMarge ?? 2, 0, 20) } : null;
 }
+
+/**
+ * Contours d'un chemin des motifs (M, L, Q, C, Z et demi-cercles A, coordonnées absolues) aplatis en polygones.
+ * Ne lit que les chemins produits ici (cœur, étoile, fleur, rosace).
+ */
+function pathRings(d: string): Pt[][] {
+  const tk = d.match(/[MLQCAZ]|-?\d*\.?\d+(?:e-?\d+)?/g) ?? [];
+  const rings: Pt[][] = [];
+  let cur: Pt[] = [], i = 0, cmd = "", x = 0, y = 0;
+  const n = () => Number(tk[i++]);
+  const N = 12;
+  while (i < tk.length) {
+    if (/[A-Z]/.test(tk[i])) cmd = tk[i++];
+    if (cmd === "M") {
+      if (cur.length >= 3) rings.push(cur);
+      x = n(), y = n();
+      cur = [[x, y]];
+      cmd = "L";
+    } else if (cmd === "L") {
+      x = n(), y = n();
+      cur.push([x, y]);
+    } else if (cmd === "Q") {
+      const qx = n(), qy = n(), ex = n(), ey = n();
+      for (let k = 1; k <= N; k++) {
+        const t = k / N, u = 1 - t;
+        cur.push([u * u * x + 2 * u * t * qx + t * t * ex, u * u * y + 2 * u * t * qy + t * t * ey]);
+      }
+      x = ex, y = ey;
+    } else if (cmd === "C") {
+      const ax = n(), ay = n(), bx = n(), by = n(), ex = n(), ey = n();
+      for (let k = 1; k <= N * 2; k++) {
+        const t = k / (N * 2), u = 1 - t;
+        cur.push([u * u * u * x + 3 * u * u * t * ax + 3 * u * t * t * bx + t * t * t * ex, u * u * u * y + 3 * u * u * t * ay + 3 * u * t * t * by + t * t * t * ey]);
+      }
+      x = ex, y = ey;
+    } else if (cmd === "A") {
+      // demi-cercle : centre au milieu de la corde, sens donné par le drapeau de balayage
+      n(), n(), n(), n();
+      const sweep = n(), ex = n(), ey = n();
+      const mx = (x + ex) / 2, my = (y + ey) / 2, r = Math.hypot(ex - x, ey - y) / 2;
+      const a0 = Math.atan2(y - my, x - mx), dir = sweep ? 1 : -1;
+      for (let k = 1; k <= N; k++) cur.push([mx + r * Math.cos(a0 + (dir * Math.PI * k) / N), my + r * Math.sin(a0 + (dir * Math.PI * k) / N)]);
+      x = ex, y = ey;
+    } else if (cmd === "Z") {
+      if (cur.length >= 3) rings.push(cur);
+      cur = [];
+    } else i++;
+  }
+  if (cur.length >= 3) rings.push(cur);
+  return rings;
+}
+
+/** Contours pleins du motif (cœur, étoile…) en polygones, pour épargner le décor autour. */
+function motifRings(kind: number, cx: number, cy: number, s: number): Pt[][] {
+  const svg = motif(kind, cx, cy, s);
+  const d = /d="([^"]*)"/.exec(svg)?.[1];
+  return d ? pathRings(d) : [];
+}
+
 /** Le décor va-t-il sur les parois, sur le couvercle (`decorOu` : 0 les deux, 1 parois, 2 couvercle) ? */
 const onWalls = (p: Record<string, number>, d: DecorSpec): DecorSpec => (d && (p.decorOu ?? 0) !== 2 ? d : null);
 const onLid = (p: Record<string, number>, d: DecorSpec): DecorSpec => (d && (p.decorOu ?? 0) !== 1 ? d : null);
+
+/** Aplats gravés (tissus) : un seul chemin à sous-chemins, rempli en pair-impair. */
+function engraveSurfaces(rings: Polyline[]): string {
+  const d = rings.filter((r) => r.length >= 3).map((r) => poly(r, true)).join("");
+  return d ? fill(d, "evenodd") : "";
+}
 
 /** Traits gravés optimisés (un passage par point) en un seul chemin. */
 function engraveLines(lines: Polyline[]): string {
@@ -395,21 +466,22 @@ function engraveLines(lines: Polyline[]): string {
 }
 
 /**
- * Face gravée : décor dans `zone` (polygone), hors des `reserves` (trous, prises), motif en médaillon au centre (cx, cy)
- * de taille `s`. Sans décor : le motif seul, comme avant.
+ * Face gravée : décor dans `zone` (polygone), hors des `reserves` (trous, prises), motif au centre (cx, cy) de taille
+ * `s`. Le décor s'arrête à `marge` mm du motif, au plus près de sa forme ou en rond (sans cercle tracé). Sans décor :
+ * le motif seul, comme avant.
  */
 function face(dec: DecorSpec, zone: Pt[], kind: number, cx: number, cy: number, s: number, reserves: Pt[][] = []): string {
   const k = Math.round(kind);
   if (!dec) return motif(k, cx, cy, s);
+  const size = s * 0.8;
+  const shape = k ? motifRings(k, cx, cy, size) : [];
+  const around = shape.length ? (dec.rond ? [circleAround(shape, cx, cy, dec.marge)] : outlineAround(shape, dec.marge)) : [];
+  const res = [...reserves, ...around];
+  const top = k ? motif(k, cx, cy, size) : "";
+  if (decorHasSurfaces(dec.id)) return engraveSurfaces(decorSurfacesIn(dec.id, zone, dec, res) as Polyline[]) + top;
   let lines = decorInPolygon(dec.id, zone, dec) as Polyline[];
-  for (const r of reserves) lines = clipOutsidePolygon(lines, r) as Polyline[];
-  let out = "";
-  if (k) {
-    const rm = s * 0.5;
-    lines = clipOutsidePolygon(lines, circlePolygon(cx, cy, rm + 1.2)) as Polyline[];
-    out = circle(cx, cy, rm, MARK) + motif(k, cx, cy, s * 0.72);
-  }
-  return engraveLines(lines) + out;
+  for (const r of res) lines = clipOutsidePolygon(lines, r) as Polyline[];
+  return engraveLines(lines) + top;
 }
 const rectZone = (x: number, y: number, w: number, h: number): Pt[] => roundRectPolygon(x, y, Math.max(0, w), Math.max(0, h), 0) as Pt[];
 /** Décor d'une paroi à encoches : rectangle nominal rentré de t + 1,5 mm (hors des créneaux). */
@@ -925,8 +997,12 @@ const MOTIF = C("motif", "Motif", ["Aucun", "Cœur", "Étoile", "Fleur", "Rosace
 const DECOR = C("decor", "Décor gravé", ["Aucun", ...DECORS.map((d) => d.label)], 0);
 const DECOR_ECH = P("decorEchelle", "Échelle du décor", 40, 250, 10, 100, "%");
 const DECOR_OU = C("decorOu", "Décor sur", ["Parois et couvercle", "Parois", "Couvercle"], 0);
-const DECOR_BOITE = [DECOR, DECOR_OU, DECOR_ECH];
-const DECOR_OBJET = [DECOR, DECOR_ECH];
+/** Tissus (aplats) : couleurs inversées, le fond gravé et le motif laissé en bois nu. */
+const DECOR_INV = C("decorInverse", "Couleurs inversées (tissus)", OUI_NON, 0);
+const DECOR_ARRET = C("decorArret", "Décor autour du motif", ["Au plus près de la forme", "En rond"], 0);
+const DECOR_MARGE = P("decorMarge", "Marge autour du motif", 0, 10, 0.5, 2, "mm");
+const DECOR_BOITE = [DECOR, DECOR_OU, DECOR_ECH, DECOR_INV, DECOR_ARRET, DECOR_MARGE];
+const DECOR_OBJET = [DECOR, DECOR_ECH, DECOR_INV, DECOR_ARRET, DECOR_MARGE];
 
 // ─── Boîtes, assemblages et formes : définitions ─────────────────────────────────────────────────────────────
 const EP = P("epaisseur", "Épaisseur", 1, 10, 0.1, 3, "mm");
@@ -942,7 +1018,7 @@ const ASSEMBLAGES: PatternDef[] = [
   { id: "boite-couvercle", family: "assemblages", label: "Boîte à couvercle emboîtant", description: "Boîte à encoches et couvercle à bouchon qui s'emboîte, bouton en option.", build: lidBox,
     params: [...DIMS(70, 70, 40), EP, CRENEAU, P("jeu", "Jeu du bouchon", 0.1, 1, 0.05, 0.25, "mm"), P("debord", "Débord du dessus", 0, 10, 0.5, 2, "mm"), C("bouton", "Bouton", OUI_NON, 1), MOTIF, ...DECOR_BOITE] },
   { id: "boite-tiroir", family: "assemblages", label: "Boîte à tiroir", description: "Caisson à encoches ouvert à l'avant et son tiroir, façade avec prise.", build: drawerBox,
-    params: [...DIMS(90, 100, 45), EP, CRENEAU, C("poignee", "Prise", ["Trou de bouton", "Prise découpée"], 1), DECOR, { ...DECOR_OU, options: ["Parois, façade et dessus", "Parois et façade", "Dessus"] }, DECOR_ECH] },
+    params: [...DIMS(90, 100, 45), EP, CRENEAU, C("poignee", "Prise", ["Trou de bouton", "Prise découpée"], 1), DECOR, { ...DECOR_OU, options: ["Parois, façade et dessus", "Parois et façade", "Dessus"] }, DECOR_ECH, DECOR_INV] },
   { id: "boite-polygone", family: "assemblages", label: "Boîte polygonale", description: "Boîte hexagonale (ou de 5 à 12 côtés) : parois à tenons dans un fond à mortaises, couvercle à bouchon.", build: polyBox,
     params: [P("cotes", "Côtés", 5, 12, 1, 6), P("cote", "Longueur d'un côté", 15, 150, 1, 40, "mm"), P("hauteur", "Hauteur", 10, 200, 1, 40, "mm"), EP, SERRAGE, TRAIT,
       C("couvercle", "Couvercle", ["Aucun", "Bouchon", "Fermée (collée)"], 1), MOTIF, ...DECOR_BOITE] },
@@ -968,7 +1044,7 @@ const GRAINE = P("graine", "Variante", 1, 999, 1, 1);
  * Tracés (repère quelconque) → modèle : cadrés dans largeur × hauteur (ou le disque), coupés au cadre,
  * optimisés pour un seul passage par point (`ecart`), gravés au trait ; cadre découpé ou marqué.
  */
-function strokes(raw: Polyline[], p: Record<string, number>, o: { fit?: boolean; notes?: string[] } = {}): Pattern {
+function strokes(raw: Polyline[], p: Record<string, number>, o: { fit?: boolean; notes?: string[]; fills?: string } = {}): Pattern {
   const W = p.largeur, H = p.hauteur, cadre = p.cadre ?? 0;
   const round = cadre === 2 || cadre === 4;
   const D = Math.min(W, H);
@@ -979,11 +1055,12 @@ function strokes(raw: Polyline[], p: Record<string, number>, o: { fit?: boolean;
   const opt = optimizeStrokes(lines, { gap: p.ecart ?? 0.15, snap: 0.01 });
   // Un seul chemin à sous-chemins : des milliers de morceaux restent légers à lire.
   const d = opt.filter((l) => l.length >= 2).map((l) => poly(l, false)).join("");
-  let body = d ? line(d, ENGRAVE) : "";
+  let body = (o.fills ?? "") + (d ? line(d, ENGRAVE) : "");
   const w = round ? D : W, h = round ? D : H;
   if (cadre === 1 || cadre === 3) body += line(`M0 0 H${f(w)} V${f(h)} H0 Z`, cadre === 1 ? CUT : MARK);
   if (round) body += circle(D / 2, D / 2, D / 2 - (cadre === 4 ? 0.5 : 0), cadre === 2 ? CUT : MARK);
-  return { svg: svgDoc(w, h, body), widthMm: w, heightMm: h, notes: [`${opt.length} tracés gravés au trait.`, ...(o.notes ?? [])], advice: ADVICE.motif };
+  const what = opt.length || !o.fills ? [`${opt.length} tracés gravés au trait.`] : [];
+  return { svg: svgDoc(w, h, body), widthMm: w, heightMm: h, notes: [...what, ...(o.notes ?? [])], advice: ADVICE.motif };
 }
 
 /** Zone utile (mm) d'un motif selon son cadre : la marge laissée au cadre, et le format carré d'un disque. */
@@ -996,12 +1073,21 @@ function zone(p: Record<string, number>): { w: number; h: number; m: number } {
 const shift = (lines: Polyline[], m: number): Polyline[] => (m ? lines.map((l) => l.map(([x, y]) => [x + m, y + m] as [number, number])) : lines);
 
 const MOTIFS: PatternDef[] = [
-  { id: "decor", family: "motifs", label: "Décor classique ou d'artiste", description: "Motifs de surface au trait : art déco, Wright, Mondrian, Riley, Albers, chevrons, point de Hongrie, écailles, vagues japonaises, frise grecque, nid d'abeille…",
-    params: [...FORMAT, { ...DECOR, label: "Décor", options: DECORS.map((d) => d.label), max: DECORS.length - 1 }, DECOR_ECH, GRAINE, ECART],
+  { id: "decor", family: "motifs", label: "Décor classique, d'artiste ou tissu", description: "Motifs de surface : au trait (art déco, Wright, Mondrian, Riley, Albers, chevrons, écailles, vagues japonaises, frise grecque…) ou en aplats deux tons (pied-de-poule, prince-de-Galles, vichy, écossais, tweed, damier, jacquard).",
+    params: [...FORMAT, { ...DECOR, label: "Décor", options: DECORS.map((d) => d.label), max: DECORS.length - 1 }, DECOR_ECH, DECOR_INV, GRAINE, ECART],
     build: (p) => {
       const z = zone(p);
       const d = DECORS[Math.round(p.decor)] ?? DECORS[0];
-      const lines = decorFill(d.id, z.w, z.h, { pas: (decorPas(d.id) * p.decorEchelle) / 100, seed: p.graine }) as Polyline[];
+      const o = { pas: (decorPas(d.id) * p.decorEchelle) / 100, seed: p.graine, inverse: p.decorInverse >= 0.5 };
+      if (decorHasSurfaces(d.id)) {
+        const round = p.cadre === 2 || p.cadre === 4;
+        const D = Math.min(p.largeur, p.hauteur);
+        const area = round ? (circlePolygon(D / 2, D / 2, D / 2 - z.m) as Pt[]) : rectZone(z.m, z.m, z.w, z.h);
+        const rings = decorSurfacesIn(d.id, area, o) as Polyline[];
+        const cm2 = Math.round(surfaceArea(rings) / 100);
+        return strokes([], p, { fit: false, fills: engraveSurfaces(rings), notes: [`${d.label} : ${d.description}`, `Aplats gravés : ${cm2} cm².`] });
+      }
+      const lines = decorFill(d.id, z.w, z.h, o) as Polyline[];
       return strokes(shift(lines, z.m), p, { fit: false, notes: [`${d.label} : ${d.description}`] });
     } },
   { id: "subdivision", family: "motifs", label: "Subdivision", description: "L'espace découpé récursivement en sous-espaces enfants : coupes, quadtree, triangles, polygones, cercles dans les cercles ; feuilles remplies.",

@@ -233,14 +233,25 @@ Chaque modèle publie `notes` (ce qui a été produit : nombre de pièces, cotes
 
 ### Décors gravés
 
-Toutes les boîtes (`boite`, `boite-charniere`, `boite-coulissante`, `boite-couvercle`, `boite-tiroir`, `boite-polygone`) et `porte-cles`, `pendentif`, `dessous` acceptent un décor de surface gravé au trait :
+Toutes les boîtes (`boite`, `boite-charniere`, `boite-coulissante`, `boite-couvercle`, `boite-tiroir`, `boite-polygone`) et `porte-cles`, `pendentif`, `dessous` acceptent un décor de surface gravé :
 
-- `decor` : 0 aucun, sinon 1 à 18 dans l'ordre de la bibliothèque `shared/laser/decor` (`deco`, `wright`, `mondrian`, `riley`, `albers`, `chevrons`, `hongrie`, `losanges`, `treillis`, `ecailles`, `seigaiha`, `grecque`, `hexagones`, `briques`, `pois`, `ogives`, `tricot`, `croix`) ; libellés dans `specs` ;
+- `decor` : 0 aucun, sinon 1 à 25 dans l'ordre de la bibliothèque `shared/laser/decor` ; libellés dans `specs` :
+  - au trait (1 à 18) : `deco`, `wright`, `mondrian`, `riley`, `albers`, `chevrons`, `hongrie`, `losanges`, `treillis`, `ecailles`, `seigaiha`, `grecque`, `hexagones`, `briques`, `pois`, `ogives`, `tricot`, `croix` ;
+  - tissus en aplats deux tons (19 à 25) : `pied-de-poule`, `prince-de-galles`, `vichy`, `ecossais`, `tweed` (chevrons), `damier`, `jacquard` (cœurs et étoiles). Les cases foncées sont des surfaces pleines (noir, pair-impair) que le laser balaie à l'intervalle de la couche : bien plus long qu'un décor au trait ;
 - `decorOu` (boîtes) : 0 parois et couvercle, 1 parois, 2 couvercle (tiroir : parois, façade et dessus) ;
 - `decorEchelle` : taille du module, 40 à 250 % ;
-- avec un `motif`, celui-ci passe en médaillon (cercle marqué) au milieu du décor ; trous, bélière et prises sont épargnés.
+- `decorInverse` (tissus) : 1 échange fond gravé et motif nu ;
+- avec un `motif`, le décor s'arrête autour de lui, sans cercle tracé : `decorArret` 0 au plus près de sa forme, 1 en rond ; `decorMarge` : écart en mm (0 à 10, 2 par défaut). Trous, bélière et prises sont épargnés.
 
-Le décor reste à t + 1,5 mm des bords à créneaux. Le modèle `decor` (famille `motifs`) grave un décor seul, avec `largeur`, `hauteur`, `cadre`, `decor` (index 0 à 17), `decorEchelle`, `graine`. Les mêmes décors existent en JSONata pour les artefacts qui dessinent leurs pièces : `$laserDecors()`, `$laserDecor(id, largeur, hauteur, {pas, seed})` (polylignes en mm, y vers le bas), `$laserDecorIn(id, polygone, {pas, seed})`.
+Le décor reste à t + 1,5 mm des bords à créneaux. Le modèle `decor` (famille `motifs`) grave un décor seul, avec `largeur`, `hauteur`, `cadre`, `decor` (index 0 à 24), `decorEchelle`, `decorInverse`, `graine`.
+
+Les mêmes décors existent en JSONata pour les artefacts qui dessinent leurs pièces (mm, y vers le bas) :
+
+- `$laserDecors()` : liste `[{id, label, family, description, aplats?}]` ;
+- `$laserDecor(id, largeur, hauteur, {pas, seed})` : polylignes ; `$laserDecorIn(id, polygone, {pas, seed})` : idem dans un polygone ; un tissu n'a pas de traits (`[]`) ;
+- `$laserDecorSurfaces(id, largeur, hauteur, {pas, seed, inverse})` et `$laserDecorSurfacesIn(id, polygone, options, reserves)` : aplats d'un tissu, contours fermés à remplir en `fill-rule="evenodd"` ;
+- `$laserHatch(contours, ecart)` : hachures de ces aplats en segments (aperçu 3D) ;
+- `$laserOutline(contours, marge)` : zone à moins de `marge` mm d'une forme pleine (motif, texte vectorisé), trous comblés, en polygones ; `$laserClipOut(polylignes, polygones)` retire d'un décor au trait l'intérieur de ces polygones (pour les aplats, passer les polygones en `reserves`).
 
 ## `sonic-laser-3d`
 

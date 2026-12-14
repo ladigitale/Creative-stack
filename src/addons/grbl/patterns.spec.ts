@@ -1,10 +1,11 @@
 import { afterEach, describe, expect, it } from "vitest";
 import { get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import "./index";
-import { CUT, ENGRAVE, getPattern, notch, patternParams, PATTERNS, polyhedronJoint, slotWidth } from "./patterns";
+import { CUT, ENGRAVE, getPattern, MARK, notch, patternParams, PATTERNS, polyhedronJoint, slotWidth } from "./patterns";
 import { analyzeGcode, prepareJob } from "./codec";
 import { readSvgShapes, svgToGcode, TOOLPATH_DEFAULTS, type LaserOp } from "./toolpath";
 import type { SonicLaserPattern } from "./pattern";
+import { DECORS } from "../../shared/laser/decor";
 
 const wait = (ms = 0) => new Promise<void>((r) => setTimeout(r, ms));
 afterEach(() => {
@@ -171,21 +172,44 @@ describe("boîtes et assemblages", () => {
     for (const id of ["boite", "boite-charniere", "boite-coulissante", "boite-couvercle", "boite-tiroir", "boite-polygone", "porte-cles", "pendentif", "dessous"]) {
       const def = getPattern(id)!;
       const spec = def.params.find((q) => q.key === "decor")!;
-      expect(spec.options!.length, id).toBe(19);
+      expect(spec.options!.length, id).toBe(DECORS.length + 1);
       const sans = def.build(patternParams(def, {}));
       const avec = def.build(patternParams(def, { decor: 11 }));
       const engraved = (svg: string) => (svg.match(/stroke="#16130f"/g) ?? []).length;
       expect(engraved(avec.svg), id).toBeGreaterThan(engraved(sans.svg));
       expect(avec.svg.length, id).toBeGreaterThan(sans.svg.length + 500);
     }
-    // Sans décor, le modèle ne change pas ; avec, le motif passe dans un cercle marqué.
+    // Sans décor, le modèle ne change pas ; avec, pas de cercle autour du motif : le décor s'arrête à la marge,
+    // au plus près de la forme ou en rond.
     const box = getPattern("boite")!;
     expect(box.build(patternParams(box, { decor: 0 })).svg).toBe(box.build(patternParams(box, {})).svg);
-    expect(box.build(patternParams(box, { decor: 1, motif: 1 })).svg).toContain('<circle');
+    const pres = box.build(patternParams(box, { decor: 1, motif: 1 })).svg;
+    expect(pres).not.toContain('<circle');
+    expect(pres).not.toContain(MARK);
+    const rond = box.build(patternParams(box, { decor: 1, motif: 1, decorArret: 1 })).svg;
+    expect(rond).not.toBe(pres);
+    expect(rond).not.toContain('<circle');
+    expect(box.build(patternParams(box, { decor: 1, motif: 1, decorMarge: 6 })).svg).not.toBe(pres);
     // Parois seules : le couvercle garde son motif plein, sans décor autour.
     const walls = box.build(patternParams(box, { decor: 1, decorOu: 1 })).svg;
     const lid = box.build(patternParams(box, { decor: 1, decorOu: 2 })).svg;
     expect(walls).not.toBe(lid);
+  });
+
+  it("tissus en aplats sur les boîtes et les objets ; couleurs inversées ; décor tissu seul", () => {
+    const pdp = DECORS.findIndex((d) => d.id === "pied-de-poule") + 1;
+    const aplats = (svg: string) => (svg.match(/fill="#16130f" fill-rule="evenodd"/g) ?? []).length;
+    for (const id of ["boite", "boite-charniere", "boite-coulissante", "boite-couvercle", "boite-tiroir", "boite-polygone", "porte-cles", "pendentif", "dessous"]) {
+      const def = getPattern(id)!;
+      expect(def.params.some((q) => q.key === "decorInverse"), id).toBe(true);
+      const a = def.build(patternParams(def, { decor: pdp })).svg;
+      expect(aplats(a), id).toBeGreaterThan(0);
+      expect(def.build(patternParams(def, { decor: pdp, decorInverse: 1 })).svg, id).not.toBe(a);
+    }
+    const motif = getPattern("decor")!;
+    const out = motif.build(patternParams(motif, { decor: pdp - 1 }));
+    expect(aplats(out.svg)).toBe(1);
+    expect(out.notes.join(" ")).toMatch(/Aplats gravés : \d+ cm²/);
   });
 
   it("boîtes : côtés à bouts lisses (coins fermés), tiroir à la hauteur intérieure du caisson", () => {
