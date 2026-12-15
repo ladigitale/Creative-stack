@@ -146,13 +146,13 @@ function box(p: Record<string, number>): Pattern {
     place: placeAt(t, [-W / 2, H - t / 2, -D / 2], "+x", "-z"),
   };
   // Disposition fixe : fond et couvercle, les deux façades, les deux côtés.
-  const rows: Piece[][] = [lid ? [bottom, lidPiece] : [bottom], [front, back], [right, left]];
+  const rows: Piece[][] = [lid ? [bottom, lidPiece] : [bottom], [front, back], [right, left]].map((r) => withKerf(r, p));
   let body = "", y = 1, width = 0;
   const items: AssemblyItem[] = [];
   for (const row of rows) {
     let x = 1;
     for (const pc of row) {
-      body += pc.draw(x, y);
+      body += pc.draw(x, y, pc.grow);
       items.push({ x: r2(x), y: r2(y), w: r2(pc.w), h: r2(pc.h), place: pc.place ?? null });
       x += pc.w + gap;
     }
@@ -162,7 +162,7 @@ function box(p: Record<string, number>): Pattern {
   const height = y - gap + 1;
   return {
     svg: svgDoc(width, height, body), widthMm: width, heightMm: height,
-    notes: [`Pour du ${f(t)} mm : mesurez l'épaisseur réelle (contreplaqué « 3 mm » = 2,7 à 3,2 mm) et ajustez avant de découper.`, "Compensez la largeur du trait (onglet Calques) pour un emboîtement serré."],
+    notes: [`Pour du ${f(t)} mm : mesurez l'épaisseur réelle (contreplaqué « 3 mm » = 2,7 à 3,2 mm) et ajustez avant de découper.`, TRAIT_NOTE],
     advice: ADVICE.boite, assembly: assemblyOf(items),
   };
 }
@@ -348,7 +348,7 @@ const ADVICE = {
 
 // ─── Pièces et rangement ──────────────────────────────────────────────────────────────────────────────────────────
 /** Pièce à ranger : emprise `w × h`, dessin à (x, y), et sa place une fois montée (origine relative à l'emprise). */
-type Piece = { w: number; h: number; draw: (x: number, y: number) => string; place?: Placement | null };
+type Piece = { w: number; h: number; draw: (x: number, y: number, grow?: number) => string; place?: Placement | null; finger?: boolean; grow?: number };
 /** Range les pièces par rangées, sans chevauchement, `gap` mm entre elles. */
 function pack(pieces: Piece[], maxW = 380, gap = 4): { body: string; w: number; h: number; items: AssemblyItem[] } {
   const limit = Math.max(maxW, ...pieces.map((p) => p.w + 2));
@@ -356,7 +356,7 @@ function pack(pieces: Piece[], maxW = 380, gap = 4): { body: string; w: number; 
   const items: AssemblyItem[] = [];
   for (const p of pieces) {
     if (x > 1 && x + p.w > limit) { x = 1; y += rowH + gap; rowH = 0; }
-    body += p.draw(x, y);
+    body += p.draw(x, y, p.grow);
     items.push({ x: r2(x), y: r2(y), w: r2(p.w), h: r2(p.h), place: p.place ?? null });
     x += p.w + gap;
     rowH = Math.max(rowH, p.h);
@@ -506,16 +506,47 @@ const dedupe = (pts: Pt[]) => pts.filter((p, i) => i === 0 || Math.abs(p[0] - pt
 /** Panneau à encoches, bords décrits par tronçons (haut, droite, bas, gauche ; sens horaire). */
 function segPanel(w: number, h: number, t: number, edges: [Seg[], Seg[], Seg[], Seg[]], extra?: (x: number, y: number) => string): Piece {
   return {
-    w: w + 2 * t, h: h + 2 * t,
-    draw: (x0, y0) => {
+    w: w + 2 * t, h: h + 2 * t, finger: true,
+    draw: (x0, y0, grow = 0) => {
       const x = x0 + t, y = y0 + t;
       const c: Pt[] = [[x, y], [x + w, y], [x + w, y + h], [x, y + h]];
       const pts: Pt[] = [];
       for (let k = 0; k < 4; k++) pts.push(...segEdge(c[k], c[(k + 1) % 4], edges[k], t));
-      return line(poly(dedupe(pts))) + (extra ? extra(x, y) : "");
+      const ring = dedupe(pts).filter((q, i, a) => i < a.length - 1 || Math.hypot(q[0] - a[0][0], q[1] - a[0][1]) > 1e-6);
+      return line(poly(grow ? grown(ring, grow) : ring)) + (extra ? extra(x, y) : "");
     },
   };
 }
+
+/**
+ * Contour décalé de `d` mm vers l'extérieur (angles vifs). Le laser brûle la moitié du trait de chaque côté de la ligne :
+ * dessiné grossi de trait / 2, le contour retombe sur sa cote une fois découpé.
+ */
+export function grown(ring: Pt[], d: number): Pt[] {
+  const n = ring.length;
+  let a2 = 0;
+  for (let i = 0; i < n; i++) a2 += ring[i][0] * ring[(i + 1) % n][1] - ring[(i + 1) % n][0] * ring[i][1];
+  const s = a2 > 0 ? 1 : -1;
+  const normal = (p: Pt, q: Pt): Pt => {
+    const L = Math.hypot(q[0] - p[0], q[1] - p[1]) || 1;
+    return [(s * (q[1] - p[1])) / L, (-s * (q[0] - p[0])) / L];
+  };
+  return ring.map((p, i) => {
+    const n1 = normal(ring[(i - 1 + n) % n], p), n2 = normal(p, ring[(i + 1) % n]);
+    const k = d / Math.max(0.2, 1 + n1[0] * n2[0] + n1[1] * n2[1]);
+    return [p[0] + (n1[0] + n2[0]) * k, p[1] + (n1[1] + n2[1]) * k] as Pt;
+  });
+}
+
+/**
+ * Créneaux à la cote une fois découpés : chaque panneau à encoches est dessiné grossi de trait / 2 (ce que le laser
+ * brûle de chaque côté), plus serrage / 4 pour que créneau et encoche se serrent de `serrage` mm. Les autres pièces
+ * (couvercles, rails, bouchons) gardent leur dessin : elles ont leur propre jeu.
+ */
+const withKerf = (pieces: Piece[], p: Record<string, number>): Piece[] => {
+  const d = Math.max(0, (p.trait ?? 0) / 2 + (p.serrage ?? 0) / 4);
+  return d ? pieces.map((pc) => (pc.finger ? { ...pc, grow: d } : pc)) : pieces;
+};
 /** Panneau à encoches simple : `tabs` (haut, droite, bas, gauche) = +1 dents, −1 creux, 0 lisse. */
 const fingerPanel = (w: number, h: number, nw: number, nh: number, t: number, tabs: [number, number, number, number], extra?: (x: number, y: number) => string): Piece =>
   segPanel(w, h, t, [[{ len: w, n: nw, out: tabs[0] }], [{ len: h, n: nh, out: tabs[1] }], [{ len: w, n: nw, out: tabs[2] }], [{ len: h, n: nh, out: tabs[3] }]], extra);
@@ -573,7 +604,7 @@ function hingeBox(p: Record<string, number>): Pattern {
       line(`M${f(x)} ${f(y + LD + flex)} H${f(x + 2)} M${f(x + LW - 2)} ${f(y + LD + flex)} H${f(x + LW)}`, MARK) +
       face(topDec, rectZone(x + 3, y + 3, LW - 6, LD - 6), p.motif, x + LW / 2, y + LD / 2, Math.min(LW, LD) * 0.45),
   });
-  return packed(pieces,
+  return packed(withKerf(pieces, p),
     [`Couvercle d'une seule pièce : dessus ${f(LW)} × ${f(LD)} mm, charnière ${f(flex)} mm, patte ${f(band)} mm (repères bleus à la jonction).`, "Boîte ouverte : fond, deux façades, deux côtés."],
     [THICK, "Ordre : montez d'abord la boîte ouverte (fond, façades, côtés) et laissez sécher. " + GLUE_WOOD,
       "Charnière : le fil du bois doit être perpendiculaire aux fentes (il court dans le sens du pliage), sinon les ponts cassent. Pliez-la à la main plusieurs fois avant de coller, sans forcer à froid ; un peu de vapeur ou un chiffon humide l'assouplit.",
@@ -612,7 +643,7 @@ function slideBox(p: Record<string, number>): Pattern {
       face(topDec, rectZone(x + 2.5, y + 2.5, lidW - 5, lidL - 5), p.motif, x + lidW / 2, y + lidL * 0.45, Math.min(lidW, lidL) * 0.45, [roundRectPolygon(x + lidW / 2 - 11, y + lidL - 12.5, 22, 11, 4) as Pt[]]),
     place: placeAt(0, [-lidW / 2, H - t / 2, -D / 2], "+x", "-z", [0, 0]),
   });
-  return packed(pieces,
+  return packed(withKerf(pieces, p),
     [`Couvercle ${f(lidW)} × ${f(lidL)} mm, façade basse de ${f(H - t)} mm : le couvercle glisse par-dessus.`, "2 rails (sous le couvercle) et 2 rebords (au-dessus) à coller sur les côtés."],
     [THICK, "Ordre : fond, dos, façade basse, puis les deux côtés (symétriques, face gravée dehors : la partie lisse en haut va vers l'avant). " + GLUE_WOOD,
       "Rails : collez-les à l'intérieur des côtés, sous le couvercle, avec le couvercle en place comme gabarit et une feuille de papier dessus pour garder du jeu.",
@@ -636,7 +667,7 @@ function lidBox(p: Record<string, number>): Pattern {
   const iw = W - 2 * j, id = D - 2 * j;
   pieces.push({ w: iw, h: id, draw: (x, y) => line(roundRect(x, y, iw, id, 0.5)), place: placeAt(0, [-iw / 2, H - t / 2, -id / 2], "+x", "-z", [0, 0]) });
   if (p.bouton) pieces.push({ w: 22, h: 22, draw: (x, y) => circle(x + 11, y + 11, 10) + circle(x + 11, y + 11, 7, MARK), place: placeAt(0, [-11, H + 1.5 * t, -11], "+x", "-z", [0, 0]) });
-  return packed(pieces, [`Dessus ${f(TW)} × ${f(TD)} mm, bouchon ${f(iw)} × ${f(id)} mm (jeu ${f(j)} mm par côté) qui entre dans la boîte.`],
+  return packed(withKerf(pieces, p), [`Dessus ${f(TW)} × ${f(TD)} mm, bouchon ${f(iw)} × ${f(id)} mm (jeu ${f(j)} mm par côté) qui entre dans la boîte.`],
     [THICK, "Ordre : boîte ouverte (fond, façades, côtés), puis le couvercle. " + GLUE_WOOD,
       "Couvercle : posez le bouchon dans la boîte, encollez son dessus, posez le dessus centré par-dessus et chargez-le d'un livre 30 min : le bouchon se cale tout seul au bon endroit.",
       "Bouton : collez-le au centre du dessus (vinylique, ou cyano pour l'acrylique).", "Si le couvercle force, poncez les chants du bouchon ; s'il flotte, baissez « Jeu » et redécoupez le bouchon, ou collez une bande de papier sur ses chants.", SAND, FINISH]);
@@ -668,13 +699,13 @@ function drawerBox(p: Record<string, number>): Pattern {
     place: placeAt(0, [-fw / 2, H - 0.5, D / 2 + t / 2], "+x", "+y", [0, 0]),
   };
   const drawer = openBox(dw, dd, dh, t, cr).map((pc) => ({ ...pc, place: moved(pc.place, [0, t, j / 2]) }));
-  return packed([
+  return packed(withKerf([
     { ...plate(), place: placeAt(t, [-W / 2, t / 2, -D / 2], "+x", "-z") },
     { ...plate(topDec ? (x, y) => face(topDec, rectZone(x + t + 1.5, y + t + 1.5, W - 2 * t - 3, D - t - 3), 0, 0, 0, 0) : undefined), place: placeAt(t, [-W / 2, H - t / 2, -D / 2], "+x", "-z") },
     { ...back, place: placeAt(t, [W / 2, H, -D / 2 - t / 2], "-x", "+y") },
     { ...sideR, place: placeAt(t, [W / 2 + t / 2, H, D / 2], "-z", "+y") },
     { ...sideL, place: placeAt(t, [-W / 2 - t / 2, H, -D / 2 - t], "+z", "+y") },
-    ...drawer, front],
+    ...drawer, front], p),
     [`Caisson intérieur ${f(W)} × ${f(D)} × ${f(H - 2 * t)} mm (extérieur ${f(W + 2 * t)} × ${f(D + t)} × ${f(H)} mm), tiroir extérieur ${f(dw + 2 * t)} × ${f(dd + 2 * t)} × ${f(dh)} mm.`,
       p.poignee ? "Façade du tiroir avec prise découpée." : "Façade du tiroir percée au centre pour un bouton à vis (Ø 4 mm)."],
     [THICK, "Caisson : fond, dos, deux côtés, puis le dessus ; l'avant reste ouvert. " + GLUE_WOOD,
@@ -1015,16 +1046,18 @@ const EP = P("epaisseur", "Épaisseur", 1, 10, 0.1, 3, "mm");
 const CRENEAU = P("creneau", "Créneau", 3, 30, 1, 8, "mm");
 const SERRAGE = P("serrage", "Serrage", 0, 0.5, 0.01, 0.05, "mm");
 const TRAIT = P("trait", "Trait (largeur de coupe)", 0, 0.4, 0.01, 0.1, "mm");
+/** Rappel des modèles qui compensent eux-mêmes le trait : ne pas le compenser une seconde fois dans les calques. */
+const TRAIT_NOTE = "Le trait du laser est déjà compensé par le réglage « Trait » : laissez « Compensation découpe » à 0 dans les calques.";
 const DIMS = (w: number, d: number, h: number) => [P("largeur", "Largeur", 20, 300, 5, w, "mm"), P("profondeur", "Profondeur", 20, 300, 5, d, "mm"), P("hauteur", "Hauteur", 10, 200, 5, h, "mm")];
 const ASSEMBLAGES: PatternDef[] = [
   { id: "boite-charniere", family: "assemblages", label: "Boîte à charnière", description: "Boîte à encoches dont le couvercle d'une pièce se plie grâce à une charnière vivante (fentes souples).", build: hingeBox,
-    params: [...DIMS(80, 50, 40), EP, CRENEAU, P("pas", "Écart des fentes", 0.8, 4, 0.1, 1.5, "mm"), P("pont", "Ponts", 1.5, 8, 0.5, 3, "mm"), MOTIF, ...DECOR_BOITE] },
+    params: [...DIMS(80, 50, 40), EP, CRENEAU, TRAIT, SERRAGE, P("pas", "Écart des fentes", 0.8, 4, 0.1, 1.5, "mm"), P("pont", "Ponts", 1.5, 8, 0.5, 3, "mm"), MOTIF, ...DECOR_BOITE] },
   { id: "boite-coulissante", family: "assemblages", label: "Boîte à couvercle coulissant", description: "Boîte à encoches, couvercle qui glisse entre rails et rebords, encoche pour le pouce.", build: slideBox,
-    params: [...DIMS(70, 100, 40), EP, CRENEAU, MOTIF, ...DECOR_BOITE] },
+    params: [...DIMS(70, 100, 40), EP, CRENEAU, TRAIT, SERRAGE, MOTIF, ...DECOR_BOITE] },
   { id: "boite-couvercle", family: "assemblages", label: "Boîte à couvercle emboîtant", description: "Boîte à encoches et couvercle à bouchon qui s'emboîte, bouton en option.", build: lidBox,
-    params: [...DIMS(70, 70, 40), EP, CRENEAU, P("jeu", "Jeu du bouchon", 0.1, 1, 0.05, 0.25, "mm"), P("debord", "Débord du dessus", 0, 10, 0.5, 2, "mm"), C("bouton", "Bouton", OUI_NON, 1), MOTIF, ...DECOR_BOITE] },
+    params: [...DIMS(70, 70, 40), EP, CRENEAU, TRAIT, SERRAGE, P("jeu", "Jeu du bouchon", 0.1, 1, 0.05, 0.25, "mm"), P("debord", "Débord du dessus", 0, 10, 0.5, 2, "mm"), C("bouton", "Bouton", OUI_NON, 1), MOTIF, ...DECOR_BOITE] },
   { id: "boite-tiroir", family: "assemblages", label: "Boîte à tiroir", description: "Caisson à encoches ouvert à l'avant et son tiroir, façade avec prise.", build: drawerBox,
-    params: [...DIMS(90, 100, 45), EP, CRENEAU, C("poignee", "Prise", ["Trou de bouton", "Prise découpée"], 1), DECOR, { ...DECOR_OU, options: ["Parois, façade et dessus", "Parois et façade", "Dessus"] }, DECOR_ECH, DECOR_INV] },
+    params: [...DIMS(90, 100, 45), EP, CRENEAU, TRAIT, SERRAGE, C("poignee", "Prise", ["Trou de bouton", "Prise découpée"], 1), DECOR, { ...DECOR_OU, options: ["Parois, façade et dessus", "Parois et façade", "Dessus"] }, DECOR_ECH, DECOR_INV] },
   { id: "boite-polygone", family: "assemblages", label: "Boîte polygonale", description: "Boîte hexagonale (ou de 5 à 12 côtés) : parois à tenons dans un fond à mortaises, couvercle à bouchon.", build: polyBox,
     params: [P("cotes", "Côtés", 5, 12, 1, 6), P("cote", "Longueur d'un côté", 15, 150, 1, 40, "mm"), P("hauteur", "Hauteur", 10, 200, 1, 40, "mm"), EP, SERRAGE, TRAIT,
       C("couvercle", "Couvercle", ["Aucun", "Bouchon", "Fermée (collée)"], 1), MOTIF, ...DECOR_BOITE] },
@@ -1168,7 +1201,7 @@ export const PATTERNS: PatternDef[] = [
       P("case", "Case", 4, 20, 1, 8, "mm"), C("decoupe", "Découper le cadre", OUI_NON, 0)] },
   { id: "boite", family: "assemblages", label: "Boîte à encoches", description: "Six panneaux qui s'emboîtent, couvercle gravé.", build: box,
     params: [P("largeur", "Largeur", 20, 300, 5, 60, "mm"), P("profondeur", "Profondeur", 20, 300, 5, 40, "mm"), P("hauteur", "Hauteur", 10, 200, 5, 30, "mm"),
-      P("epaisseur", "Épaisseur", 1, 10, 0.1, 3, "mm"), P("creneau", "Créneau", 3, 30, 1, 8, "mm"), C("couvercle", "Couvercle", OUI_NON, 1), MOTIF, ...DECOR_BOITE] },
+      P("epaisseur", "Épaisseur", 1, 10, 0.1, 3, "mm"), P("creneau", "Créneau", 3, 30, 1, 8, "mm"), TRAIT, SERRAGE, C("couvercle", "Couvercle", OUI_NON, 1), MOTIF, ...DECOR_BOITE] },
   { id: "engrenages", family: "objets", label: "Engrenages", description: "Deux roues dentées qui engrènent, avec axe et évidements.", build: gears,
     params: [P("dents1", "Dents (grande)", 8, 80, 1, 24), P("dents2", "Dents (petite, 0 = aucune)", 0, 60, 1, 12), P("module", "Module", 1, 5, 0.5, 2, "mm"),
       P("axe", "Axe", 1, 20, 0.5, 5, "mm"), P("rayons", "Rayons (0 = plein)", 0, 8, 1, 5)] },

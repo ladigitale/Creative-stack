@@ -527,6 +527,35 @@ describe("parcours", () => {
     expect(stats.hasM3).toBe(false);
   });
 
+  it("compensation du trait : la pièce grossit, ses trous rétrécissent, même dessinés dans leur propre tracé", () => {
+    // Plaque de 40 × 20 mm, fente de 10 × 3 mm dans un second tracé, et une pièce séparée de 10 × 10 mm à côté.
+    const svg = `<svg xmlns="http://www.w3.org/2000/svg" width="80mm" height="20mm" viewBox="0 0 80 20">
+      <path d="M0 0 H40 V20 H0 Z" fill="none" stroke="#ff0000"/>
+      <path d="M15 8.5 H25 V11.5 H15 Z" fill="none" stroke="#ff0000"/>
+      <path d="M60 5 H70 V15 H60 Z" fill="none" stroke="#ff0000"/>
+    </svg>`;
+    const res = svgToGcode(svg, { ...TOOLPATH_DEFAULTS, ops: [{ color: "#ff0000", mode: "line", power: 90, speed: 300, passes: 1, interval: 0.1, kerf: 0.1 }] });
+    expect(res.error).toBeNull();
+    // Parcours de découpe : chaque contour fermé, emprise en mm.
+    const loops: { x0: number; x1: number; y0: number; y1: number }[] = [];
+    let cur: [number, number][] = [];
+    const flush = () => {
+      if (cur.length > 2) loops.push({ x0: Math.min(...cur.map((p) => p[0])), x1: Math.max(...cur.map((p) => p[0])), y0: Math.min(...cur.map((p) => p[1])), y1: Math.max(...cur.map((p) => p[1])) });
+      cur = [];
+    };
+    let x = 0, y = 0;
+    for (const l of res.lines) {
+      const mx = /X(-?[\d.]+)/.exec(l), my = /Y(-?[\d.]+)/.exec(l);
+      if (mx) x = Number(mx[1]);
+      if (my) y = Number(my[1]);
+      if (/^G0/.test(l)) { flush(); cur = [[x, y]]; } else if (/^G1/.test(l) && (mx || my)) cur.push([x, y]);
+    }
+    flush();
+    const w = (b: (typeof loops)[number]) => Math.round((b.x1 - b.x0) * 100) / 100;
+    const sizes = loops.map((b) => [w(b), Math.round((b.y1 - b.y0) * 100) / 100]).sort((a, b) => a[0] - b[0]);
+    expect(sizes).toEqual([[9.8, 2.8], [10.2, 10.2], [40.2, 20.2]]);
+  });
+
   it("respecte la taille réelle d'un SVG en millimètres et le mode stylo", () => {
     const svg = '<svg xmlns="http://www.w3.org/2000/svg" width="40mm" height="20mm" viewBox="0 0 400 200"><path d="M0 0L400 200" fill="none" stroke="#000"/></svg>';
     const res = svgToGcode(svg, { ...TOOLPATH_DEFAULTS, tool: "pen", returnHome: false });

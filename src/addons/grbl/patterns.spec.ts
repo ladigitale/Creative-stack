@@ -83,6 +83,30 @@ describe("boîtes et assemblages", () => {
     expect(getPattern("abat-jour")!.family).toBe("assemblages");
   });
 
+  it("boîtes à encoches : panneaux à créneaux grossis de trait / 2 + serrage / 4, les autres pièces inchangées", () => {
+    for (const id of ["boite", "boite-charniere", "boite-coulissante", "boite-couvercle", "boite-tiroir"]) {
+      const def = getPattern(id)!;
+      const nominal = cutPolys(def.build(patternParams(def, { trait: 0, serrage: 0 })).svg);
+      const comp = cutPolys(def.build(patternParams(def, { trait: 0.2, serrage: 0.1 })).svg);
+      expect(comp.length, id).toBe(nominal.length);
+      let grownPanels = 0;
+      nominal.forEach((a, i) => {
+        const b = comp[i];
+        expect(b.length, `${id} #${i}`).toBe(a.length);
+        const d = a.map((q, j) => [b[j][0] - q[0], b[j][1] - q[1]]);
+        if (d.every(([dx, dy]) => Math.abs(dx) < 1e-6 && Math.abs(dy) < 1e-6)) return;
+        // Angles droits : un coin bouge de 0,125 mm en x et en y, un sommet au milieu d'un bord de 0,125 mm de travers.
+        const near = (v: number) => Math.min(Math.abs(v), Math.abs(Math.abs(v) - 0.125)) < 0.006;
+        for (const [dx, dy] of d) expect(near(dx) && near(dy) && Math.hypot(dx, dy) > 0.12, `${id} #${i} ${dx} ${dy}`).toBe(true);
+        const span = (pts: [number, number][], k: 0 | 1) => Math.max(...pts.map((q) => q[k])) - Math.min(...pts.map((q) => q[k]));
+        expect(span(b, 0) - span(a, 0)).toBeCloseTo(0.25, 2);
+        expect(span(b, 1) - span(a, 1)).toBeCloseTo(0.25, 2);
+        grownPanels++;
+      });
+      expect(grownPanels, id).toBeGreaterThanOrEqual(4);
+    }
+  });
+
   it("fente = épaisseur − serrage − trait", () => {
     expect(slotWidth(3, 0.05, 0.1)).toBeCloseTo(2.85, 6);
     expect(slotWidth(0.5, 0.3, 0.3)).toBe(0.3);

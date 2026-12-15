@@ -319,6 +319,7 @@ export function planVector(doc: SvgShapes, s: ToolpathSettings): { passes: ToolP
   const groups = new Map<string, ToolPass>();
   const fillBlocks = new Map<ToolPass, ToolPath[][]>();
   let kerfSkipped = false;
+  const kerfRings = new Map<ToolPass, Ring[]>();
   const rasters = new Map<string, RasterFill>();
   for (const it of items) {
     if (it.kind === "fill" && it.op.render && s.tool !== "pen") {
@@ -347,18 +348,27 @@ export function planVector(doc: SvgShapes, s: ToolpathSettings): { passes: ToolP
       }
       continue;
     }
-    const closedRings = lines.filter((l) => l.closed && l.ring.length >= 3);
-    const points = closedRings.reduce((n, l) => n + l.ring.length, 0);
-    if (it.op.kerf !== 0 && closedRings.length) {
-      if (points > MAX_KERF_POINTS) kerfSkipped = true;
-      else {
-        // Compensation du trait : contours fermés décalés ; les traits ouverts restent tels quels.
-        for (const poly of offset(ringsToMulti(closedRings.map((l) => l.ring)), it.op.kerf)) for (const ring of poly) if (ring.length >= 3) pass.paths.push({ pts: ring, closed: true });
-        for (const l of lines) if (!(l.closed && l.ring.length >= 3)) pass.paths.push({ pts: l.ring, closed: false });
-        continue;
+    if (it.op.kerf !== 0) {
+      // Compensation du trait : les contours fermés de toute la passe sont décalés ensemble, après la boucle (un trou
+      // dessiné dans son propre tracé doit rétrécir avec sa pièce, pas grossir comme une pièce seule) ; les traits
+      // ouverts restent tels quels.
+      let rings = kerfRings.get(pass);
+      if (!rings) kerfRings.set(pass, (rings = []));
+      for (const l of lines) {
+        if (l.closed && l.ring.length >= 3) rings.push(l.ring);
+        else pass.paths.push({ pts: l.ring, closed: false });
       }
+      continue;
     }
     for (const l of lines) pass.paths.push({ pts: l.ring, closed: l.closed && l.ring.length >= 3 });
+  }
+  for (const [pass, rings] of kerfRings) {
+    if (rings.reduce((n, r) => n + r.length, 0) > MAX_KERF_POINTS) {
+      kerfSkipped = true;
+      for (const r of rings) pass.paths.push({ pts: r, closed: true });
+      continue;
+    }
+    for (const poly of offset(ringsToMulti(rings), pass.op.kerf)) for (const ring of poly) if (ring.length >= 3) pass.paths.push({ pts: ring, closed: true });
   }
   if (kerfSkipped) issues.push("compensation du trait (kerf) ignorée : forme trop détaillée");
 

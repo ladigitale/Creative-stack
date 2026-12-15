@@ -219,7 +219,7 @@ Chaque modèle publie `notes` (ce qui a été produit : nombre de pièces, cotes
 | Modèle | Paramètres |
 |---|---|
 | `grille` | `puissances`, `pmin`, `pmax`, `vitesses`, `vmin`, `vmax`, `case`, `decoupe` |
-| `boite` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `couvercle`, `motif`, décor |
+| `boite` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `trait`, `serrage`, `couvercle`, `motif`, décor |
 | `formes` | `forme` (polygone, étoile, cercle), `cotes`, `taille`, `nombre` (couronnes emboîtées), `pas`, `torsion` (polygone), `creux`, `trou` |
 | `engrenages` | `dents1`, `dents2`, `module`, `axe`, `rayons` |
 | `puzzle` | `colonnes`, `lignes`, `piece`, `coins`, `graine`, `motif` |
@@ -230,6 +230,8 @@ Chaque modèle publie `notes` (ce qui a été produit : nombre de pièces, cotes
 | `regle` | `longueur` (cm), `largeur` |
 
 `motif` : aucun, cœur, étoile, fleur, rosace (index 0 à 4).
+
+Les boîtes à encoches (`boite`, `boite-charniere`, `boite-coulissante`, `boite-couvercle`, `boite-tiroir`) dessinent chaque panneau à créneaux grossi de `trait / 2 + serrage / 4` (angles vifs) : une fois découpé, un créneau mesure sa cote + `serrage / 2` et une encoche sa cote − `serrage / 2`, d'où un serrage total de `serrage` par emboîtement. `trait` = largeur réelle du trait de coupe (mesurée : découper un carré de 20 mm, trait = 20 − cote obtenue) ; le laisser à 0 si la compensation est faite dans les opérations (`kerf`), qui vaut alors la moitié du trait.
 
 ### Décors gravés
 
@@ -275,10 +277,10 @@ Pièces rangées sans chevauchement, découpe en rouge. Les modèles à fentes o
 | Modèle | Paramètres |
 |---|---|
 | `boite` | Boîte à encoches (voir plus haut) |
-| `boite-charniere` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `pas` (écart des fentes souples), `pont`, `motif` : boîte ouverte + couvercle d'une pièce à charnière vivante, patte collée au dos |
-| `boite-coulissante` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `motif` : façade basse, 2 rails, 2 rebords, couvercle à encoche pour le pouce |
-| `boite-couvercle` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `jeu`, `debord`, `bouton`, `motif` : couvercle = dessus + bouchon collé dessous |
-| `boite-tiroir` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `poignee`, décor : caisson ouvert à l'avant (hauteur intérieure H − 2t), tiroir, façade |
+| `boite-charniere` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `trait`, `serrage`, `pas` (écart des fentes souples), `pont`, `motif` : boîte ouverte + couvercle d'une pièce à charnière vivante, patte collée au dos |
+| `boite-coulissante` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `trait`, `serrage`, `motif` : façade basse, 2 rails, 2 rebords, couvercle à encoche pour le pouce |
+| `boite-couvercle` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `trait`, `serrage`, `jeu`, `debord`, `bouton`, `motif` : couvercle = dessus + bouchon collé dessous |
+| `boite-tiroir` | `largeur`, `profondeur`, `hauteur`, `epaisseur`, `creneau`, `trait`, `serrage`, `poignee`, décor : caisson ouvert à l'avant (hauteur intérieure H − 2t), tiroir, façade |
 | `boite-polygone` | `cotes` (5 à 12), `cote`, `hauteur`, `epaisseur`, `serrage`, `trait`, `couvercle` (aucun, bouchon, fermée), `motif` : parois à tenons, fond à mortaises |
 | `croisillon` | `forme` (sapin, étoile, boule, cœur), `hauteur`, `epaisseur`, `serrage`, `trait`, `attache` : deux silhouettes à fentes croisées |
 | `polyedre` | `solide` (tétraèdre, cube, octaèdre, dodécaèdre, icosaèdre), `arete`, `epaisseur`, `serrage`, `trait`, `ajours` : faces à fentes et connecteurs en V à l'angle dièdre (un par arête) |
