@@ -42,7 +42,7 @@ function hits(solids: Solid[], p: V3): number {
 
 function boxMonde(id: string, params: Record<string, unknown>) {
   const def = getPattern(id)!;
-  const out = def.build(patternParams(def, params));
+  const out = def.build(patternParams(def, { trait: 0, serrage: 0, ...params }));
   const res = svgToMonde(out.svg, { t: Number(params.epaisseur ?? 3), mode: "monte", assembly: out.assembly });
   return { out, res: res! };
 }
