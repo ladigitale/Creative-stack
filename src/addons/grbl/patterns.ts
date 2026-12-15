@@ -951,11 +951,16 @@ function polyhedron(p: Record<string, number>): Pattern {
 
 // ─── Abat-jour en modules à fentes ────────────────────────────────────────────────────────────────────────────────
 function lampshade(p: Record<string, number>): Pattern {
-  const N = Math.round(p.modules), D = p.diametre, H = p.hauteur, t = p.epaisseur, e = p.depasse;
+  const N = Math.round(p.modules), D = p.diametre, H = p.hauteur, t = p.epaisseur;
   const theta = (2 * Math.PI) / N;
-  // Deux modules voisins se croisent à 360/N degrés : la fente doit laisser passer l'épaisseur vue en biais.
-  const sw = Math.max(0.3, t / Math.sin(theta) - p.serrage - p.trait);
-  const chord = D * Math.sin(Math.PI / N), Lm = chord + 2 * e;
+  // Deux modules voisins se croisent à 360/N degrés. Une fente droite traverse toute l'épaisseur : elle doit contenir le
+  // losange où les deux plaques se croisent, long de t (1 + cos θ) / sin θ = t / tan(θ/2) le long du module.
+  const sw = Math.max(0.3, t / Math.tan(theta / 2) - p.serrage - p.trait);
+  // Au moins 4 mm de matière au-delà de la fente, au bout du module.
+  const e = Math.max(p.depasse, sw / 2 + 4);
+  // Les deux fentes d'un module ne doivent pas se rejoindre : au moins 8 mm de matière entre elles.
+  const Dm = Math.max(D, (sw + 8) / Math.sin(Math.PI / N));
+  const chord = Dm * Math.sin(Math.PI / N), Lm = chord + 2 * e;
   const depth = H / 2;
   const module: Piece = {
     w: Lm, h: H,
@@ -980,7 +985,8 @@ function lampshade(p: Record<string, number>): Pattern {
     },
   };
   return packed(Array.from({ length: N }, () => module),
-    [`${N} modules identiques de ${f(Lm)} × ${f(H)} mm ; anneau de Ø ${f(D)} mm aux croisements.`, `Fentes de ${f(sw)} mm (élargies pour le croisement à ${f(360 / N)}°), profondeur ${f(depth)} mm : la moitié du module.`],
+    [`${N} modules identiques de ${f(Lm)} × ${f(H)} mm ; anneau de Ø ${f(Dm)} mm aux croisements${Dm > D + 0.01 ? " (agrandi au minimum possible pour ce nombre de modules et cette épaisseur)" : ""}.`, `Fentes de ${f(sw)} mm (élargies pour le croisement à ${f(360 / N)}°), profondeur ${f(depth)} mm : la moitié du module.`,
+      ...(e > p.depasse + 0.01 ? [`Dépassement porté à ${f(e)} mm pour garder de la matière au-delà des fentes.`] : [])],
     [THICK, SLOT_FIT, "Assemblage : chaque module a une fente en haut à gauche et une en bas à droite. Engagez la fente basse d'un module dans la fente haute du suivant, toujours dans le même sens, jusqu'à fermer l'anneau ; le dernier croisement se fait en écartant légèrement l'anneau.",
       "Pas de colle si l'emboîtement tient : l'abat-jour se range à plat. Pour le figer, une goutte de cyanoacrylate (ou de vinylique sur le bois) à chaque croisement, par l'intérieur.",
       "Suspension : un kit de suspension avec anneau porte-abat-jour (ou trois fils de nylon noués dans des trous percés en haut des modules), la douille centrée.",
