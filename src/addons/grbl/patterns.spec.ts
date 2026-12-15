@@ -136,8 +136,35 @@ describe("boîtes et assemblages", () => {
     const deep = m.filter((q) => Math.abs(q[1] - y0 - 60) < 1e-6);
     expect(deep.length).toBe(4); // fond de la fente haute et de la fente basse
     const xsTop = deep.map((q) => q[0]).sort((a, b) => a - b);
-    expect(xsTop[1] - xsTop[0]).toBeCloseTo(3 / Math.sin(Math.PI / 6), 1);
+    // Croisement à 30° : le losange commun aux deux plaques mesure t / tan(15°) le long du module.
+    expect(xsTop[1] - xsTop[0]).toBeCloseTo(3 / Math.tan(Math.PI / 12), 1);
     expect(out.notes.join(" ")).toContain("12 modules");
+  });
+
+  it("abat-jour : deux modules voisins se croisent sans se toucher hors des fentes, matière au bout", () => {
+    const def = getPattern("abat-jour")!;
+    for (const N of [6, 8, 12, 18, 24]) for (const t of [1, 3, 5]) {
+      const out = def.build(patternParams(def, { modules: N, diametre: 200, hauteur: 120, epaisseur: t, depasse: 5, serrage: 0, trait: 0, ajours: 0 }));
+      const m = cutPolys(out.svg)[0];
+      const xs = m.map((q) => q[0]), y0 = Math.min(...m.map((q) => q[1]));
+      const x0 = Math.min(...xs), x1 = Math.max(...xs);
+      // Fonds des deux fentes (même hauteur, H/2) : les deux plus petits x sont la fente de gauche.
+      const top = m.filter((q) => Math.abs(q[1] - y0 - 60) < 1e-6).map((q) => q[0]).sort((a, b) => a - b);
+      expect(top.length).toBe(4);
+      expect(top[2] - top[1], `N=${N} t=${t} matière entre les fentes`).toBeGreaterThanOrEqual(8 - 0.01);
+      expect(x1 - top[3], `N=${N} t=${t} matière au bout droit`).toBeGreaterThanOrEqual(4 - 0.01);
+      const sw = top[1] - top[0], slotMid = (top[0] + top[1]) / 2;
+      // Losange commun : |y| ≤ t/2 et |−x sin θ + y cos θ| ≤ t/2 ; son étendue en x doit tenir dans la fente.
+      const th = (2 * Math.PI) / N;
+      let need = 0;
+      for (let k = 0; k <= 100; k++) {
+        const y = -t / 2 + (t * k) / 100;
+        need = Math.max(need, Math.abs((y * Math.cos(th) + t / 2) / Math.sin(th)), Math.abs((y * Math.cos(th) - t / 2) / Math.sin(th)));
+      }
+      expect(sw / 2, `N=${N} t=${t}`).toBeGreaterThanOrEqual(need - 0.01); // SVG arrondi au centième
+      expect(top[0] - x0, `N=${N} t=${t} matière au bout`).toBeGreaterThanOrEqual(4 - 0.01);
+      expect(slotMid - x0).toBeGreaterThan(0);
+    }
   });
 
   it("polyèdre : une face par face du solide, un connecteur par arête", () => {
