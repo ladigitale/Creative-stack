@@ -1,4 +1,4 @@
-# Addon `capture` — fabriquer un jeu de photos dans le navigateur
+# Addon `capture` — fabriquer un jeu de photos dans le navigateur (caméra ou vidéo)
 
 `sonic-capture-set` garde les photos prises dans la page avec ce qui en fait un **jeu de données** : orientation du téléphone, position (si on la demande), netteté, étiquette ou autres champs saisis. Il guide le tour d'un objet et exporte une archive ZIP prête pour l'entraînement d'un modèle (Hugging Face) ou pour la photogrammétrie (COLMAP, nerfstudio, Gaussian splats). Rien n'est envoyé nulle part : l'archive se télécharge.
 
@@ -15,6 +15,26 @@
 - La photo est **copiée** tout de suite : la caméra peut libérer ses anciennes prises (`max-snapshots`).
 - `meta-from` : champs ajoutés à chaque photo, figés au moment de la prise (`{ "label": "chat", "objet": "vase" }` ; textes ≤ 200 caractères, nombres, booléens, 16 clés). `label-key` (défaut `label`) range l'export en sous-dossiers : c'est la classe d'un jeu de classification.
 - `orientation-from` (état de `sonic-orientation`) : `heading` (cap, d'après alpha), `pitch` (beta : 90 = téléphone vertical), `roll` (gamma). `geo-from` (état de `sonic-geolocation`) ajoute latitude, longitude et précision : seulement si l'artefact en a besoin.
+
+## Partir d'une vidéo
+
+`sonic-video-frames` tire d'une vidéo les images qui font un bon jeu pour la photogrammétrie : on filme en tournant lentement autour de l'objet (ou en traversant la pièce) au lieu de prendre 100 photos.
+
+```json
+{ "tagName": "sonic-file-open", "attributes": { "accept": "video/*", "ref-provider": "film" } }
+{ "tagName": "sonic-video-frames", "attributes": { "id": "decoupe", "source": "film", "auto": true, "count": "120", "frame-provider": "cadre" } }
+{ "tagName": "sonic-capture-set", "attributes": { "source": "cadre", "control": "jeuCtl", "out-data-provider": "jeu", "export-provider": "archive", "name": "salon" } }
+{ "tagName": "sonic-reconstruct", "attributes": { "id": "reco", "source": "archive", "control": "recoCtl" } }
+{ "tagName": "sonic-splat-train", "attributes": { "id": "train", "source": "recoState.dataset", "auto": true, "flip": true } }
+```
+
+- `source` : SonicMediaRef de la vidéo (`blob:` : `sonic-file-open accept="video/*"`, ou le `take-provider` d'un `sonic-media-recorder` qui filme la caméra). MP4 H.264 et WebM se lisent partout ; la vidéo HEVC d'un iPhone selon l'appareil.
+- Choix des images : `count` × `density` instants sont mesurés (netteté à 256 px, vignette 48 px), la plus nette de chaque tranche de temps est gardée ; une tranche toute floue (`min-sharpness`) est sautée, une image presque identique à la précédente (`min-change` : écart moyen sur la vignette, la caméra n'a pas bougé) est écartée. `start` / `end` (s) limitent la partie utile.
+- Les images retenues sont extraites en JPEG (`max-width`, défaut 1600 : la taille que garde le worker COLMAP) et publiées **une à une** dans `frame-provider` : le `sonic-capture-set` branché dessus les copie, les nomme dans l'ordre du film (le worker apparie alors les images voisines, ce qui va vite) et fait l'archive.
+- `control` : `{ "extract": n, "stop": n, "clear": n }` ; `auto` extrait dès qu'une vidéo arrive.
+- État (`<id>State` ou `out-data-provider`) : `status` (`idle`, `loading`, `scanning`, `extracting`, `done`, `stopped`, `error`), `error`, `progress` (0..1), `video` (`name`, `duration`, `width`, `height`), `candidates`, `scanned`, `picked`, `blurry` (tranches floues sautées), `still` (images sans mouvement écartées), `extracted`, `frames` (`url`, `name`, `t`, `sharpness`), `last`.
+
+Bien filmer : lentement (une pleine rotation en 30 à 60 s), lumière égale, sans zoom ni changement d'exposition ; 30 s à 2 min suffisent. `sonic-reconstruct` accepte 200 images au plus : garder `count` en dessous.
 
 ## Qualité
 

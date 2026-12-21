@@ -1,8 +1,8 @@
 {
   "$schema": "../../../schemas/addon-manifest.schema.json",
   "id": "capture",
-  "label": "Jeux de photos (datasets) pris dans le navigateur",
-  "description": "Fabrique un jeu de photos dans la page : chaque photo de la caméra (ou image ouverte) est gardée avec l'orientation du téléphone, la position si demandée, une mesure de netteté et des champs saisis (étiquette…), guide le tour d'un objet (couverture par cap et inclinaison, prise automatique tous les N degrés) et exporte une archive ZIP prête pour Hugging Face (imagefolder + metadata.jsonl) ou la photogrammétrie (COLMAP, nerfstudio). Rien ne quitte le navigateur",
+  "label": "Jeux de photos (datasets) pris dans le navigateur, depuis la caméra ou une vidéo",
+  "description": "Fabrique un jeu de photos dans la page : chaque photo de la caméra (ou image ouverte) est gardée avec l'orientation du téléphone, la position si demandée, une mesure de netteté et des champs saisis (étiquette…), guide le tour d'un objet (couverture par cap et inclinaison, prise automatique tous les N degrés) et exporte une archive ZIP prête pour Hugging Face (imagefolder + metadata.jsonl) ou la photogrammétrie (COLMAP, nerfstudio). sonic-video-frames tire d'une vidéo (ouverte ou filmée) les images les plus nettes, sans doublons, pour le même jeu. Rien ne quitte le navigateur",
   "status": "experimental",
   "enabledByDefault": true,
   "requires": [],
@@ -84,6 +84,68 @@
         "export-provider": {
           "type": "string",
           "description": "Reçoit l'archive {url, name, mime} à chaque export"
+        }
+      }
+    },
+    {
+      "name": "sonic-video-frames",
+      "description": "Images d'une vidéo pour la photogrammétrie (Gaussian splats) : source = DP d'un SonicMediaRef vidéo blob: (sonic-file-open accept=\"video/*\", take-provider d'un sonic-media-recorder qui filme la caméra) ; parcourt la vidéo, garde la plus nette des images de chaque tranche de temps (count images, density candidats mesurés par image), écarte les tranches floues (min-sharpness) et les quasi-doublons quand la caméra ne bouge pas (min-change), puis extrait chaque image retenue en JPEG (max-width, défaut 1600) et la publie tour à tour dans frame-provider : brancher source d'un sonic-capture-set sur ce DP (frame-provider=\"cadre\" puis sonic-capture-set source=\"cadre\"), dont l'export va à sonic-reconstruct puis sonic-splat-train. control {extract: n, stop: n, clear: n} ou auto (extrait dès qu'une vidéo arrive) ; start / end (s) limitent la partie utile. État <id>State (ou out-data-provider) {status idle|loading|scanning|extracting|done|stopped|error, error, progress 0..1, video {name, duration, width, height}, candidates, scanned, picked, blurry (tranches floues sautées), still (images sans mouvement écartées), extracted, frames [{url, name, t, sharpness, width, height}], last, runs}. Vidéo lue par le navigateur : MP4 H.264 ou WebM partout, HEVC (iPhone) selon l'appareil",
+      "props": {
+        "source": {
+          "type": "string",
+          "description": "DP (chemin pointé) du SonicMediaRef de la vidéo (url blob:) ; chaque nouvelle url remplace la vidéo courante"
+        },
+        "control": {
+          "type": "string",
+          "description": "DP {extract: n, stop: n, clear: n} (compteurs)"
+        },
+        "auto": {
+          "type": "boolean",
+          "description": "Extrait dès qu'une nouvelle vidéo arrive"
+        },
+        "count": {
+          "type": "number",
+          "description": "Images voulues (8 à 300, défaut 120 ; sonic-reconstruct en prend 200 au plus)"
+        },
+        "density": {
+          "type": "number",
+          "description": "Candidats mesurés par image voulue (1 à 8, défaut 3) : plus, c'est plus net mais plus long"
+        },
+        "min-sharpness": {
+          "type": "number",
+          "description": "Netteté minimale (variance du laplacien à 256 px, défaut 40 ; 0 : garde tout)"
+        },
+        "min-change": {
+          "type": "number",
+          "description": "Écart moyen minimal avec l'image précédente (0..255, défaut 3 ; 0 : garde les images sans mouvement)"
+        },
+        "max-width": {
+          "type": "number",
+          "description": "Largeur maximale des images extraites (défaut 1600, 160 à 3840)"
+        },
+        "quality": {
+          "type": "number",
+          "description": "Qualité JPEG (0.5 à 1, défaut 0.92)"
+        },
+        "start": {
+          "type": "number",
+          "description": "Début de la partie utile (s, défaut 0)"
+        },
+        "end": {
+          "type": "number",
+          "description": "Fin de la partie utile (s ; 0 : fin de la vidéo)"
+        },
+        "name": {
+          "type": "string",
+          "description": "Préfixe des noms d'images (défaut : nom du fichier vidéo)"
+        },
+        "frame-provider": {
+          "type": "string",
+          "description": "DP où chaque image extraite est publiée tour à tour (SonicMediaRef {url, name, mime, width, height, t}) : la source d'un sonic-capture-set"
+        },
+        "out-data-provider": {
+          "type": "string",
+          "description": "État (défaut <id>State)"
         }
       }
     }
