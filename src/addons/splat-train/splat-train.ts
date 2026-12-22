@@ -45,6 +45,30 @@ const PUBLISH_MS = 250;
 export const STALL_MS = 180_000;
 const CRASH = "le moteur Brush s’est arrêté : carte graphique ou navigateur incompatible (essayez Chrome ou Edge à jour sur ordinateur)";
 
+/**
+ * Tampons de stockage par étage de calcul que demande Brush : le noyau `project_forward` en lie 11, plus le
+ * tampon de métadonnées de CubeCL. En dessous (WebGPU logiciel, certains GPU mobiles), le moteur plante à la
+ * première itération, après avoir téléchargé ses 8 Mo.
+ */
+export const BRUSH_STORAGE_BUFFERS = 12;
+
+type GpuLike = { requestAdapter?: () => Promise<{ limits?: { maxStorageBuffersPerShaderStage?: number } } | null> };
+
+/** Vérifie que le GPU peut faire tourner Brush ; renvoie la raison du refus, ou null. */
+export async function gpuProblem(gpu: unknown): Promise<string | null> {
+  const g = gpu as GpuLike | undefined | null;
+  if (!g) return "WebGPU indisponible : Chrome ou Edge récent sur ordinateur, ou Chrome Android";
+  if (typeof g.requestAdapter !== "function") return null;
+  let adapter: Awaited<ReturnType<NonNullable<GpuLike["requestAdapter"]>>>;
+  try { adapter = await g.requestAdapter(); } catch { adapter = null; }
+  if (!adapter) return "aucune carte graphique WebGPU utilisable : mettez à jour le navigateur ou les pilotes, ou essayez sur un autre appareil";
+  const buffers = Number(adapter.limits?.maxStorageBuffersPerShaderStage);
+  if (Number.isFinite(buffers) && buffers < BRUSH_STORAGE_BUFFERS) {
+    return `carte graphique trop limitée pour l’entraînement (${buffers} tampons de calcul sur ${BRUSH_STORAGE_BUFFERS} requis) : essayez sur un ordinateur avec Chrome ou Edge à jour`;
+  }
+  return null;
+}
+
 function clampInt(v: unknown, [min, max]: readonly [number, number], fallback: number): number {
   const n = Math.round(Number(v));
   return Number.isFinite(n) ? Math.min(max, Math.max(min, n)) : fallback;
@@ -117,6 +141,8 @@ export class SonicSplatTrain extends LitElement {
   private paused = false;
   private resume: (() => void) | null = null;
   private run = 0;
+  /** Vérification du GPU en cours : un arrêt ou un nouveau départ pendant l'attente l'annule. */
+  private checks = 0;
   private training: TrainingLike | null = null;
   private app: BrushAppLike | null = null;
   private kinds: Record<number, string> = {};
@@ -192,8 +218,12 @@ export class SonicSplatTrain extends LitElement {
   /** Lance (ou relance) un entraînement sur la source courante. */
   async start(): Promise<void> {
     if (!this.url) { this.fail("aucun jeu à entraîner : attendre la fin de la reconstruction"); return; }
-    if (!(globalThis.navigator as Navigator & { gpu?: unknown } | undefined)?.gpu) {
-      this.state = { ...emptyTrainState(), status: "unsupported", error: "WebGPU indisponible : Chrome ou Edge récent sur ordinateur, ou Chrome Android" };
+    const asked = ++this.checks;
+    const problem = await gpuProblem((globalThis.navigator as Navigator & { gpu?: unknown } | undefined)?.gpu);
+    if (asked !== this.checks) return;
+    if (problem) {
+      this.stop(false);
+      this.state = { ...emptyTrainState(), status: "unsupported", error: problem };
       this.publish(true);
       return;
     }
@@ -354,6 +384,7 @@ export class SonicSplatTrain extends LitElement {
   stop(publish: boolean): void {
     const wasRunning = this.training !== null || this.state.status === "loading";
     this.run++;
+    this.checks++;
     this.paused = false;
     if (this.resume) { const r = this.resume; this.resume = null; r(); }
     const t = this.training;
