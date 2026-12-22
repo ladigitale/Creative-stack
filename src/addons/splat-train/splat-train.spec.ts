@@ -1,7 +1,7 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import "./splat-train";
-import { brushConfig, datasetUrl, type SonicSplatTrain, type SplatTrainState } from "./splat-train";
+import { brushConfig, datasetUrl, gpuProblem, type SonicSplatTrain, type SplatTrainState } from "./splat-train";
 import type { BrushModule, BrushMessageLike } from "./brush";
 
 const KIND = { NewProcess: 0, StartLoading: 1, SplatsUpdated: 2, DatasetLoaded: 3, TrainStep: 4, RefineStep: 5, EvalResult: 6, DoneTraining: 7, DoneLoading: 8, Warning: 9 };
@@ -60,7 +60,7 @@ describe("réglages", () => {
 
 describe("sonic-splat-train", () => {
   beforeEach(() => {
-    vi.stubGlobal("navigator", { ...navigator, gpu: {} });
+    vi.stubGlobal("navigator", { ...navigator, gpu: { requestAdapter: async () => ({ limits: { maxStorageBuffersPerShaderStage: 16 } }) } });
     let n = 0;
     URL.createObjectURL = vi.fn(() => `blob:ply-${++n}`) as typeof URL.createObjectURL;
     URL.revokeObjectURL = vi.fn();
@@ -161,6 +161,25 @@ describe("sonic-splat-train", () => {
     const { el: el4 } = mount({ id: "t4" });
     await el4.start();
     expect(state("t4State")).toMatchObject({ status: "error", error: expect.stringContaining("aucun jeu") });
+  });
+
+  it("refuse un GPU trop limité avant de télécharger le moteur", async () => {
+    vi.stubGlobal("navigator", { ...navigator, gpu: { requestAdapter: async () => ({ limits: { maxStorageBuffersPerShaderStage: 10 } }) } });
+    set("reco7", { url: "https://api.test/r7/dataset.zip" });
+    const { el, brush } = mount({ id: "t7", source: "reco7" });
+    await el.start();
+    expect(state("t7State")).toMatchObject({ status: "unsupported", error: expect.stringContaining("10 tampons de calcul sur 12") });
+    expect(brush.seen.inits).toBe(0);
+    expect(brush.seen.config).toBeNull();
+  });
+
+  it("vérifie l'adaptateur WebGPU", async () => {
+    expect(await gpuProblem(undefined)).toContain("WebGPU");
+    expect(await gpuProblem({ requestAdapter: async () => null })).toContain("aucune carte graphique");
+    expect(await gpuProblem({ requestAdapter: async () => { throw new Error("x"); } })).toContain("aucune carte graphique");
+    expect(await gpuProblem({ requestAdapter: async () => ({ limits: { maxStorageBuffersPerShaderStage: 8 } }) })).toContain("8 tampons");
+    expect(await gpuProblem({ requestAdapter: async () => ({ limits: { maxStorageBuffersPerShaderStage: 12 } }) })).toBeNull();
+    expect(await gpuProblem({ requestAdapter: async () => ({}) })).toBeNull();
   });
 
   it("met en pause et reprend", async () => {

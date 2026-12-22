@@ -29,13 +29,13 @@ Entrée : un jeu COLMAP en ZIP (`images/` + `sparse/0/*.bin`), typiquement le `d
 
 `{ status, phase, error, engine, iter, total, progress, splats, psnr, ssim, views, elapsedMs, stepsPerSecond, previews, asset, ply, bytes }`
 
-- `status` : `idle`, `unsupported` (pas de WebGPU), `loading` (`phase` : `moteur` puis `donnees`), `training`, `paused`, `done`, `stopped`, `error`.
+- `status` : `idle`, `unsupported` (pas de WebGPU, ou carte graphique trop limitée ; la raison est dans `error`), `loading` (`phase` : `moteur` puis `donnees`), `training`, `paused`, `done`, `stopped`, `error`.
 - `engine` : téléchargement du moteur (0..1), une fois par page.
 - `asset` : `{kind: "splat", format: "ply", url, name}` à donner à `sonic-3d` ; `ply` : `{url, name, mime}` pour `sonic-media-download`.
 
 ## Navigateurs
 
-WebGPU : Chrome et Edge récents sur ordinateur, Chrome Android récent. Ailleurs `status` vaut `unsupported` : prévoir un message (`sonic-if`). Comptez quelques minutes pour 3 000 itérations sur un ordinateur portable ; la mémoire graphique limite le nombre de splats.
+WebGPU : Chrome et Edge récents sur ordinateur, Chrome Android récent. Ailleurs `status` vaut `unsupported` : prévoir un message (`sonic-if`, ou un `sonic-notify` sur `error`). Avant de télécharger le moteur, le composant vérifie que l'adaptateur WebGPU offre au moins 12 tampons de stockage par étage de calcul (`maxStorageBuffersPerShaderStage`, ce que demande Brush) : WebGPU logiciel et certains GPU mobiles n'en ont que 8 ou 10. Comptez quelques minutes pour 3 000 itérations sur un ordinateur portable ; la mémoire graphique limite le nombre de splats.
 
 ## Moteur
 
