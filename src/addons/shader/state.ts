@@ -29,7 +29,57 @@ export type SonicShaderState = {
   playing: boolean;
   /** Dernier enregistrement (`control.save`) : PNG à brancher sur `sonic-media-download source="…last"`. */
   last?: { url: string; mime: string; width: number; height: number; size: number } | null;
+  /** Dernière lecture de valeurs (`control.read`, zone `read-region`). */
+  read?: ShaderReadValues | null;
 };
+
+/** Rectangle de texels d'une passe (origine en bas à gauche, repère de `gl_FragCoord`). */
+export type ShaderReadZone = { pass: ShaderPassId; x: number; y: number; width: number; height: number };
+
+/**
+ * Valeurs lues, sans arrondi, une entrée par zone demandée : `values[(y * width + x) * 4 + canal]`, ligne 0 en bas.
+ * Buffers flottants : float32 tel quel (`null` si non fini) ; sinon octets ramenés à 0…1.
+ */
+export type ShaderReadValues = {
+  /** Numéro de lecture : change à chaque demande, même si les valeurs sont identiques. */
+  seq: number;
+  zones: (ShaderReadZone & { values: (number | null)[] })[];
+};
+
+/** Nombre maximal de texels d'une lecture (4 valeurs chacun). */
+export const READ_MAX_TEXELS = 65536;
+
+const READ_PASSES: Record<string, ShaderPassId> = {
+  image: "image",
+  "buffer-a": "bufferA",
+  "buffer-b": "bufferB",
+  "buffer-c": "bufferC",
+  "buffer-d": "bufferD",
+};
+
+/** Nombre maximal de zones d'une lecture. */
+export const READ_MAX_ZONES = 64;
+
+/**
+ * `read-region="buffer-a 0 0 8 32; buffer-a 9 0 8 32"` : zones « passe x y largeur hauteur » en texels, séparées
+ * par `;`. `null` si une zone est invalide ou si l'ensemble est trop grand.
+ */
+export function parseReadRegion(raw: string): ShaderReadZone[] | null {
+  const parts = raw.split(";").map((p) => p.trim()).filter(Boolean);
+  if (!parts.length || parts.length > READ_MAX_ZONES) return null;
+  const zones: ShaderReadZone[] = [];
+  let texels = 0;
+  for (const part of parts) {
+    const [name, ...rest] = part.split(/[\s,]+/);
+    const pass = READ_PASSES[name.toLowerCase()];
+    const [x, y, width, height] = rest.map(Number);
+    if (!pass || rest.length !== 4 || ![x, y, width, height].every(Number.isInteger)) return null;
+    if (x < 0 || y < 0 || width < 1 || height < 1) return null;
+    texels += width * height;
+    zones.push({ pass, x, y, width, height });
+  }
+  return texels <= READ_MAX_TEXELS ? zones : null;
+}
 
 export const SHADER_STATE_KEYS = [
   "status",
@@ -67,6 +117,8 @@ export type ShaderLiveParams = Partial<Record<ShaderSourceKey, string>> & {
   dprMax?: number;
   /** Plafond d'images par seconde (0 : pas de plafond). */
   maxFps?: number;
+  /** Zones lues par `control.read` (voir `parseReadRegion`). */
+  readRegion?: string;
   bufferFormat?: ShaderBufferFormat;
   /** `uParam0…3` venus d'un second DP (par ex. le pointeur quand `dataProvider` suit le défilement). */
   param0?: number;
@@ -117,6 +169,10 @@ export function readShaderParams(v: unknown): { live: ShaderLiveParams; invalid:
     const n = typeof p[k] === "number" ? (p[k] as number) : typeof p[k] === "string" && p[k] !== "" ? Number(p[k]) : NaN;
     if (Number.isFinite(n)) live[k] = n;
     else invalid.push(k);
+  }
+  if (has("readRegion")) {
+    if (typeof p.readRegion === "string" && parseReadRegion(p.readRegion)) live.readRegion = p.readRegion;
+    else invalid.push("readRegion");
   }
   if (has("bufferFormat")) {
     const raw = String(p.bufferFormat).trim().toLowerCase();

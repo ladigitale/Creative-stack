@@ -10,7 +10,7 @@
   "components": [
     {
       "name": "sonic-shader",
-      "description": "Shader fragment Shadertoy (passes image, buffer A–D, common ; canaux image/vidéo/#id). dataProvider : param0…3 → uParam0…3 ; colors \"--sc-base-50 --sc-accent #ff0080\" → uColor0…7 (vec4, jetons du thème relus au changement de thème), canaux (string | MediaRef | texture de données {width, height, channels, nibbles|hex|data}, filtrage NEAREST, mise à jour sur place) ; params (DP) {play, playOnHover, mouse, mouseMode, mouseSpeed, hoverSpeed, dprMax, image, bufferA…D, common, bufferFormat} prioritaire sur les attributs (sources et bufferFormat recompilent) ; état {status idle|compiling|ready|error, error (passe + ligne), errors[{pass, line, column, message}], passes, activeBufferFormat, playing} dans le DP de sortie (out-data-provider, sinon dataProvider), plus time, frame, mouseX/Y, hovering, sample* (paresseux) ; render-size \"2048x2048\" ou channel0 (rendu à taille fixe, indépendante de l'affichage : post-traitement en pleine résolution, ex. bibliothèque « finition ») ; control {save: n} → PNG dans l'état last (sonic-media-download)",
+      "description": "Shader fragment Shadertoy (passes image, buffer A–D, common ; canaux image/vidéo/#id). dataProvider : param0…3 → uParam0…3 ; colors \"--sc-base-50 --sc-accent #ff0080\" → uColor0…7 (vec4, jetons du thème relus au changement de thème), canaux (string | MediaRef | texture de données {width, height, channels, nibbles|hex|data}, filtrage NEAREST, mise à jour sur place) ; params (DP) {play, playOnHover, mouse, mouseMode, mouseSpeed, hoverSpeed, dprMax, image, bufferA…D, common, bufferFormat} prioritaire sur les attributs (sources et bufferFormat recompilent) ; état {status idle|compiling|ready|error, error (passe + ligne), errors[{pass, line, column, message}], passes, activeBufferFormat, playing} dans le DP de sortie (out-data-provider, sinon dataProvider), plus time, frame, mouseX/Y, hovering, sample* (paresseux) ; render-size \"2048x2048\" ou channel0 (rendu à taille fixe, indépendante de l'affichage : post-traitement en pleine résolution, ex. bibliothèque « finition ») ; control {save: n} → PNG dans l'état last (sonic-media-download) ; control {read: n} + read-region \"buffer-a 0 0 64 32\" → valeurs exactes des zones dans l'état read {seq, zones[{pass, x, y, width, height, values}]} (poids d'un réseau appris, mesures)",
       "props": {
         "image": {
           "type": "string"
@@ -97,7 +97,12 @@
           "type": "string"
         },
         "control": {
-          "type": "string"
+          "type": "string",
+          "description": "DP de commandes à compteur {save, read}"
+        },
+        "read-region": {
+          "type": "string",
+          "description": "zones lues par control.read, séparées par « ; » : \"passe x y largeur hauteur\" en texels (passe : image, buffer-a…buffer-d ; 64 zones, 65536 texels au plus) ; aussi readRegion dans params. État read.zones[i].values : values[(y*width+x)*4+canal], ligne 0 en bas, float32 sans arrondi si le buffer est flottant ; read.seq change à chaque demande"
         }
       }
     }

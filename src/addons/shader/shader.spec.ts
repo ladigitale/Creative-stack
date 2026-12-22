@@ -199,6 +199,16 @@ describe("buildFragmentSource", () => {
     expect(src).toContain("mainImage(sonicFragColor");
     expect(src).toContain("uniform sampler2D iChannel0");
   });
+
+  it("lit les buffers flottants en highp, sans décaler les lignes", () => {
+    const code = "void mainImage(out vec4 o, in vec2 p){ o = vec4(1); }";
+    const low = buildFragmentSource("", code);
+    const high = buildFragmentSource("", code, true);
+    expect(low).toContain("precision mediump sampler2D;");
+    expect(high).toContain("precision highp sampler2D;");
+    expect(high).not.toContain("mediump");
+    expect(high.split("\n").length).toBe(low.split("\n").length);
+  });
 });
 
 describe("parseHoverParam", () => {

@@ -12,8 +12,10 @@ import {
   SHADER_IDLE,
   SHADER_STATE_KEYS,
   SOURCE_KEYS,
+  parseReadRegion,
   readShaderParams,
   type ShaderLiveParams,
+  type ShaderReadValues,
   type SonicShaderState,
 } from "./state";
 import {
@@ -412,8 +414,10 @@ export class SonicShader extends LitElement {
    * `sonic-paint`, export) ou une source nette pour `sonic-vectorize`.
    */
   @property({ type: String, attribute: "render-size" }) renderSize = "";
-  /** DP de commandes à compteur : `{ save: n }` enregistre l'image rendue en PNG dans `last` (état). */
+  /** DP de commandes à compteur : `{ save: n }` enregistre l'image rendue en PNG dans `last` (état) ; `{ read: n }` lit `read-region`. */
   @property({ type: String }) control = "";
+  /** Zones lues par `control.read` : `"buffer-a 0 0 64 32; …"` (passe, x, y, largeur, hauteur en texels). */
+  @property({ type: String, attribute: "read-region" }) readRegionSpec = "";
   /**
    * Format des buffers A–D : `rgba8` (défaut) | `rgba16f` | `rgba32f`.
    * Attribut reflété `active-buffer-format` = format réellement utilisé.
@@ -1299,18 +1303,49 @@ export class SonicShader extends LitElement {
   private renderedSize = "";
   private controlUnsub: (() => void) | null = null;
   private saveTrigger = new CounterTrigger();
+  private readTrigger = new CounterTrigger();
+  private readSeq = 0;
   private lastUrl: string | null = null;
 
   private listenControl(): void {
     this.controlUnsub?.();
     this.controlUnsub = null;
     this.saveTrigger.reset();
+    this.readTrigger.reset();
     if (!this.control) return;
     this.controlUnsub = listenDp(this.control, (v) => {
       const c = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
       // Clé absente = 0 : le premier `save: 1` déclenche bien.
       if (this.saveTrigger.feed(c.save ?? 0)) void this.save();
+      if (this.readTrigger.feed(c.read ?? 0)) this.readValues();
     });
+  }
+
+  /**
+   * Lit les valeurs exactes des zones `read-region` et les publie dans `read` (état) : poids d'un réseau, particules,
+   * mesures calculées par le shader. Retourne `null` si le shader n'est pas prêt ou une zone invalide.
+   */
+  readValues(): ShaderReadValues | null {
+    const spec = this.live.readRegion ?? this.readRegionSpec;
+    const asked = parseReadRegion(spec);
+    if (!asked) {
+      console.warn(`[sonic-shader] read-region invalide : « ${spec} »`);
+      return null;
+    }
+    if (!this.runtime || !this.ready) return null;
+    const zones: ShaderReadValues["zones"] = [];
+    for (const z of asked) {
+      const rect = this.runtime.readBufferRect(z.pass, z.x, z.y, z.width, z.height);
+      if (!rect || rect.width !== z.width || rect.height !== z.height) {
+        console.warn(`[sonic-shader] read-region hors du rendu : ${z.pass} ${z.x} ${z.y} ${z.width} ${z.height}`);
+        return null;
+      }
+      const scale = rect.data instanceof Float32Array ? 1 : 1 / 255;
+      zones.push({ ...z, values: Array.from(rect.data, (v) => (Number.isFinite(v) ? v * scale : null)) });
+    }
+    const read = { seq: ++this.readSeq, zones };
+    this.publishState({ read });
+    return read;
   }
 
   /**
@@ -1555,7 +1590,8 @@ export class SonicShader extends LitElement {
     const token = ++this.rebuildToken;
     const ownerToken = () => this.rebuildToken;
     this.errorMessage = "";
-    this.publishState({ status: "compiling", error: null, errors: [], passes: [] });
+    // Un nouveau programme rend la dernière lecture de valeurs caduque.
+    this.publishState({ status: "compiling", error: null, errors: [], passes: [], ...(this.stateValue.read ? { read: null } : {}) });
     const channels = this.collectPassChannels();
     try {
       this.syncSize();
@@ -2369,7 +2405,7 @@ export { parseColorList, parseCssColor } from "./theme-colors";
 export { describeShaderError, mapGlslLine, parseGlslInfoLog } from "./errors";
 export type { ShaderErrorItem } from "./errors";
 export { readShaderParams } from "./state";
-export type { SonicShaderState, ShaderLiveParams } from "./state";
+export type { SonicShaderState, ShaderLiveParams, ShaderReadValues } from "./state";
 export type {
   ChannelSource,
   ReleaseOffscreen,

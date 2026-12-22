@@ -447,6 +447,27 @@ Encode une source d'images avec WebCodecs (`VideoEncoder`, et `AudioEncoder` pou
 - **Non testé sur navigateur ni sur matériel réels** : encodeurs, prise de son et horloge virtuelle sont vérifiés avec des doublures (vitest, jsdom) ; le format du fichier (piste vidéo et piste Opus) est vérifié octet par octet.
 - Tout le fichier est assemblé en mémoire (taille du Segment écrite à la fin, index `Cues` pour la navigation) : rester sous `max-mb`, surtout sur mobile.
 
+
+## Exporter un réseau en ONNX (`sonic-media-download`)
+
+Une source `{ onnx: {…}, name? }` devient un fichier `.onnx` binaire, écrit dans la page. Le réseau est décrit en JSON, à calculer en JSONata (par exemple depuis les poids lus par `control.read` d'un `sonic-shader`) :
+
+```json
+{ "name": "mon-reseau", "onnx": {
+    "doc": "xy de -1 à 1 → rgb",
+    "inputs":  [{ "name": "xy",  "shape": ["N", 2] }],
+    "outputs": [{ "name": "rgb", "shape": ["N", 3] }],
+    "tensors": [{ "name": "w", "shape": [3, 2], "data": [1, 0, 0, 1, 0.5, 0.5] },
+                { "name": "b", "shape": [3], "data": [0, 0, 0] }],
+    "nodes":   [{ "op": "Gemm", "inputs": ["xy", "w", "b"], "outputs": ["z"], "attributes": { "transB": 1 } },
+                { "op": "Sigmoid", "inputs": ["z"], "outputs": ["rgb"] }] } }
+```
+
+- Entrées, sorties et poids en float32 ; `data` rangé ligne par ligne ; une dimension texte (`"N"`) est libre.
+- `nodes` dans l'ordre du calcul, avec les noms d'opérateurs ONNX. Attribut entier → `int`, décimal → `float` ; `{ "float": 1 }` force un flottant.
+- `opset` : 13 par défaut. 4 millions de poids au plus.
+- Description incohérente (taille d'un tenseur, nom inconnu, valeur non finie) : aucun fichier, la raison est en console.
+
 ## `sonic-media-download`
 
 ```json

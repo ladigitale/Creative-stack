@@ -623,7 +623,7 @@ export class ShaderToyRuntime {
     for (const pass of PASS_ORDER) {
       const code = pass === "image" ? sources.image : sources[pass as keyof ShaderSources];
       if (!code?.trim()) continue;
-      const fs = startShader(this.gl, this.gl.FRAGMENT_SHADER, buildFragmentSource(sources.common || "", code), pass);
+      const fs = startShader(this.gl, this.gl.FRAGMENT_SHADER, buildFragmentSource(sources.common || "", code, this.bufferFmt.float), pass);
       passes.push({ pass, fs, program: startProgram(this.gl, vs, fs) });
     }
     return { vs, passes };

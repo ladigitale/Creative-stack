@@ -84,9 +84,13 @@ export function buildFragmentBody(common: string, userCode: string): string {
   );
 }
 
-/** Source fragment WebGL2 native (`sonic-shader`). */
-export function buildFragmentSource(common: string, userCode: string): string {
-  return GLSL_VERSION_300 + buildFragmentBody(common, userCode);
+/**
+ * Source fragment WebGL2 native (`sonic-shader`). `highpSamplers` : textures lues en 32 bits (buffers flottants) ;
+ * en `mediump`, un GPU mobile peut arrondir à 16 bits les valeurs relues d'une image à l'autre.
+ */
+export function buildFragmentSource(common: string, userCode: string, highpSamplers = false): string {
+  const body = buildFragmentBody(common, userCode);
+  return GLSL_VERSION_300 + (highpSamplers ? body.replace("precision mediump sampler2D;", "precision highp sampler2D;") : body);
 }
 
 /** Source fragment pour Three RawShaderMaterial (GLSL3, sans #version). */
