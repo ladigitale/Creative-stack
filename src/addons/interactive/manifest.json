@@ -588,6 +588,79 @@
           "description": "raison du refus (« Créneau de Paul »)"
         }
       }
+    },
+    {
+      "name": "sonic-cables",
+      "description": "Câbles à tirer entre des modules (synthé modulaire, graphe de nœuds, chaîne d'effets) : enveloppe des éléments qui contiennent des sonic-jack du même group et dessine les liaisons lues dans le DP links ([{from: jack-id de sortie, to: jack-id d'entrée, color?}]). Glisser d'une prise à l'autre dans les deux sens, ou toucher une prise puis l'autre, ou clavier (Entrée, Suppr, Échap). Envoie au store target plug {from, to, moved?} (moved : entrée d'où le câble vient d'être débranché, à vider) ou unplug {from, to} ; le réducteur met à jour la liste, le composant ne l'écrit jamais. Une entrée sans multiple : le réducteur remplace l'ancien câble. acyclic refuse une liaison qui ferme une boucle. Styles : --sonic-cable-width, --sonic-cable-opacity",
+      "props": {
+        "group": {
+          "type": "string",
+          "description": "même valeur que les sonic-jack"
+        },
+        "links": {
+          "type": "string",
+          "description": "DP (chemin pointé accepté) de la liste [{from, to, color?}]"
+        },
+        "target": {
+          "type": "string",
+          "description": "store qui reçoit plug et unplug"
+        },
+        "acyclic": {
+          "type": "boolean",
+          "description": "refuse les boucles (module = ce qui précède le premier point de jack-id)"
+        },
+        "flow": {
+          "type": "boolean",
+          "description": "points lumineux animés de la sortie vers l'entrée"
+        },
+        "loop-label": {
+          "type": "string",
+          "description": "message du refus de boucle (défaut « Ça ferait une boucle »)"
+        },
+        "blocked-label": {
+          "type": "string",
+          "description": "message sur une prise disabled (défaut « Impossible ici »)"
+        }
+      }
+    },
+    {
+      "name": "sonic-jack",
+      "description": "Prise d'un module dans un sonic-cables du même group : kind=out (sortie) ou in (entrée). jack-id = module.prise (vcf.cutoff ; lier par ::jack-id dans une liste) ; vide : la prise garde sa place sans s'afficher. Contenu = légende courte sous la prise. Styles : --sonic-jack-width (32px), --sonic-jack-height (44px)",
+      "props": {
+        "jack-id": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "description": "in (défaut) ou out"
+        },
+        "group": {
+          "type": "string"
+        },
+        "label": {
+          "type": "string",
+          "description": "nom affiché au bout du câble et lu par les lecteurs d'écran"
+        },
+        "color": {
+          "type": "string",
+          "description": "couleur des câbles de cette sortie (défaut : une couleur stable par module)"
+        },
+        "side": {
+          "type": "string",
+          "description": "côté de sortie du câble : left, right, up, down ; sans valeur, il pend"
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "entrée qui accepte plusieurs câbles"
+        },
+        "disabled": {
+          "type": "boolean"
+        },
+        "disabled-label": {
+          "type": "string",
+          "description": "raison du refus"
+        }
+      }
     }
   ]
 }

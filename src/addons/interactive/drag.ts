@@ -93,7 +93,7 @@ function themeHost(el: Element): HTMLElement {
 }
 
 /** Premier ancêtre qui défile horizontalement ou verticalement (pour le défilement automatique près des bords). */
-function scrollParent(el: Element): HTMLElement | null {
+export function scrollParent(el: Element): HTMLElement | null {
   let n: Element | null = el.parentElement;
   while (n) {
     const s = getComputedStyle(n);
