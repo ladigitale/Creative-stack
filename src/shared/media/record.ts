@@ -34,6 +34,9 @@ export function pickMime(kind: "audio" | "video", hasAudio = true): string | nul
   return "";
 }
 
+/** Type des fichiers ONNX écrits par la page (pas de type officiel enregistré). */
+export const ONNX_MIME = "application/x-onnx";
+
 export function extensionFor(mime: string): string {
   const m = (mime || "").toLowerCase().split(";")[0].trim();
   const image = /^image\/(jpeg|png|webp|gif|avif|bmp)$/.exec(m);
@@ -54,6 +57,8 @@ export function extensionFor(mime: string): string {
   if (m === "text/csv") return "csv";
   if (m === "text/markdown") return "md";
   if (m === "text/x-gcode") return "gcode";
+  if (m === "text/x-glsl") return "glsl";
+  if (m === ONNX_MIME) return "onnx";
   // Un enregistrement sans type (MediaRecorder sans mime) reste un webm ; un type inconnu garde un fichier binaire.
   return m ? "bin" : "webm";
 }

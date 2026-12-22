@@ -4,7 +4,7 @@ import { PublisherManager } from "@supersoniks/concorde/utils";
 import { ShaderToyRuntime } from "./gl-runtime";
 import { buildFragmentSource } from "./shadertoy-prelude";
 import { describeShaderError, mapGlslLine, parseGlslInfoLog } from "./errors";
-import { readShaderParams, MAX_SOURCE_CHARS } from "./state";
+import { parseReadRegion, readShaderParams, MAX_SOURCE_CHARS } from "./state";
 import { ShaderCompileError, type ShaderSources } from "./types";
 import "./shader";
 import type { SonicShader } from "./shader";
@@ -98,6 +98,7 @@ describe("ShaderToyRuntime.setSources : erreurs de toutes les passes", () => {
     };
     const fake = Object.assign(Object.create(ShaderToyRuntime.prototype), {
       gl,
+      bufferFmt: { float: false },
       programs: new Map(),
       buffers: new Map(),
       activePasses: [] as string[],
@@ -161,6 +162,7 @@ describe("ShaderToyRuntime.setSourcesAsync : compilation parallèle", () => {
     };
     const rt = Object.assign(Object.create(ShaderToyRuntime.prototype), {
       gl,
+      bufferFmt: { float: false },
       programs: new Map(),
       buffers: new Map(),
       activePasses: [] as string[],
@@ -349,6 +351,43 @@ describe("sonic-shader : état publié et pilotage par params", () => {
     PublisherManager.get(ctl).set({ n: 1, save: 2 });
     await Promise.resolve();
     expect(calls.length).toBe(2);
+  });
+
+  it("control.read : publie les valeurs exactes de read-region, effacées à la recompilation", async () => {
+    const ctl = "shader-read-ctl", out = "shader-read-out";
+    PublisherManager.get(ctl).set({});
+    const { el, internal, rt } = mount(`control="${ctl}" out-data-provider="${out}" read-region="buffer-a 2 1 1 2"`);
+    el.image = OK_IMAGE;
+    await el.updateComplete;
+    internal.runtime = rt;
+    await internal.rebuild();
+    const asked: unknown[] = [];
+    const data = new Float32Array([0.1, -2, 3e-9, NaN, 1, 2, 3, 4]);
+    (rt as unknown as { readBufferRect: unknown }).readBufferRect = (...a: unknown[]) => {
+      asked.push(a);
+      return { x: 2, y: 1, width: 1, height: 2, data };
+    };
+    PublisherManager.get(ctl).set({ read: 1 });
+    await Promise.resolve();
+    expect(asked).toEqual([["bufferA", 2, 1, 1, 2]]);
+    const read = (PublisherManager.get(out).get() as { read: { seq: number; zones: { values: unknown[] }[] } }).read;
+    expect(read).toMatchObject({ seq: 1, zones: [{ pass: "bufferA", width: 1, height: 2 }] });
+    expect(read.zones[0].values).toEqual([Math.fround(0.1), -2, Math.fround(3e-9), null, 1, 2, 3, 4]);
+    PublisherManager.get(ctl).set({ read: 2 });
+    await Promise.resolve();
+    expect(el.stateValue.read?.seq).toBe(2);
+    await internal.rebuild();
+    expect(el.stateValue.read).toBeNull();
+  });
+
+  it("read-region : zones valides et refusées", () => {
+    expect(parseReadRegion("buffer-c 0 4 65 48")).toEqual([{ pass: "bufferC", x: 0, y: 4, width: 65, height: 48 }]);
+    expect(parseReadRegion("buffer-a 0 0 1 2; image 1 1 1 1;")?.map((z) => z.pass)).toEqual(["bufferA", "image"]);
+    expect(readShaderParams({ readRegion: "buffer-a 0 0 1 2" }).live.readRegion).toBe("buffer-a 0 0 1 2");
+    expect(readShaderParams({ readRegion: "nul" }).invalid).toEqual(["readRegion"]);
+    for (const bad of ["", "buffer-e 0 0 1 1", "buffer-a 0 0 1", "buffer-a -1 0 1 1", "buffer-a 0 0 1.5 1", "image 0 0 1024 1024", "buffer-a 0 0 1 1; x"]) {
+      expect(parseReadRegion(bad)).toBeNull();
+    }
   });
 
   it("publie idle, compiling puis ready dans le DP de sortie (sans écraser le reste)", async () => {

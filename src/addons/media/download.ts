@@ -1,7 +1,8 @@
 import { LitElement, css, html, nothing } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
 import { listenDp } from "../../shared/audio/dp";
-import { extensionFor } from "../../shared/media/record";
+import { extensionFor, ONNX_MIME } from "../../shared/media/record";
+import { encodeOnnx } from "../../shared/onnx";
 
 const tagName = "sonic-media-download";
 
@@ -9,7 +10,7 @@ const tagName = "sonic-media-download";
  * Lien de téléchargement d'un média produit dans la page (photo, prise audio, export vidéo) ou d'un texte
  * qu'elle a calculé (SVG d'un plan, G-code, CSV…).
  * `source` = chemin DP d'un SonicMediaRef (`exportState.last`, `camState.snapshot`…), d'un texte, ou d'un objet
- * `{svg}`, `{gcode}` (texte ou lignes), `{text, mime?, name?}`.
+ * `{svg}`, `{gcode}` (texte ou lignes), `{text, mime?, name?}`, `{onnx, name?}` (réseau décrit en JSON).
  * Seules les URL `blob:` sont acceptées, et les textes deviennent un fichier `blob:` créé ici : on ne télécharge
  * que ce que la page a créé, jamais une adresse venue des données.
  */
@@ -87,7 +88,9 @@ export class SonicMediaDownload extends LitElement {
   wait = false;
 
   private pendingUntil = 0;
-  private onClick = (): void => { if (this.wait) this.pendingUntil = Date.now() + 20000; };
+  /** Vrai pendant le clic du lien temporaire : il remonte jusqu'ici et ne doit pas réarmer `wait`. */
+  private selfClick = false;
+  private onClick = (): void => { if (this.wait && !this.selfClick) this.pendingUntil = Date.now() + 20000; };
 
   private seen: string | null | undefined = undefined;
 
@@ -97,6 +100,7 @@ export class SonicMediaDownload extends LitElement {
   /** URL `blob:` créée ici pour une source texte, libérée au texte suivant et au débranchement. */
   private ownUrl: string | null = null;
   private ownText: string | null = null;
+  private onnxError = "";
 
   private unsub: (() => void) | null = null;
 
@@ -127,7 +131,7 @@ export class SonicMediaDownload extends LitElement {
           const r = v as { url?: unknown; mime?: unknown; name?: unknown } | null;
           this.ref = r && typeof r === "object" && typeof r.url === "string" && /^blob:/.test(r.url)
             ? { url: r.url, mime: String(r.mime ?? ""), name: typeof r.name === "string" ? r.name : undefined }
-            : this.fromText(v);
+            : this.fromOnnx(v) ?? this.fromText(v);
           if (this.ownUrl && this.ref?.url !== this.ownUrl) this.releaseText();
           const url = this.ref?.url ?? null;
           const first = this.seen === undefined;
@@ -145,14 +149,36 @@ export class SonicMediaDownload extends LitElement {
   private fromText(v: unknown): Ref | null {
     const t = textPayload(v, this.mime);
     if (!t || typeof URL.createObjectURL !== "function") return null;
-    const key = `${t.mime}\u0000${t.text}`;
+    return { url: this.ownFile(t.text, t.mime, () => t.text), mime: t.mime, name: t.name };
+  }
+
+  /** `{onnx: {...}}` : fichier binaire encodé ici ; description invalide = pas de fichier, raison en console. */
+  private fromOnnx(v: unknown): Ref | null {
+    const o = v as { onnx?: unknown; name?: unknown } | null;
+    if (!o || typeof o !== "object" || !o.onnx || typeof o.onnx !== "object" || typeof URL.createObjectURL !== "function") return null;
+    try {
+      const url = this.ownFile(JSON.stringify(o.onnx), ONNX_MIME, () => encodeOnnx(o.onnx));
+      this.onnxError = "";
+      return { url, mime: ONNX_MIME, name: typeof o.name === "string" ? o.name : undefined };
+    } catch (e) {
+      const message = e instanceof Error ? e.message : String(e);
+      if (message !== this.onnxError) console.warn(`[sonic-media-download] ${message}`);
+      this.onnxError = message;
+      return null;
+    }
+  }
+
+  /** Fichier `blob:` d'un contenu ; le même contenu garde la même URL. */
+  private ownFile(content: string, mime: string, build: () => BlobPart): string {
+    const key = `${mime}\u0000${content}`;
     if (!this.ownUrl || this.ownText !== key) {
+      const blob = new Blob([build()], { type: mime });
       const old = this.ownUrl;
-      this.ownUrl = URL.createObjectURL(new Blob([t.text], { type: t.mime }));
+      this.ownUrl = URL.createObjectURL(blob);
       this.ownText = key;
       if (old) URL.revokeObjectURL(old);
     }
-    return { url: this.ownUrl, mime: t.mime, name: t.name };
+    return this.ownUrl;
   }
 
   /** Libère le fichier texte créé ici (source passée à autre chose, composant débranché). */
@@ -176,7 +202,9 @@ export class SonicMediaDownload extends LitElement {
     a.download = this.fileName(ref.mime, ref.name);
     a.style.display = "none";
     (this.shadowRoot ?? this).appendChild(a);
+    this.selfClick = true;
     a.click();
+    this.selfClick = false;
     a.remove();
   }
 

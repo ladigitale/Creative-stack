@@ -79,6 +79,29 @@ describe("sonic-media-download auto", () => {
     expect(clicks).toEqual(["blob:c"]);
   });
 
+  it("wait : le clic du téléchargement lui-même ne réarme pas le composant", async () => {
+    const urls: string[] = [];
+    vi.spyOn(HTMLAnchorElement.prototype, "click").mockImplementation(function (this: HTMLAnchorElement) {
+      urls.push(String(this.getAttribute("href")));
+      this.dispatchEvent(new MouseEvent("click", { bubbles: true, composed: true, cancelable: true }));
+    });
+    const el = document.createElement("sonic-media-download") as SonicMediaDownload;
+    el.setAttribute("source", "dlRearme.last");
+    el.setAttribute("wait", "");
+    const btn = document.createElement("button");
+    el.appendChild(btn);
+    document.body.appendChild(el);
+    await el.updateComplete;
+    PublisherManager.get("dlRearme").set({ last: { url: "blob:a", mime: "image/png" } });
+    await flush();
+    btn.click();
+    PublisherManager.get("dlRearme").set({ last: { url: "blob:b", mime: "image/png" } });
+    await flush();
+    PublisherManager.get("dlRearme").set({ last: { url: "blob:c", mime: "image/png" } });
+    await flush();
+    expect(urls).toEqual(["blob:b"]);
+  });
+
   it("enregistre un texte calculé par la page : SVG, G-code, texte, jamais une URL des données", async () => {
     let n = 0;
     const revoked: string[] = [];
@@ -119,6 +142,30 @@ describe("sonic-media-download auto", () => {
     await el.updateComplete;
     expect(el.shadowRoot?.querySelector("a[part=link]")).toBeNull();
     expect(revoked).toEqual(["blob:texte-1", "blob:texte-2"]);
+    el.remove();
+    Object.assign(URL, saved);
+  });
+
+  it("enregistre un réseau décrit en JSON comme fichier .onnx, rien si la description est fausse", async () => {
+    const blobs: Blob[] = [];
+    const saved = { createObjectURL: URL.createObjectURL, revokeObjectURL: URL.revokeObjectURL };
+    Object.assign(URL, { createObjectURL: (b: Blob) => `blob:onnx-${blobs.push(b)}`, revokeObjectURL: () => {} });
+    const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+    const onnx = { inputs: [{ name: "x", shape: [1] }], outputs: [{ name: "y", shape: [1] }], nodes: [{ op: "Relu", inputs: ["x"], outputs: ["y"] }] };
+    PublisherManager.get("onnxDl").set({ onnx, name: "net" });
+    const el = document.createElement("sonic-media-download") as SonicMediaDownload;
+    el.setAttribute("source", "onnxDl");
+    document.body.appendChild(el);
+    await el.updateComplete;
+    await flush();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("a[part=link]")?.getAttribute("download")).toBe("net.onnx");
+    expect(blobs[0].size).toBeGreaterThan(20);
+    PublisherManager.get("onnxDl").set({ onnx: { ...onnx, nodes: [] }, name: "net" });
+    await flush();
+    await el.updateComplete;
+    expect(el.shadowRoot?.querySelector("a[part=link]")).toBeNull();
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining("aucun nœud"));
     el.remove();
     Object.assign(URL, saved);
   });

@@ -217,6 +217,16 @@ On s'en sert pour post-traiter une image en pleine résolution (voir les shaders
 
 `control="dp.fxCtl"` : `{ save: n }` enregistre l'image rendue en PNG dans l'état, sous `last` (`{url, mime, width, height, size}`), à brancher sur `sonic-media-download source="fxState.last"`.
 
+### Relire des valeurs (`control.read`)
+
+`{ read: n }` lit les valeurs exactes des zones `read-region="buffer-a 0 0 8 32; buffer-a 9 0 8 32"` (passe, x, y, largeur, hauteur en texels, zones séparées par `;` ; 64 zones et 65 536 texels au plus ; aussi `readRegion` dans `params`) et les publie dans l'état, sous `read` : `{ seq, zones: [{ pass, x, y, width, height, values }] }`. `values[(y * width + x) * 4 + canal]`, ligne 0 **en bas** comme `gl_FragCoord`. Buffers `rgba16f` / `rgba32f` : flottants sans arrondi (`null` si non fini) ; sinon octets ramenés à 0…1. `seq` change à chaque demande ; `read` repasse à `null` quand le shader est recompilé. La lecture attend le GPU : à la demande, pas en boucle.
+
+Découper en zones plutôt qu'en JSONata : `$valeurs[$i]` y parcourt tout le tableau à chaque accès. Une matrice de 32 × 32 rangée 4 colonnes par texel se lit d'un bloc avec une zone de 8 × 32.
+
+Usage type : un réseau de neurones entraîné dans les buffers, dont les poids partent en GLSL (`{text, mime: "text/x-glsl"}`) ou en ONNX (`{onnx: {…}}`) par `sonic-media-download`.
+
+Avec des buffers flottants, les canaux sont lus en `highp` : un état relu d'une image à l'autre garde ses 32 bits, y compris sur un GPU mobile.
+
 ## État et pilotage par DataProvider
 
 **État publié** dans le DP de sortie (`out-data-provider`, sinon `dataProvider`), à chaque changement seulement (pas à chaque frame), fusionné avec le reste du DP (rien n'est écrasé) ; aussi en event `shader-state` :
@@ -242,6 +252,7 @@ Les champs `time`, `frame`, `mouseX/Y`, `hovering`, `sample*` gardent leur publi
 | `dprMax` | 0.25..4 | redimensionne le canvas |
 | `maxFps` | 0..240 | plafond d'images par seconde (0 : aucun) |
 | `image`, `bufferA`…`bufferD`, `common` | chaîne GLSL (200 000 caractères au plus) ; `image` vide = l'attribut reste en vigueur, un buffer ou `common` vide retire la passe | **recompile** ; une rafale (saisie clavier) est regroupée sur ~120 ms ; l'erreur éventuelle arrive dans `status` / `errors` et le rendu précédent s'arrête, comme avec l'attribut |
+| `readRegion` | zones de `control.read` | immédiat |
 | `bufferFormat` | `rgba8` \| `rgba16f` \| `rgba32f` | recompile |
 | `param0`…`param3` | nombre | remplace l'uniforme `uParamN` venu de l'attribut ou du `dataProvider` ; pratique pour mêler deux sources (défilement sur `dataProvider`, pointeur sur `params`) |
 
