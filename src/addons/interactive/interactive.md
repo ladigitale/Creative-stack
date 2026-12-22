@@ -270,3 +270,24 @@ $action.type = "matrix:cell"
       $exists($action.payload.paint) ? $action.payload.paint : ($action.payload.value = 0 ? 1 : 0))
   : $state
 ```
+
+## sonic-cables / sonic-jack — câbles à tirer entre des modules
+
+```html
+<sonic-cables group="synth" links="vue.cables" target="rack" acyclic flow>
+  <div>Oscillateur <sonic-jack group="synth" kind="out" jack-id="osc" label="Oscillateur"></sonic-jack></div>
+  <div>Filtre
+    <sonic-jack group="synth" kind="in" jack-id="vcf.in" label="Filtre, entrée">in</sonic-jack>
+    <sonic-jack group="synth" kind="in" jack-id="vcf.cutoff" label="Filtre, fréquence">fréq</sonic-jack>
+  </div>
+</sonic-cables>
+```
+
+- `links` : DP de la liste `[{from, to, color?}]` (`from` : `jack-id` d'une sortie, `to` : d'une entrée). Le composant la lit, ne l'écrit jamais.
+- Actions vers `target` : `plug` `{from, to, moved?}` et `unplug` `{from, to}`. `moved` : entrée que le câble vient de quitter, à vider dans la même action. Réducteur type, une liaison par entrée :
+  `$action.type="plug" ? $merge([$state, {"cables": $append($state.cables[$not(to in [$action.payload.to, $action.payload.moved])], [{"from": $action.payload.from, "to": $action.payload.to}])}])`
+- Glisser dans un sens ou dans l'autre ; depuis une entrée branchée, le câble se débranche (lâché ailleurs : déplacé ; dans le vide : `unplug`). Toucher une prise puis l'autre marche aussi. Clavier : Entrée sur chaque prise, Suppr débranche, Échap abandonne.
+- `acyclic` : refuse une boucle entre modules (partie de `jack-id` avant le premier point) et le dit au bout du câble.
+- `jack-id` vide : la prise garde sa place sans s'afficher (alignement dans une liste).
+- La page ne défile pas depuis une prise (`touch-action: none` sur elle seule) ; près des bords, défilement automatique.
+- Événements `sonic-plug` / `sonic-unplug` avec le même contenu.
