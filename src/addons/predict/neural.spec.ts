@@ -177,7 +177,7 @@ describe("sonic-neural", () => {
 
   it("play coupe les sorties, clear oublie tout, export publie l'ONNX, les refus sont expliqués", async () => {
     set("n4in", { x: 0 }); set("n4t", { v: 0 }); set("n4c", { play: true, export: 0, clear: 0, record: 0 });
-    const el = mount({ "input-from": "n4in", inputs: "x", "target-from": "n4t", outputs: "v", "out-data-provider": "n4t", "state-provider": "n4s", control: "n4c", "onnx-provider": "n4x", model: "n4m", "auto-train": "" });
+    const el = mount({ "input-from": "n4in", inputs: "x", "target-from": "n4t", outputs: "v", "out-data-provider": "n4t", "state-provider": "n4s", control: "n4c", "export-provider": "n4x", model: "n4m", "auto-train": "" });
     await tick();
     set("n4c", { play: false, export: 1, clear: 0, record: 0 });
     await tick(120);
@@ -222,7 +222,7 @@ describe("sonic-neural", () => {
     await until(() => get("n5o").v < 0.5, 1500);
     expect(get("n5o").v).toBeLessThan(0.5);
     el.remove();
-    set("n5e", null);
+    set("n5e", [{ input: { x: 5 }, output: { v: 5 } }]); // exemples de départ : la mémoire locale prime
     const b = mount(attrs);
     await tick(50);
     expect(b.getState()).toMatchObject({ status: "done", count: 2 });

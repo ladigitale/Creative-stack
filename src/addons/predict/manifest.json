@@ -77,7 +77,7 @@
     },
     {
       "name": "sonic-neural",
-      "description": "Petit réseau appris par l'exemple, plusieurs sorties continues en direct (geste → son, capteur → visuel) : input-from (DP ; vide : inputs = chemins complets sur plusieurs DP), inputs / outputs (champs séparés par des virgules, chemins pointés), when (champ de présence), target-from (valeurs voulues lues à l'enregistrement), out-data-provider (sorties fusionnées), examples [{input, output}] et model (JSON) lus et écrits, onnx-provider {name, onnx} pour sonic-media-download ; control compteurs {record, undo, clear, train, stop, reset, export}, bascules {recording, play} (+ réglages) ; params {hiddenUnits, layers, activation tanh|relu, learningRate, epochs, seed, smoothMs, margin, sampleMs} (priorité attributs < control < params, valeurs bornées) ; auto-train ; storage (mémoire locale) ; state-provider {status, error, count, stale, present, playing, recording, epoch, epochs, progress, loss, precision, curve [{epoch, loss}], inputs [{name, value, min, max, active}], outputs [{name, value, min, max}], size, settings}",
+      "description": "Petit réseau appris par l'exemple, plusieurs sorties continues en direct (geste → son, capteur → visuel) : input-from (DP ; vide : inputs = chemins complets sur plusieurs DP), inputs / outputs (champs séparés par des virgules, chemins pointés), when (champ de présence), target-from (valeurs voulues lues à l'enregistrement), out-data-provider (sorties fusionnées), examples [{input, output}] et model (JSON) lus et écrits, export-provider {name, onnx} pour sonic-media-download ; control compteurs {record, undo, clear, train, stop, reset, export}, bascules {recording, play} (+ réglages) ; params {hiddenUnits, layers, activation tanh|relu, learningRate, epochs, seed, smoothMs, margin, sampleMs} (priorité attributs < control < params, valeurs bornées) ; auto-train ; storage (mémoire locale) ; state-provider {status, error, count, stale, present, playing, recording, epoch, epochs, progress, loss, precision, curve [{epoch, loss}], inputs [{name, value, min, max, active}], outputs [{name, value, min, max}], size, settings}",
       "props": {
         "input-from": {
           "type": "string"
@@ -106,7 +106,7 @@
         "model": {
           "type": "string"
         },
-        "onnx-provider": {
+        "export-provider": {
           "type": "string"
         },
         "control": {

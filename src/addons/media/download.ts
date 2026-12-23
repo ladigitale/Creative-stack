@@ -106,12 +106,13 @@ export class SonicMediaDownload extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
-    this.addEventListener("click", this.onClick);
+    // En capture : armé avant qu’une action du contenu ne produise le média, même dans le même clic.
+    this.addEventListener("click", this.onClick, true);
     if (this.hasUpdated) this.listen();
   }
 
   disconnectedCallback(): void {
-    this.removeEventListener("click", this.onClick);
+    this.removeEventListener("click", this.onClick, true);
     this.unsub?.();
     this.unsub = null;
     if (this.ownUrl && this.ref?.url === this.ownUrl) this.ref = null;

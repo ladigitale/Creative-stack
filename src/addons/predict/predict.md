@@ -93,9 +93,9 @@ Pour reconnaître une pose parmi d'autres (« geste A » ou « geste B »), pré
 | `out-data-provider` | Reçoit les sorties, **fusionnées** (les autres clés restent). Peut être le même DP que `target-from` : les curseurs bougent alors avec l'entrée ; mettre `play` à faux le temps de les régler |
 | `examples` | DP **lu et écrit** : `[{ "input": {…}, "output": {…} }]`. En lecture, aussi des lignes à plat ou un CSV (renseigner alors `inputs` et `outputs`) |
 | `model` | DP **lu et écrit** : modèle JSON `sonic-neural/1`. Un modèle rechargé répond aussitôt, sans exemple ni apprentissage |
-| `onnx-provider` | DP qui reçoit `{ name, onnx }` à chaque hausse de `control.export`, à donner à `sonic-media-download` |
+| `export-provider` | DP qui reçoit `{ name, onnx }` à chaque hausse de `control.export`, à donner à `sonic-media-download` |
 | `state-provider` | État (voir plus bas), dix fois par seconde au plus |
-| `storage` | Clé de mémoire locale : exemples et modèle retrouvés à la visite suivante |
+| `storage` | Clé de mémoire locale : exemples et modèle retrouvés à la visite suivante ; ils remplacent alors la valeur de départ de `examples` et `model` |
 
 ### Commandes (`control`)
 

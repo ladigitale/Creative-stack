@@ -80,7 +80,7 @@ export class SonicNeural extends LitElement {
   /** DataProvider du modèle (JSON), lu et écrit. */
   @property({ type: String }) model = "";
   /** DataProvider recevant `{ name, onnx }` à chaque `control.export`, pour `sonic-media-download`. */
-  @property({ type: String, attribute: "onnx-provider" }) onnxProvider = "";
+  @property({ type: String, attribute: "export-provider" }) exportProvider = "";
   /** Compteurs `record, undo, clear, train, stop, reset, export` ; `recording`, `play` (vrai / faux) ; réglages. */
   @property({ type: String }) control = "";
   @property({ type: String }) params = "";
@@ -171,11 +171,12 @@ export class SonicNeural extends LitElement {
   }
 
   private start(): void {
-    this.loadStored();
+    const stored = this.loadStored();
+    // La mémoire locale prime sur la valeur de départ des DataProviders `examples` et `model`, et la remplace.
+    if (stored) for (const k of ["examples", "model"] as const) if (this[k].trim()) this.sent[k] = JSON.stringify(plain(dp(this[k].trim()).get()));
     this.listen();
     this.seen = this.settingKeys();
-    // La mémoire locale alimente les DataProviders restés vides.
-    if (this.list.length && this.examples.trim() && !this.sent.examples) {
+    if (this.list.length && this.examples.trim() && (stored || !this.sent.examples)) {
       this.sent.examples = JSON.stringify(this.list);
       set(this.examples.trim(), plain(this.list));
     }
@@ -245,12 +246,12 @@ export class SonicNeural extends LitElement {
   /** Réponse du modèle à une entrée donnée, sans rien publier. */
   predict(input: Record<string, number>): Record<string, number> | null { return this.neural?.run(input, this.margin) ?? null; }
 
-  /** Écrit la description ONNX du modèle dans `onnx-provider`. */
+  /** Écrit la description ONNX du modèle dans `export-provider`. */
   exportOnnx(): boolean {
     if (!this.neural) { this.error = "rien à exporter : aucun modèle appris"; this.publish(); return false; }
     this.exports++;
     this.error = null;
-    if (this.onnxProvider.trim()) set(this.onnxProvider.trim(), { name: "reseau", onnx: this.neural.toOnnx(this.margin, `sonic-neural, export ${this.exports}`) });
+    if (this.exportProvider.trim()) set(this.exportProvider.trim(), { name: "reseau", onnx: this.neural.toOnnx(this.margin, `sonic-neural, export ${this.exports}`) });
     this.publish();
     return true;
   }
@@ -532,16 +533,18 @@ export class SonicNeural extends LitElement {
 
   private storageKey(): string | null { const k = this.storage.trim(); return k ? `concorde-neural:${k}` : null; }
 
-  private loadStored(): void {
+  /** Vrai si des exemples ou un modèle ont été retrouvés. */
+  private loadStored(): boolean {
     const key = this.storageKey();
-    if (!key) return;
+    if (!key) return false;
     try {
       const raw = JSON.parse(localStorage.getItem(key) ?? "null") as { examples?: unknown; model?: unknown } | null;
-      if (!raw) return;
+      if (!raw) return false;
       if (Array.isArray(raw.examples)) this.list = readExamples(raw.examples, fieldNames(this.inputs), fieldNames(this.outputs));
       if (raw.model) this.neural = loadNeural(raw.model);
       else this.stale = this.list.length > 0;
-    } catch { /* mémoire locale indisponible ou abîmée : on repart de zéro */ }
+      return this.list.length > 0 || !!this.neural;
+    } catch { return false; /* mémoire locale indisponible ou abîmée : on repart de zéro */ }
   }
 
   private save(): void {
