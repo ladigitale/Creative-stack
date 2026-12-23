@@ -64,6 +64,10 @@ export class SonicFileOpen extends LitElement {
   @property({ type: Boolean })
   drop = false;
 
+  /** Plusieurs fichiers à la fois : `ref-provider` les reçoit l'un après l'autre, et leurs adresses restent valables. */
+  @property({ type: Boolean })
+  multiple = false;
+
   /** Taille max (octets) ; au-delà le fichier est refusé. */
   @property({ type: Number, attribute: "max-bytes" })
   maxBytes = 200 * 1024 * 1024;
@@ -145,7 +149,7 @@ export class SonicFileOpen extends LitElement {
     }
     let text: string | null = null;
     if (kind === "text") text = (await readText(file)).slice(0, Math.max(0, this.maxText));
-    revokeMediaUrls([this.ref?.url ?? ""]);
+    if (!this.multiple) revokeMediaUrls([this.ref?.url ?? ""]);
     this.ref = ref;
     this.patch({ name: file.name, size: file.size, mime, kind, text, files: this.state.files + 1, error: null });
     if (this.refProvider) set(this.refProvider, { ...ref });
@@ -159,8 +163,7 @@ export class SonicFileOpen extends LitElement {
 
   private onChange = (e: Event): void => {
     const input = e.target as HTMLInputElement;
-    const file = input.files?.[0];
-    if (file) void this.openFile(file);
+    void this.openAll(input.files);
     input.value = "";
   };
 
@@ -178,9 +181,12 @@ export class SonicFileOpen extends LitElement {
     this.classList.remove("drag");
     if (!this.drop) return;
     e.preventDefault();
-    const file = e.dataTransfer?.files?.[0];
-    if (file) void this.openFile(file);
+    void this.openAll(e.dataTransfer?.files);
   };
+
+  private async openAll(files: FileList | null | undefined): Promise<void> {
+    for (const file of Array.from(files ?? []).slice(0, this.multiple ? 200 : 1)) await this.openFile(file);
+  }
 
   private patch(p: Partial<FileOpenState>): void {
     this.state = { ...this.state, ...p };
@@ -200,7 +206,7 @@ export class SonicFileOpen extends LitElement {
 
   render() {
     const capture = this.capture === "environment" || this.capture === "user" ? this.capture : nothing;
-    return html`<input type="file" accept=${this.accept} capture=${capture} @change=${this.onChange} /><slot @click=${() => this.pick()}><button type="button" part="button">${this.label}</button></slot>${this.state.error ? html`<span part="error" role="alert">${this.state.error}</span>` : ""}`;
+    return html`<input type="file" accept=${this.accept} ?multiple=${this.multiple} capture=${capture} @change=${this.onChange} /><slot @click=${() => this.pick()}><button type="button" part="button">${this.label}</button></slot>${this.state.error ? html`<span part="error" role="alert">${this.state.error}</span>` : ""}`;
   }
 }
 

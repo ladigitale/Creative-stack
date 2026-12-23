@@ -292,7 +292,7 @@ Recette complète : `sonic-camera` → `sonic-face-tracker` → `sonic-frame-syn
 
 ## Texture de données
 
-Un canal (`channel0…3`, `imageCh0`, `bufferACh1`…) lu dans le `dataProvider` peut être un objet de données plutôt qu'une image : une grille d'état (carte d'un jeu, cases, compteurs) arrive au shader sans data-URI à encoder côté JSONata ni image à décoder côté navigateur. La texture est mise à jour sur place à chaque changement (pas de recompilation ni de rebind), en filtrage NEAREST, à lire avec `texelFetch`.
+Un canal (`channel0…3`, `imageCh0`, `bufferACh1`…) lu dans le `dataProvider` peut être un objet de données plutôt qu'une image : une grille d'état (carte d'un jeu, cases, compteurs) arrive au shader sans data-URI à encoder côté JSONata ni image à décoder côté navigateur. La texture est mise à jour sur place à chaque changement (pas de recompilation ni de rebind), en filtrage NEAREST, à lire avec `texelFetch`. La première ligne des données est en haut, comme sur une image : `texelFetch(iChannel0, ivec2(x, height - 1 - ligne), 0)`.
 
 ```json
 { "channel0": { "width": 16, "height": 33, "channels": 3, "nibbles": "4003104…" } }

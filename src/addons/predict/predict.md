@@ -130,3 +130,29 @@ Changer la forme (`hiddenUnits`, `layers`, `activation`, `seed`) réapprend de z
 Le fichier prend `x` `[N, entrées]` et rend `y` `[N, sorties]`, dans l'ordre de `inputs` et `outputs` et dans les unités d'origine (mise à l'échelle comprise). `smooth-ms` et `when` n'y sont pas. L'import d'un fichier ONNX n'existe pas : pour recharger un réseau, garder le JSON de `model`.
 
 Limites : 5 000 exemples, calcul sur le processeur (prévu pour de petits réseaux ; une image ou des milliers de points se font plutôt dans `sonic-shader`).
+
+## `sonic-cluster` — ranger sans étiquettes
+
+Aucun exemple à donner : ce qui se ressemble est **regroupé** et posé côte à côte sur une **carte**, ce qui ne ressemble à rien est signalé. Sons, clients, mesures, vecteurs d'images (`sonic-image-embedder`) : toute colonne de nombres ou de tableaux de nombres.
+
+```json
+{ "tagName": "sonic-audio-describe", "attributes": { "source": "fichier", "slice": "onset", "out-data-provider": "sons", "samples-provider": "morceaux" } }
+{ "tagName": "sonic-cluster", "attributes": { "data-provider": "sons", "fields": "timbre*3, brightness, noise", "out-data-provider": "carte", "point-from": "doigt", "near-provider": "proche" } }
+```
+
+| Attribut | Rôle |
+|---|---|
+| `data-provider` | Lignes `[{…}]`, `{ rows }` ou CSV, 3000 au plus (1000 lignes : environ une seconde, sans bloquer la page) |
+| `fields` | Colonnes comparées, avec un poids : `timbre*3, prix`. Chaque colonne pèse autant, un vecteur aussi. Vide : toutes celles de nombres ou de vecteurs ; une colonne de texte compte si elle est nommée |
+| `id-field` | Identifiant de ligne (`id`, sinon le rang). S'il est stable, la carte et les numéros de groupe restent en place quand des lignes arrivent |
+| `keep` | Colonnes recopiées dans la sortie |
+| `out-data-provider` | `[{ id, x, y, group, outlier, isolated, …keep }]`, `x` et `y` de 0 à 1, publié pendant que la carte se forme |
+| `point-from` | `{ x, y }` sur la carte : `near-provider` reçoit la ligne la plus proche |
+| `input-from` | Ligne nouvelle : `near-provider` reçoit sa place, son groupe, ses voisins, sans refaire le calcul (l'emporte sur `point-from`) |
+| `near-provider` | `{ id, count, events, group, distance, x, y, outlier, isolated, items }` ; `count` monte à chaque changement de `id`, ou quand `n` monte dans `point-from` (même endroit frappé deux fois). Pour jouer un son : `sonic-sampler events="proche.events" trigger="proche.count"` |
+| `control` | Compteurs `run` (tout refaire), `stop` ; et les réglages |
+| `state-provider` | `{ status, error, count, stage, progress, fields, ignored, groupCount, groups, isolated, quality, settings }` ; `groups[].traits` dit ce qui distingue chaque groupe |
+
+Réglages (attributs, puis `control`, puis `params`) : `groups` (0 : choisi tout seul, un seul groupe si rien ne se détache), `map` (`umap` garde les voisinages, `pca` projette, instantané), `neighbors` (12 ; peu = détail, beaucoup = vue d'ensemble), `spread` (0,3), `isolation` (1,6 : seuil des cas isolés), `seed`, `nearest` (5), `reach`.
+
+À savoir : les axes de la carte n'ont pas de sens propre, seule la proximité compte ; les groupes sont calculés sur les données, pas sur la carte, et peuvent donc s'y toucher ; `quality` sous 0,25 : groupes peu marqués.
