@@ -4,7 +4,7 @@ import { maskStats, maskToRgba, type MaskMode } from "../../shared/ml/mask";
 import { Smoother } from "../../shared/ml/one-euro";
 import { combineMasks, foreground, labelsFor, resolveClasses } from "../../shared/ml/segment-classes";
 import { createMediaPipeMpEngine, getVisionConfig, type MpResult } from "./mp-engine";
-import { FLAG, type ParamSpecs } from "./live-params";
+import { FLAG, type ParamSpecs } from "../../shared/live-params";
 import { SonicMlTracker, type TrackerEngine } from "./tracker-base";
 
 const tagName = "sonic-segmenter";

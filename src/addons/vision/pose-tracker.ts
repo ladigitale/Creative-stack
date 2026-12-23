@@ -4,7 +4,7 @@ import type { RawPose } from "../../shared/ml/pose";
 import { posesFromMediaPipe } from "./landmarkers";
 import { PoseTrackerCore, type PoseOutput } from "./pose-state";
 import { createMediaPipeMpEngine, getVisionConfig } from "./mp-engine";
-import type { ParamSpecs } from "./live-params";
+import type { ParamSpecs } from "../../shared/live-params";
 import { SonicMlTracker, type TrackerEngine } from "./tracker-base";
 
 const tagName = "sonic-pose-tracker";

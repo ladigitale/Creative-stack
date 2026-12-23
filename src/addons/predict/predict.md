@@ -65,3 +65,68 @@ Le **modèle** (JSON, format `sonic-model/1`) est dans `state.model` et dans `mo
 ## Limites
 
 Données tabulaires de quelques milliers de lignes : un petit réseau entraîné sur le processeur du navigateur, pas de l'apprentissage profond. Le découpage test est un tirage au hasard (pas de séparation par date : une série temporelle donnera des mesures trop optimistes). Les modèles ne sont pas des preuves : avec peu de lignes, la mesure sur le test est elle-même incertaine. Pas de validation croisée, pas de réglage automatique des paramètres.
+
+## `sonic-neural` — apprendre par l'exemple, répondre en continu
+
+`sonic-train` apprend un tableau vers **une** colonne, une fois pour toutes. `sonic-neural` relie des **entrées en direct** (une main, un curseur, un capteur, le niveau d'un son) à **plusieurs sorties continues** (réglages d'un synthé, d'un shader, d'une scène) : on montre quelques paires « cette pose → ces réglages », il apprend en une fraction de seconde et glisse entre elles. Tout entre et sort par DataProvider.
+
+```json
+{ "tagName": "sonic-neural", "attributes": {
+  "input-from": "main", "inputs": "right.x, right.y, right.openness", "when": "right.present",
+  "target-from": "curseurs", "outputs": "cutoff, reverb, volume",
+  "control": "ctl", "auto-train": true,
+  "out-data-provider": "son", "state-provider": "reseau" } }
+```
+
+Avec `ctl` = `{ "record": 0 }` : chaque hausse de `record` retient l'entrée et les valeurs de `curseurs` du moment. Les sorties arrivent dans `son.cutoff`, `son.reverb`, `son.volume`.
+
+Pour reconnaître une pose parmi d'autres (« geste A » ou « geste B »), préférer `sonic-example-classifier` (addon vision).
+
+### Entrées et sorties
+
+| Attribut | Rôle |
+|---|---|
+| `input-from` | DP des entrées. **Vide** : chaque champ de `inputs` est un chemin complet, ce qui mêle plusieurs DP (`main.right.x, micro.level`) |
+| `inputs` / `outputs` | Champs séparés par des virgules, chemins pointés acceptés (64 au plus). Vides : ceux du premier exemple. Nombres, textes numériques et booléens (0 / 1) |
+| `when` | Champ à vrai quand l'entrée est valable (`right.present`) ; sinon la dernière réponse est gardée |
+| `target-from` | DP des valeurs voulues, lu à l'enregistrement d'un exemple |
+| `out-data-provider` | Reçoit les sorties, **fusionnées** (les autres clés restent). Peut être le même DP que `target-from` : les curseurs bougent alors avec l'entrée ; mettre `play` à faux le temps de les régler |
+| `examples` | DP **lu et écrit** : `[{ "input": {…}, "output": {…} }]`. En lecture, aussi des lignes à plat ou un CSV (renseigner alors `inputs` et `outputs`) |
+| `model` | DP **lu et écrit** : modèle JSON `sonic-neural/1`. Un modèle rechargé répond aussitôt, sans exemple ni apprentissage |
+| `onnx-provider` | DP qui reçoit `{ name, onnx }` à chaque hausse de `control.export`, à donner à `sonic-media-download` |
+| `state-provider` | État (voir plus bas), dix fois par seconde au plus |
+| `storage` | Clé de mémoire locale : exemples et modèle retrouvés à la visite suivante |
+
+### Commandes (`control`)
+
+Compteurs (la première valeur vue sert de référence, une hausse agit) : `record` (retient un exemple), `undo` (retire le dernier), `clear` (efface exemples et modèle), `train`, `stop`, `reset` (oublie l'appris, garde les exemples), `export`. Bascules : `recording` (retient un exemple toutes les `sample-ms`, pour montrer un mouvement), `play` (faux : les sorties ne sont plus écrites). Avec `auto-train`, chaque changement d'exemple relance l'apprentissage, en repartant de ce qui est déjà su.
+
+### Réglages (attributs, puis `control`, puis `params` : le dernier l'emporte)
+
+| Clé (attribut) | Rôle |
+|---|---|
+| `hiddenUnits` (`hidden-units`) | Neurones par couche, 1 à 64 (16) |
+| `layers` | Couches cachées, 1 à 3 (1). Avec moins de dix exemples, une seule donne les passages les plus réguliers |
+| `activation` | `tanh` (passages doux, défaut) ou `relu` (passages plus droits) |
+| `learningRate` (`learning-rate`) | 0,0001 à 0,2 (0,02) |
+| `epochs` | 1 à 5000 (400) ; s'arrête avant si l'écart devient négligeable |
+| `seed` | Graine de départ : une autre donne une autre façon de relier les mêmes exemples |
+| `smoothMs` (`smooth-ms`) | Temps de glissement des sorties, 0 à 5000 ms (0) |
+| `margin` | Dépassement permis hors des valeurs montrées, 0 à 1 fois l'étendue de chaque côté (0 : jamais) |
+| `sampleMs` (`sample-ms`) | Écart entre deux exemples de `recording` (100) |
+
+Changer la forme (`hiddenUnits`, `layers`, `activation`, `seed`) réapprend de zéro avec `auto-train` ; sinon l'ancien modèle répond jusqu'au prochain `train`.
+
+### État
+
+`status` (`empty`, `ready`, `training`, `done`, `error`), `error`, `count` (exemples), `stale` (exemples changés depuis l'apprentissage), `present`, `playing`, `recording`, `epoch`, `epochs`, `progress`, `loss`, `precision` (0 à 1, sur les exemples), `curve` `[{ epoch, loss }]` (pour `sonic-plot type="line" x="epoch" y="loss"`), `inputs` `[{ name, value, min, max, active }]` (`active` 0 : entrée jamais variée dans les exemples, sans effet), `outputs` `[{ name, value, min, max }]`, `size` (poids et biais), `settings`.
+
+### Export ONNX
+
+```json
+{ "tagName": "sonic-media-download", "attributes": { "source": "fichierOnnx", "filename": "mon-reseau", "wait": true } }
+```
+
+Le fichier prend `x` `[N, entrées]` et rend `y` `[N, sorties]`, dans l'ordre de `inputs` et `outputs` et dans les unités d'origine (mise à l'échelle comprise). `smooth-ms` et `when` n'y sont pas. L'import d'un fichier ONNX n'existe pas : pour recharger un réseau, garder le JSON de `model`.
+
+Limites : 5 000 exemples, calcul sur le processeur (prévu pour de petits réseaux ; une image ou des milliers de points se font plutôt dans `sonic-shader`).

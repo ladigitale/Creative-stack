@@ -2,7 +2,7 @@
   "$schema": "../../../schemas/addon-manifest.schema.json",
   "id": "predict",
   "label": "Création guidée de modèles de prédiction",
-  "description": "Entraîne dans le navigateur un modèle de prédiction (régression ou classification) à partir d'un CSV ou de lignes d'un DataProvider : courbe d'apprentissage, métriques comparées à une ligne de base, importance des variables, matrice de confusion ; puis prédit à partir de formulaires ou de tableaux. Rien ne quitte le navigateur",
+  "description": "Entraîne dans le navigateur un modèle de prédiction (régression ou classification) à partir d'un CSV ou de lignes d'un DataProvider : courbe d'apprentissage, métriques comparées à une ligne de base, importance des variables, matrice de confusion ; puis prédit à partir de formulaires ou de tableaux. Réseau appris par l'exemple qui relie des entrées en direct (geste, capteur, curseur) à plusieurs sorties continues. Rien ne quitte le navigateur",
   "status": "experimental",
   "enabledByDefault": true,
   "requires": [],
@@ -72,6 +72,81 @@
         },
         "out-data-provider": {
           "type": "string"
+        }
+      }
+    },
+    {
+      "name": "sonic-neural",
+      "description": "Petit réseau appris par l'exemple, plusieurs sorties continues en direct (geste → son, capteur → visuel) : input-from (DP ; vide : inputs = chemins complets sur plusieurs DP), inputs / outputs (champs séparés par des virgules, chemins pointés), when (champ de présence), target-from (valeurs voulues lues à l'enregistrement), out-data-provider (sorties fusionnées), examples [{input, output}] et model (JSON) lus et écrits, onnx-provider {name, onnx} pour sonic-media-download ; control compteurs {record, undo, clear, train, stop, reset, export}, bascules {recording, play} (+ réglages) ; params {hiddenUnits, layers, activation tanh|relu, learningRate, epochs, seed, smoothMs, margin, sampleMs} (priorité attributs < control < params, valeurs bornées) ; auto-train ; storage (mémoire locale) ; state-provider {status, error, count, stale, present, playing, recording, epoch, epochs, progress, loss, precision, curve [{epoch, loss}], inputs [{name, value, min, max, active}], outputs [{name, value, min, max}], size, settings}",
+      "props": {
+        "input-from": {
+          "type": "string"
+        },
+        "inputs": {
+          "type": "string"
+        },
+        "when": {
+          "type": "string"
+        },
+        "target-from": {
+          "type": "string"
+        },
+        "outputs": {
+          "type": "string"
+        },
+        "out-data-provider": {
+          "type": "string"
+        },
+        "state-provider": {
+          "type": "string"
+        },
+        "examples": {
+          "type": "string"
+        },
+        "model": {
+          "type": "string"
+        },
+        "onnx-provider": {
+          "type": "string"
+        },
+        "control": {
+          "type": "string"
+        },
+        "params": {
+          "type": "string"
+        },
+        "storage": {
+          "type": "string"
+        },
+        "activation": {
+          "type": "string"
+        },
+        "hidden-units": {
+          "type": "number"
+        },
+        "layers": {
+          "type": "number"
+        },
+        "learning-rate": {
+          "type": "number"
+        },
+        "epochs": {
+          "type": "number"
+        },
+        "seed": {
+          "type": "number"
+        },
+        "smooth-ms": {
+          "type": "number"
+        },
+        "margin": {
+          "type": "number"
+        },
+        "sample-ms": {
+          "type": "number"
+        },
+        "auto-train": {
+          "type": "boolean"
         }
       }
     }

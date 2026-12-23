@@ -4,7 +4,7 @@ import type { CompiledMap } from "../../shared/ml/map-expr";
 import { FaceTrackerCore, type FacesOutput } from "./face-state";
 import { facesFromMediaPipe } from "./landmarkers";
 import { createMediaPipeMpEngine, getVisionConfig } from "./mp-engine";
-import { FLAG, type ParamSpecs } from "./live-params";
+import { FLAG, type ParamSpecs } from "../../shared/live-params";
 import { SonicMlTracker, type TrackerEngine } from "./tracker-base";
 
 const tagName = "sonic-face-tracker";

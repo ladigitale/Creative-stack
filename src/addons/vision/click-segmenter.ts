@@ -2,7 +2,7 @@ import { customElement, property } from "lit/decorators.js";
 import { listenDp } from "../../shared/audio/dp";
 import { createMediaPipeMpEngine, getVisionConfig } from "./mp-engine";
 import { SonicSegmenter, type SegmentOutput } from "./segmenter";
-import { FLAG, type ParamSpecs } from "./live-params";
+import { FLAG, type ParamSpecs } from "../../shared/live-params";
 import type { TrackerEngine } from "./tracker-base";
 
 const tagName = "sonic-click-segmenter";
