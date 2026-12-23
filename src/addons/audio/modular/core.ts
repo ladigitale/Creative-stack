@@ -1,0 +1,138 @@
+/** Logique pure du rack modulaire : lecture du patch, graphe envoyé au processeur, rangement des façades. */
+import { nodeOf, readLinks, type CableLink } from "../../interactive";
+import { DEF, MAX_MODULES, type ModuleDef } from "./defs";
+
+export type RackModule = { id: string; def: ModuleDef; p: number[] };
+export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolean; selected: string };
+export type Graph = {
+  k: "graph";
+  mods: { id: string; t: string; p: number[]; v: number }[];
+  /** [module source, sortie, module cible, entrée] */
+  cab: [string, number, string, number][];
+};
+
+const ID = /^[a-z0-9_-]{1,24}$/i;
+
+/**
+ * Patch lu dans un DataProvider : `{modules: [{id, type, p: {potard: valeur}}], cables: [{from: "id.sortie", to: "id.entrée"}], playing, selected}`.
+ * Types, prises et potards inconnus ignorés ; valeurs bornées ; une entrée ne garde que son dernier câble.
+ */
+export function readRack(v: unknown): Rack {
+  const r = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+  const seen = new Set<string>();
+  const modules: RackModule[] = [];
+  for (const raw of Array.isArray(r.modules) ? r.modules : []) {
+    const m = (raw && typeof raw === "object" ? raw : {}) as { id?: unknown; type?: unknown; p?: unknown };
+    const id = String(m.id ?? "");
+    const def = DEF.get(String(m.type));
+    if (!def || !ID.test(id) || seen.has(id) || modules.length >= MAX_MODULES) continue;
+    seen.add(id);
+    const p = (m.p && typeof m.p === "object" ? m.p : {}) as Record<string, unknown>;
+    modules.push({
+      id, def,
+      p: def.knobs.map((k) => {
+        const n = p[k.id];
+        return typeof n === "number" && Number.isFinite(n) ? Math.min(k.max, Math.max(k.min, n)) : k.def;
+      }),
+    });
+  }
+  const byId = new Map(modules.map((m) => [m.id, m]));
+  const last = new Map<string, CableLink>();
+  for (const c of readLinks(r.cables)) {
+    if (indexOut(byId.get(nodeOf(c.from)), c.from) < 0 || indexIn(byId.get(nodeOf(c.to)), c.to) < 0) continue;
+    last.set(c.to, c);
+  }
+  return { modules, cables: [...last.values()], playing: r.playing !== false, selected: String(r.selected ?? "") };
+}
+
+const part = (jack: string) => jack.slice(nodeOf(jack).length + 1);
+const indexOut = (m: RackModule | undefined, jack: string) => (m ? m.def.outs.findIndex((o) => o.id === part(jack)) : -1);
+const indexIn = (m: RackModule | undefined, jack: string) => (m ? m.def.ins.findIndex((o) => o.id === part(jack)) : -1);
+
+/** Graphe pour le processeur : modules triés de la source vers la sortie (les boucles retardent d'un échantillon). */
+export function toGraph(rack: Rack): Graph {
+  const byId = new Map(rack.modules.map((m) => [m.id, m]));
+  const before = new Map<string, string[]>();
+  for (const c of rack.cables) before.set(nodeOf(c.to), [...(before.get(nodeOf(c.to)) ?? []), nodeOf(c.from)]);
+  const done = new Set<string>();
+  const sorted: RackModule[] = [];
+  const visit = (id: string) => {
+    if (done.has(id)) return;
+    done.add(id);
+    for (const b of before.get(id) ?? []) visit(b);
+    sorted.push(byId.get(id)!);
+  };
+  for (const m of rack.modules) visit(m.id);
+  const cab = rack.cables.map((c): Graph["cab"][number] => {
+    const a = byId.get(nodeOf(c.from))!;
+    const b = byId.get(nodeOf(c.to))!;
+    return [a.id, indexOut(a, c.from), b.id, indexIn(b, c.to)];
+  });
+  return {
+    k: "graph",
+    // l'écran de façade montre la première sortie branchée
+    mods: sorted.map((m) => ({ id: m.id, t: m.def.type, p: m.p, v: cab.filter((c) => c[0] === m.id).reduce((x, c) => Math.min(x, c[1]), 9) % 9 })),
+    cab,
+  };
+}
+
+/** Longueur totale des câbles quand les façades (largeur `w`) remplissent des rangées de largeur `width`. */
+export function cableLength(order: readonly string[], w: ReadonlyMap<string, number>, links: readonly [string, string][], width: number, rowH: number): number {
+  const pos = new Map<string, { x: number; y: number }>();
+  let x = 0;
+  let y = 0;
+  for (const id of order) {
+    const k = w.get(id) ?? 1;
+    if (x > 0 && x + k > width + 0.5) {
+      x = 0;
+      y += rowH;
+    }
+    pos.set(id, { x: x + k / 2, y });
+    x += k;
+  }
+  let sum = 0;
+  for (const [a, b] of links) {
+    const p = pos.get(a);
+    const q = pos.get(b);
+    if (p && q) sum += Math.hypot(p.x - q.x, p.y - q.y);
+  }
+  return sum;
+}
+
+/**
+ * Ordre des façades qui raccourcit les câbles : part de l'ordre actuel et déplace un module à la fois tant que
+ * le total baisse. `last` (la sortie) reste à la fin. Déterministe.
+ */
+export function arrange(order: readonly string[], w: ReadonlyMap<string, number>, links: readonly [string, string][], width: number, rowH: number, last = ""): string[] {
+  let cur = order.filter((id) => id !== last);
+  const tail = order.includes(last) ? [last] : [];
+  const pairs = links.filter(([a, b]) => a !== b);
+  const cost = (o: string[]) => cableLength([...o, ...tail], w, pairs, width, rowH);
+  let best = cost(cur);
+  const linked = new Set(pairs.flat());
+  // budget fixe d'essais : quelques dizaines de ms au plus sur un grand rack
+  let budget = 24000;
+  for (let pass = 0; pass < 8 && budget > 0; pass++) {
+    const start = best;
+    for (const id of [...cur]) {
+      if (!linked.has(id)) continue;
+      const rest = cur.filter((x) => x !== id);
+      let at = -1;
+      for (let k = 0; k <= rest.length && budget > 0; k++, budget--) {
+        const c = cost([...rest.slice(0, k), id, ...rest.slice(k)]);
+        if (c < best - 1) {
+          best = c;
+          at = k;
+        }
+      }
+      if (at >= 0) cur = [...rest.slice(0, at), id, ...rest.slice(at)];
+    }
+    if (best > start - 1) break;
+  }
+  return [...cur, ...tail];
+}
+
+/** Premier ordre : de la source vers la sortie. */
+export function flowOrder(rack: Rack): string[] {
+  return toGraph(rack).mods.map((m) => m.id);
+}

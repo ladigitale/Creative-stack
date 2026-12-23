@@ -1,0 +1,203 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it } from "vitest";
+import { arrange, cableLength, readRack, toGraph } from "./core";
+import { DEFS, FAMILIES, formatKnob, fromTurn, toTurn } from "./defs";
+
+const SR = 48000;
+type Proc = { receive(d: unknown): void; process(i: unknown[], o: Float32Array[][]): boolean; mods: { id: string; o: Float64Array }[]; port: { postMessage(d: unknown): void } };
+
+function load(): { make: () => Proc; types: string[] } {
+  const reg: Record<string, unknown> = {};
+  const src = readFileSync(resolve(process.cwd(), "src/addons/audio/worklet/processors.js"), "utf8");
+  // fonction plutôt que contexte vm : l'accès aux globales y est trop lent pour un calcul par échantillon
+  const run = new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", `${src};return Object.keys(MODULAR)`) as (...a: unknown[]) => string[];
+  const types = run(
+    class {
+      port = { onmessage: null as unknown, postMessage() {} };
+    },
+    (name: string, cls: unknown) => (reg[name] = cls),
+    SR,
+  );
+  return { make: () => new (reg["cs-modular"] as new () => Proc)(), types: [...types] };
+}
+const { make, types } = load();
+
+type Patch = { modules: { id: string; type: string; p?: Record<string, number> }[]; cables: [string, string][] };
+const rackOf = (p: Patch) => readRack({ modules: p.modules, cables: p.cables.map(([from, to]) => ({ from, to })) });
+
+function render(proc: Proc, seconds: number, at?: (s: number) => void): Float32Array {
+  const n = Math.ceil((seconds * SR) / 128);
+  const all = new Float32Array(n * 128);
+  for (let b = 0; b < n; b++) {
+    const o = [[new Float32Array(128), new Float32Array(128)]];
+    proc.process([], o);
+    all.set(o[0][0], b * 128);
+    at?.(b);
+  }
+  return all;
+}
+function play(p: Patch, seconds = 0.5): Float32Array {
+  const proc = make();
+  proc.receive(toGraph(rackOf(p)));
+  return render(proc, seconds);
+}
+const rms = (x: Float32Array) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.length);
+const rises = (x: Float32Array) => x.reduce((n, v, i) => n + (i && v > 0 && x[i - 1] <= 0 ? 1 : 0), 0);
+const jump = (x: Float32Array) => x.reduce((m, v, i) => (i ? Math.max(m, Math.abs(v - x[i - 1])) : 0), 0);
+
+describe("modular : façades", () => {
+  it("chaque type a un traitement, et l'inverse", () => {
+    expect(DEFS.map((d) => d.type).sort()).toEqual([...types].sort());
+  });
+  it("prises et potards sans doublon, réglages par défaut dans les bornes", () => {
+    for (const d of DEFS) {
+      for (const l of [d.ins, d.outs, d.knobs]) expect(new Set(l.map((x) => x.id)).size, d.type).toBe(l.length);
+      expect(d.ins.length <= 8 && d.outs.length <= 4 && d.knobs.length <= 12, d.type).toBe(true);
+      expect(FAMILIES[d.family], d.type).toBeTruthy();
+      for (const o of d.outs) expect(o.kind && o.id.length > 1, d.type).toBeTruthy();
+      for (const k of d.knobs) {
+        expect(k.def >= k.min && k.def <= k.max && (!k.log || k.min > 0), `${d.type}.${k.id}`).toBe(true);
+        expect(fromTurn(k, toTurn(k, k.def)), `${d.type}.${k.id}`).toBeCloseTo(k.def, 2);
+        expect(formatKnob(k, k.def)).not.toBe("");
+      }
+    }
+  });
+});
+
+describe("modular : lecture du patch", () => {
+  it("ignore l'inconnu, borne, garde un seul câble par entrée", () => {
+    const r = readRack({
+      modules: [{ id: "a", type: "vco", p: { freq: 999 } }, { id: "b", type: "out" }, { id: "b", type: "vco" }, { id: "x", type: "__proto__" }, null],
+      cables: [{ from: "a.osin", to: "b.l" }, { from: "a.osaw", to: "b.l" }, { from: "a.zzz", to: "b.r" }, { from: "q.osin", to: "b.r" }],
+    });
+    expect(r.modules.map((m) => m.id)).toEqual(["a", "b"]);
+    expect(r.modules[0].p[0]).toBe(60);
+    expect(r.cables).toEqual([{ from: "a.osaw", to: "b.l" }]);
+  });
+});
+
+/** Réglages du relevé, quand ceux par défaut sont trop lents ou muets. */
+const SETUP: Record<string, Record<string, number>> = {
+  ad: { d: 0.01 },
+  gate: { len: 0.02 },
+  tdel: { t: 0.02 },
+  vcae: { lvl: 0.8 },
+  lpg: { ofs: 0.8 },
+  func: { a: 0.01, d: 0.02 },
+};
+
+describe("modular : son", () => {
+  it("VCO : la à 440 Hz (9 demi-tons au-dessus du do)", () => {
+    const x = play({ modules: [{ id: "v", type: "vco", p: { freq: 9 } }, { id: "o", type: "out" }], cables: [["v.osin", "o.l"]] }, 1);
+    expect(Math.abs(rises(x) - 440)).toBeLessThanOrEqual(2);
+  });
+  it("tous les modules restent finis et bornés, entrées branchées sur du bruit fort et des portes", () => {
+    for (const d of DEFS) {
+      if (d.type === "out" || !d.outs.length) continue;
+      for (const end of ["min", "max"] as const) {
+        const p = Object.fromEntries(d.knobs.map((k) => [k.id, k[end]]));
+        const proc = make();
+        proc.receive(toGraph(rackOf({
+          modules: [{ id: "n", type: "noise" }, { id: "g", type: "att", p: { amt: 2 } }, { id: "c", type: "lfo", p: { rate: 50 } }, { id: "m", type: d.type, p }, { id: "o", type: "out" }],
+          cables: [["n.owht", "g.in"], ...d.ins.map((j, i): [string, string] => [i % 2 ? "c.osqr" : "g.oout", `m.${j.id}`]), [`m.${d.outs[0].id}`, "o.l"]],
+        })));
+        const x = render(proc, 0.12);
+        expect(x.every((v) => Number.isFinite(v) && Math.abs(v) <= 1.001), `${d.type} ${end}`).toBe(true);
+        const m = proc.mods.find((q) => q.id === "m")!;
+        expect([...m.o].every((v) => Number.isFinite(v) && Math.abs(v) <= 8), `${d.type} ${end}`).toBe(true);
+      }
+    }
+  });
+  it("les modules de son et de rythme produisent quelque chose", () => {
+    const silent: string[] = [];
+    for (const d of DEFS) {
+      if (d.type === "out" || d.type === "dc") continue;
+      const free = ["sync", "pm", "fm", "pwm", "voct", "cv"];
+      const rst = d.type === "latch" ? [] : ["rst"];
+      let gates = 0;
+      let sounds = 0;
+      const cables = d.ins
+        .filter((j) => !rst.includes(j.id) && !(free.includes(j.id) && d.ins[0] !== j))
+        .map((j): [string, string] => {
+          const gate = d.family === "log" ? !(d.type === "sw" || d.type === "route") || j.id === "sel" : /clk|gate|trig|set|rst|hold/.test(j.id);
+          if (j.id === "d") return ["w.osin", "m.d"];
+          return [gate ? ["r.osqr", "k.o116"][gates++ % 2] : ["v.osaw", "w.osin"][sounds++ % 2], `m.${j.id}`];
+        });
+      const proc = make();
+const p = SETUP[d.type];
+      proc.receive(toGraph(rackOf({
+        modules: [{ id: "v", type: "vco", p: { freq: -12 } }, { id: "w", type: "vco", p: { freq: 7 } }, { id: "k", type: "clock", p: { bpm: 300 } }, { id: "r", type: "vco", p: { freq: -40.3 } }, { id: "m", type: d.type, p }],
+        cables,
+      })));
+      const m = proc.mods.find((q) => q.id === "m")! as unknown as { o: Float64Array; f: (...a: unknown[]) => void };
+      const lo = [9, 9, 9, 9];
+      const hi = [-9, -9, -9, -9];
+      const f = m.f;
+      m.f = (...a) => {
+        f(...a);
+        m.o.forEach((v, i) => {
+          lo[i] = Math.min(lo[i], v);
+          hi[i] = Math.max(hi[i], v);
+        });
+      };
+      render(proc, 0.8);
+      d.outs.forEach((o, i) => hi[i] - lo[i] > 0.01 || silent.push(`${d.type}.${o.id}`));
+    }
+    expect(silent).toEqual([]);
+  });
+  it("rebrancher ne claque pas et garde la phase", () => {
+    const base: Patch = { modules: [{ id: "v", type: "vco", p: { freq: -12 } }, { id: "f", type: "vcf" }, { id: "o", type: "out" }], cables: [["v.osin", "o.l"]] };
+    const proc = make();
+    proc.receive(toGraph(rackOf(base)));
+    render(proc, 0.3);
+    const x = render(proc, 0.3, (b) => {
+      if (b === 30) proc.receive(toGraph(rackOf({ ...base, cables: [["v.osin", "f.in"], ["f.olp", "o.l"]] })));
+    });
+    expect(rms(x)).toBeGreaterThan(0.1);
+    expect(jump(x)).toBeLessThan(0.05);
+  });
+  it("boucle de câbles : corde pincée qui sonne puis s'éteint", () => {
+    const x = play({
+      modules: [{ id: "k", type: "clock", p: { bpm: 20 } }, { id: "n", type: "noise" }, { id: "e", type: "ad", p: { a: 0.001, d: 0.02 } }, { id: "a", type: "vca" }, { id: "s", type: "sum" }, { id: "d", type: "delay", p: { t: 0.005, fb: 0, mix: 1 } }, { id: "p", type: "pole", p: { freq: 6000 } }, { id: "g", type: "att", p: { amt: 0.97 } }, { id: "o", type: "out" }],
+      cables: [["k.obar", "e.trig"], ["n.owht", "a.in"], ["e.oenv", "a.cv"], ["a.oout", "s.a"], ["s.oout", "d.in"], ["d.owet", "p.in"], ["p.olp", "g.in"], ["g.oout", "s.b"], ["d.owet", "o.l"]],
+    }, 2);
+    const early = rms(x.subarray(4800, 9600));
+    expect(early).toBeGreaterThan(0.01);
+    expect(rms(x.subarray(86400))).toBeLessThan(early / 4);
+  });
+  it("SEQ 8 joue ses pas dans l'ordre, le pas « — » est un silence", () => {
+    const proc = make();
+    proc.receive(toGraph(rackOf({ modules: [{ id: "k", type: "clock", p: { bpm: 300 } }, { id: "s", type: "seq" }, { id: "o", type: "out" }], cables: [["k.o116", "s.clk"], ["s.ovoct", "o.l"]] })));
+    const seen: string[] = [];
+    render(proc, 0.5, () => {
+      const o = proc.mods.find((m) => m.id === "s")!.o;
+      const k = `${Math.round(o[0] * 12)}${o[1] ? "" : "_"}`;
+      if (o[1] && seen.at(-1) !== k) seen.push(k);
+    });
+    expect(seen.slice(0, 7)).toEqual(["0", "7", "3", "12", "10", "7", "3"]);
+  });
+  it("pause : silence, puis reprise", () => {
+    const proc = make();
+    proc.receive(toGraph(rackOf({ modules: [{ id: "v", type: "vco" }, { id: "o", type: "out" }], cables: [["v.osin", "o.l"]] })));
+    render(proc, 0.1);
+    proc.receive({ k: "play", v: false });
+    render(proc, 0.3);
+    expect(rms(render(proc, 0.1))).toBe(0);
+    proc.receive({ k: "play", v: true });
+    expect(rms(render(proc, 0.1))).toBeGreaterThan(0.1);
+  });
+});
+
+describe("modular : rangement", () => {
+  it("raccourcit les câbles, garde tous les modules et la sortie en dernier", () => {
+    const ids = Array.from({ length: 20 }, (_, i) => `m${i}`);
+    const links = ids.slice(1).map((id, i): [string, string] => [ids[(i * 7) % 20], id]);
+    const w = new Map(ids.map((id, i) => [id, 40 + 40 * (i % 3)]));
+    const out = arrange(ids, w, links, 390, 236, "m4");
+    expect([...out].sort()).toEqual([...ids].sort());
+    expect(out.at(-1)).toBe("m4");
+    expect(cableLength(out, w, links, 390, 236)).toBeLessThan(cableLength(ids, w, links, 390, 236) * 0.8);
+    expect(arrange(out, w, links, 390, 236, "m4")).toEqual(out);
+  });
+});

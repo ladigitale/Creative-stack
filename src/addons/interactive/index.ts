@@ -25,7 +25,7 @@ export { SonicSlider } from "./slider";
 export { SonicDrag, SonicDrop } from "./drag";
 export { pickDropZone, dropStateFor, dropMessage, type DropZoneInfo, type DropState } from "./drag-core";
 export { SonicCables, SonicJack } from "./cables";
-export { readLinks, wouldLoop, cablePath, type CableLink, type JackSide } from "./cables-core";
+export { nodeOf, readLinks, wouldLoop, cablePath, type CableLink, type JackSide } from "./cables-core";
 
 /** `sonic-if` (mode attributs) et `sonic-value` (`format`) sur Concorde classique. */
 import "../../shared/concorde-compat";
