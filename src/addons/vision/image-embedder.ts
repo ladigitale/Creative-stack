@@ -4,7 +4,7 @@ import { cropBox, boxesOf, selectBoxes, type Box } from "../../shared/ml/composi
 import type { CompiledMap } from "../../shared/ml/map-expr";
 import { EmbedderCore, embeddingFromMediaPipe, vectorOf, type EmbedOutput } from "./embed-state";
 import { createMediaPipeMpEngine, getVisionConfig } from "./mp-engine";
-import type { ParamSpecs } from "./live-params";
+import type { ParamSpecs } from "../../shared/live-params";
 import { SonicMlTracker, type TrackerEngine } from "./tracker-base";
 
 const tagName = "sonic-image-embedder";

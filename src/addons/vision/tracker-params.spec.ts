@@ -6,7 +6,7 @@ import { SonicHandTracker } from "./hand-tracker";
 import { SonicObjectDetector } from "./object-detector";
 import { SonicClickSegmenter } from "./click-segmenter";
 import { SonicImageEmbedder } from "./image-embedder";
-import { ParamOverlay, readParams, FLAG, MIRROR } from "./live-params";
+import { ParamOverlay, readParams, FLAG, MIRROR } from "../../shared/live-params";
 import type { MpEngine, MpEngineOptions } from "./mp-engine";
 import { fakeHand } from "./test-hands";
 

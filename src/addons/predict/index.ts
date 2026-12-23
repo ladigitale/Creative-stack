@@ -6,3 +6,5 @@ export { loadModel, predictRow, toModel, MODEL_FORMAT, type Model, type Predicti
 export { parseCsv } from "./csv";
 export { prepare, detectTask, split, type Dataset, type Feature } from "./data";
 export { evaluate, permutationImportance, type Metrics } from "./metrics";
+export { SonicNeural, NEURAL_PARAMS, type NeuralState } from "./neural";
+export { Neural, NeuralTrainer, loadNeural, NEURAL_FORMAT, type NeuralModel, type NeuralExample } from "./neural-core";

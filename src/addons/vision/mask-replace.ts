@@ -4,7 +4,7 @@ import { set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { listenDp } from "../../shared/audio/dp";
 import { safeMediaUrl } from "../../shared/media/urls";
 import type { SonicFrameSource } from "../../shared/mediaRef";
-import { FLAG, MIRROR, ParamOverlay, readParams, realChanges, snapshot, type ParamSpecs } from "./live-params";
+import { FLAG, MIRROR, ParamOverlay, readParams, realChanges, snapshot, type ParamSpecs } from "../../shared/live-params";
 import { dilateHoles, fillHoles, holesFromMask } from "../../shared/ml/inpaint";
 import {
   blurDivisor,

@@ -2,7 +2,7 @@ import { customElement, property } from "lit/decorators.js";
 import type { CompiledMap } from "../../shared/ml/map-expr";
 import { createMediaPipeEngine, getVisionConfig, type HandEngine } from "./hand-engine";
 import { HandTrackerCore, type HandsOutput } from "./hand-state";
-import { FLAG, type ParamSpecs } from "./live-params";
+import { FLAG, type ParamSpecs } from "../../shared/live-params";
 import { SonicMlTracker, type TrackerEngine, type TrackerPhase, type TrackerStatus } from "./tracker-base";
 import type { RawHand } from "../../shared/ml/hands";
 

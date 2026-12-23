@@ -7,7 +7,7 @@ import { compileMap, type CompiledMap } from "../../shared/ml/map-expr";
 import { fetchModel, ModelFetchError } from "../../shared/ml/model-fetch";
 import { decideTrust, getConsentStore, getMlPolicy, readConsentValue, type TrustDecision } from "../../shared/ml/trust";
 import { getVisionConfig } from "./mp-engine";
-import { MIRROR, ParamOverlay, flag, readParams, realChanges, snapshot, type ParamSpecs } from "./live-params";
+import { MIRROR, ParamOverlay, flag, readParams, realChanges, snapshot, type ParamSpecs } from "../../shared/live-params";
 
 export type TrackerPhase =
   | "idle"

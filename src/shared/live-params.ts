@@ -1,8 +1,8 @@
-import { num } from "../../shared/media/control";
+import { num } from "./media/control";
 
 /**
  * Réglages en direct par DataProvider (`params`, et pour certains composants `control`) pour les composants
- * de l'addon vision. Chaque clé est le nom de la propriété (camelCase) ; sa valeur est validée et bornée,
+ * (vision, predict…). Chaque clé est le nom de la propriété (camelCase) ; sa valeur est validée et bornée,
  * puis **posée sur la propriété** : le composant garde un seul chemin de lecture (`this.minScore`…) et ses
  * réactions existantes (rechargement, relance) s'appliquent. Priorité : attribut < `control` < `params`.
  * La valeur d'attribut est mémorisée : elle revient quand la clé disparaît du DataProvider, et un attribut

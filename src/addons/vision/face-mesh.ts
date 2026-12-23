@@ -21,7 +21,7 @@ import {
 } from "../../shared/ml/face-mesh";
 import { FACE_UV } from "../../shared/ml/face-mesh-data";
 import type { Point } from "../../shared/ml/hands";
-import { MIRROR, ParamOverlay, readParams, snapshot, type ParamSpecs } from "./live-params";
+import { MIRROR, ParamOverlay, readParams, snapshot, type ParamSpecs } from "../../shared/live-params";
 
 const tagName = "sonic-face-mesh";
 

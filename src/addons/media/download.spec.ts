@@ -77,6 +77,11 @@ describe("sonic-media-download auto", () => {
     PublisherManager.get("dlWait").set({ last: { url: "blob:d", mime: "image/png" } });
     await flush();
     expect(clicks).toEqual(["blob:c"]);
+    // Média produit pendant le clic lui-même (action synchrone du contenu).
+    btn.addEventListener("click", () => PublisherManager.get("dlWait").set({ last: { url: "blob:e", mime: "image/png" } }), { once: true });
+    btn.click();
+    await flush();
+    expect(clicks).toEqual(["blob:c", "blob:e"]);
   });
 
   it("wait : le clic du téléchargement lui-même ne réarme pas le composant", async () => {

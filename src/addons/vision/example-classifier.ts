@@ -5,7 +5,7 @@ import { listenDp } from "../../shared/audio/dp";
 import { extractFeatures, type FeatureSource, type HandPick } from "../../shared/ml/features";
 import { KnnClassifier } from "../../shared/ml/knn";
 import { labelKey } from "./detector-state";
-import { ParamOverlay, readParams, realChanges, snapshot, type ParamSpecs } from "./live-params";
+import { ParamOverlay, readParams, realChanges, snapshot, type ParamSpecs } from "../../shared/live-params";
 
 const tagName = "sonic-example-classifier";
 
