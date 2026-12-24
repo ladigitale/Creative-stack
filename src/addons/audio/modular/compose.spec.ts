@@ -90,3 +90,55 @@ describe("modular : harmonie et forme", () => {
     expect(seen).toEqual(["0000", "0100", "1111", "0000", "0100", "1111"].slice(seen[0] === "0000" ? 0 : 1));
   });
 });
+
+describe("modular : calcul léger", () => {
+  type Mod = { id: string; hop: number; asleep: boolean; q: Float64Array };
+  const inside = (p: unknown) => p as { mods: Mod[]; seq: number; next: unknown };
+  const tone = (n: number, type = "vco") => ({
+    modules: [...Array.from({ length: n }, (_, i) => ({ id: `${type}${i}`, type, p: {} })), { id: "o", type: "out", p: {} }],
+    cables: [{ from: `${type}0.osin`, to: "o.l" }],
+  });
+  it("une grande bascule se prépare en jouant, puis un creux bref sans claquement", () => {
+    const b = bench(tone(1).modules, ["vco0.osin o.l"]);
+    b.run(0.3);
+    const big = tone(24);
+    big.modules = big.modules.map((m) => (m.type === "vco" ? { ...m, id: `n${m.id}`, p: { freq: 7 } } : m));
+    big.cables = [{ from: "nvco0.osin", to: "o.l" }];
+    b.proc.receive({ ...toGraph(readRack(big)), n: 9 });
+    b.proc.receive({ k: "param", id: "nvco0", i: 0, v: 12 });
+    expect(inside(b.proc).seq).toBe(0);
+    let quiet = 0;
+    let jump = 0;
+    let last: number | null = null;
+    for (let k = 0; k < 90; k++) {
+      const out = [new Float32Array(128), new Float32Array(128)];
+      b.proc.process([[]], [out]);
+      if (Math.max(...out[0].map(Math.abs)) < 0.01) quiet++;
+      for (const v of out[0]) {
+        if (last !== null) jump = Math.max(jump, Math.abs(v - last));
+        last = v;
+      }
+    }
+    expect(inside(b.proc).seq).toBe(9);
+    expect(inside(b.proc).next).toBe(null);
+    expect(quiet).toBeLessThan(8);
+    expect(jump).toBeLessThan(0.12);
+    expect(inside(b.proc).mods.find((m) => m.id === "nvco0")!.q[0]).toBeGreaterThan(11);
+  });
+  it("horloges et enveloppes au ralenti, sons à pleine vitesse, voix fermée au repos", () => {
+    const b = bench(
+      [{ id: "c", type: "clock", p: { bpm: 60 } }, { id: "e", type: "ad", p: { d: 0.05 } }, { id: "v", type: "vco" }, { id: "a", type: "vca" }, { id: "o", type: "out" }, { id: "s", type: "sh" }],
+      ["c.o14 e.trig", "e.oenv a.cv", "v.osaw a.in", "a.oout o.l", "v.osaw s.in", "v.osqr s.trig"],
+    );
+    const at = (id: string) => inside(b.proc).mods.find((m) => m.id === id)!;
+    expect(["c", "e", "v", "a", "s"].map((i) => at(i).hop)).toEqual([16, 16, 1, 1, 1]);
+    b.run(0.02);
+    expect(at("a").asleep).toBe(false);
+    b.run(0.7);
+    expect(at("a").asleep).toBe(true);
+    // le VCO alimente aussi un S&H : il reste éveillé
+    expect(at("v").asleep).toBe(false);
+    b.run(0.3);
+    expect(at("a").asleep).toBe(false);
+  });
+});
