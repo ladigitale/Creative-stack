@@ -24,6 +24,8 @@ function load(): { make: () => Proc; types: string[] } {
   );
   return { make: () => new (reg["cs-modular"] as new () => Proc)(), types: [...types] };
 }
+// heure du processeur audio (globale dans un AudioWorklet)
+(globalThis as { currentTime?: number }).currentTime = 0;
 const { make, types } = load();
 
 type Patch = { modules: { id: string; type: string; p?: Record<string, number> }[]; cables: [string, string][] };
@@ -205,7 +207,8 @@ describe("modular : son", () => {
   it("les modules de son et de rythme produisent quelque chose", () => {
     const silent: string[] = [];
     for (const d of DEFS) {
-      if (d.type === "out" || d.type === "dc") continue;
+      // MIDI et entrée audio : rien sans appareil (voir io.spec.ts)
+      if (d.type === "out" || d.type === "dc" || d.family === "io") continue;
       const free = ["sync", "pm", "fm", "pwm", "voct", "cv"];
       const rst = d.type === "latch" ? [] : ["rst"];
       let gates = 0;

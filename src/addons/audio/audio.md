@@ -31,6 +31,7 @@ Le moteur audio est **partagé** : un seul `AudioContext` par page (y compris av
 | `sonic-modular` | Synthé modulaire : VCO, VCF, VCA, enveloppes, logique… reliés par des câbles |
 | `sonic-modular-rack` | Façades du synthé modulaire : écrans, potards, prises et câbles |
 | `sonic-modular-macros` | Macros du synthé modulaire : un potard ou un contrôle MIDI règle plusieurs potards (min, max, courbe) |
+| `sonic-modular-ports` | Branchements du module choisi : appareil MIDI, machine Elektron, entrée audio, horloge suivie |
 | `sonic-modular-screen` | Écran du synthé modulaire : ses modules d'image, commandés par les mêmes tensions que le son. Module SCREEN : palette accordée (PALETTE 1 à 6, 0 = couleurs d'origine). Aiguillages d'image : SELECT IMG, SWITCH IMG, MATRIX IMG ; seule la branche choisie est calculée |
 | `sonic-audio-load` | Charge du moteur audio (Render Capacity) en DataProvider |
 
@@ -354,6 +355,23 @@ Lecture : `oreilleState.pitch.note`, `oreilleState.tempo.bpm`, `oreilleState.att
 ```
 
 Accès demandé **sur geste** seulement (`sonic-media-start for="midi"`, `sonic-audio-unlock start="midi"`, `autostart`, `active`, DP `control`), jamais de SysEx. Le document déclare `"capabilities": ["midi"]`.
+
+### MIDI et entrée audio
+
+```json
+{ "tagName": "sonic-midi", "attributes": { "id": "midi" } },
+{ "tagName": "sonic-mic", "attributes": { "id": "mic" } },
+{ "tagName": "sonic-modular", "attributes": { "id": "moteur", "rack": "rack", "midi": "#midi", "input": "#mic" } },
+{ "tagName": "sonic-modular-ports", "attributes": { "engine": "#moteur", "midi": "#midi", "mic": "#mic", "target": "rack", "notice-provider": "info" } }
+```
+
+Famille `io` : `ain` (AUDIO IN), `nin`, `cin`, `bin`, `kin` (notes, contrôle, molettes, horloge reçus), `nout`, `cout`, `bout`, `pout`, `kout` (envoyés).
+
+- Le store range l'action `ports` dans `rack.ports` : `{ sync, in, out, mic }`. `sync: true` : les modules CLOCK suivent l'horloge MIDI reçue (départ, tempo, arrêt) ; tant qu'aucun départ n'est reçu, ils gardent leur tempo. L'action `knobs` `{ id, p }` complète les réglages d'un module.
+- NOTE OUT joue une note à chaque porte ; porte tenue, il suit la hauteur. CC OUT n'envoie que les changements, une valeur toutes les 8 ms au plus ; `msb` ≥ 0 : NRPN. CLOCK OUT part sur un premier temps, après avoir mesuré le tempo.
+- NOTE IN : `of` voix jouées à tour de rôle, le module rend la voix `v`. Un accord de trois notes demande trois modules (`v` 1, 2, 3 ; `of` 3).
+- Les messages partent à l'instant où le son correspondant s'entend, retard de l'appareil compris.
+- Machines Elektron (`modular/elektron-data.ts`) : tables de [midi.guide](https://midi.guide), Pencil Research et contributeurs, adaptées, sous licence [CC BY-SA 4.0](https://creativecommons.org/licenses/by-sa/4.0/). Citer la source là où elles sont montrées ; `sonic-modular-ports` le fait.
 
 **Entrée**
 - `input` : `all` (défaut), `none`, `first` ou un morceau de nom (`linnstrument`) ; `channel` : `all` ou `1..16` ; `transpose`.

@@ -298,6 +298,9 @@ export class SonicMidi extends LitElement implements SonicInstrument {
     return JSON.parse(JSON.stringify(this.state)) as MidiState;
   }
 
+  /** Appelé à chaque top d'horloge reçu (24 par noire), arrêtée ou non. */
+  readonly onTick = new Set<(e: { running: boolean; ticks: number; bpm: number; perf: number }) => void>();
+
   /** Horloge entrante (sonic-sequencer sync="#midi"). */
   onClock(cb: (e: MidiClockEvent) => void): () => void {
     this.clockListeners.add(cb);
@@ -583,6 +586,7 @@ export class SonicMidi extends LitElement implements SonicInstrument {
     const ev = this.clockIn.feed(m, perf);
     const prevBeat = this.state.clock.beat;
     this.state.clock = this.clockIn.getState();
+    if (m.kind === "clock") for (const f of this.onTick) f({ ...this.clockIn.getState(), perf });
     if (ev) {
       const e: MidiClockEvent = { type: ev, perf, ticks: this.clockIn.ticks, bpm: this.clockIn.bpm };
       for (const cb of this.clockListeners) cb(e);

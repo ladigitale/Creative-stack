@@ -6,6 +6,7 @@ import { resolveAudioElement } from "../../../shared/audio/engine";
 import { dispatch, nodeOf, type SonicCables } from "../../interactive";
 import { arrange, flowOrder, readRack, type Rack, type RackModule } from "./core";
 import { formatKnob, fromTurn, toTurn, type Knob, type SignalKind } from "./defs";
+import { paramOf } from "./elektron";
 import { unmacro } from "./macro";
 import { SonicModular } from "./modular";
 
@@ -20,7 +21,8 @@ const TRAVEL = 220;
 
 /** Plus petite largeur (en unités) où potards et prises tiennent dans la hauteur d'une façade. */
 export function faceUnits(m: RackModule): number {
-  const { ins, outs, knobs, name } = m.def;
+  const { ins, outs, name } = m.def;
+  const knobs = m.def.knobs.filter((k) => !k.hide);
   const rows = (n: number, u: number) => Math.ceil(n / u);
   let u = name.length > 5 || m.def.image ? 2 : 1;
   while (26 + (m.def.image ? 58 : 30) + rows(knobs.length, u) * 45 + (rows(ins.length, u) + rows(outs.length, u)) * 38 > FACE_H) u++;
@@ -389,9 +391,9 @@ export class SonicModularRack extends LitElement {
     const on = m.id === this.patch.selected;
     const label = (x: string) => `${def.name} · ${x}`;
     return html`<section class=${`face${on ? " on" : ""}${def.image ? " image" : ""}`} data-id=${m.id} data-color=${COLORS[def.outs[0]?.kind ?? "audio"]} style="width:${faceUnits(m) * HP}px" aria-label=${def.name}>
-      <button class="name" type="button" title=${def.hint} aria-pressed=${on ? "true" : "false"} @click=${() => this.target && dispatch(this.target, { type: "select", payload: { id: m.id } })}>${def.name}</button>
+      <button class="name" type="button" title=${def.hint} aria-pressed=${on ? "true" : "false"} @click=${() => this.target && dispatch(this.target, { type: "select", payload: { id: m.id } })}>${paramOf(m)?.name ?? def.name}</button>
       <canvas aria-hidden="true"></canvas>
-      <div class="row knobs">${def.knobs.map((k, i) => this.knob(m, k, i))}</div>
+      <div class="row knobs">${def.knobs.map((k, i) => (k.hide ? nothing : this.knob(m, k, i)))}</div>
       ${def.ins.length ? html`<div class="row">${def.ins.map((j) => html`<sonic-jack group=${this.group()} kind="in" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)} .signal=${j.kind ?? ""} .color=${j.kind ? COLORS[j.kind] : ""}><span>${j.label}</span></sonic-jack>`)}</div>` : nothing}
       ${def.outs.length ? html`<div class="row outs">${def.outs.map((j) => html`<sonic-jack group=${this.group()} kind="out" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)} .signal=${j.kind === "image" ? "image" : ""} .color=${COLORS[j.kind]}>${SHAPES[j.label] ? svg`<svg class="wave" viewBox="0 0 20 12" aria-hidden="true"><path d=${SHAPES[j.label]}></path></svg>` : html`<span>${j.label}</span>`}</sonic-jack>`)}</div>` : nothing}
     </section>`;

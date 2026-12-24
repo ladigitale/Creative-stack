@@ -16,6 +16,8 @@ export type Knob = {
   log: boolean;
   unit: string;
   names?: string[];
+  /** Réglé ailleurs que sur la façade (préréglage de machine). */
+  hide?: boolean;
 };
 export type ModuleDef = {
   type: string;
@@ -69,6 +71,13 @@ function lib(family: string, type: string, name: string, hint: string, images: s
   });
   return img(family, type, name, hint, images, moves ? "CV MOVE" : "CV", made);
 }
+/** Modules MIDI et audio du monde extérieur (attributs `midi` et `input` du moteur). */
+const CH = lin("ch", "CH", 1, 16, 1, 1);
+const CH_IN: Knob = { ...lin("ch", "CH", 0, 16, 0, 1), names: ["Tous", ...Array.from({ length: 16 }, (_, i) => String(i + 1))] };
+const hidden = (id: string, min: number, max: number, def: number): Knob => ({ ...lin(id, id, min, max, def, 1), hide: true });
+const PAIRS = Array.from({ length: 8 }, (_, i) => `${i * 2 + 1}-${i * 2 + 2}`);
+/** Changement de programme 0..127 = patterns A01 à H16. */
+const PATTERNS = Array.from({ length: 128 }, (_, i) => `${"ABCDEFGH"[i >> 4]}${String((i % 16) + 1).padStart(2, "0")}`);
 const SPEED = (def: number) => lin("speed", "SPEED", -2, 2, def);
 
 export const FAMILIES: Record<string, string> = {
@@ -83,6 +92,7 @@ export const FAMILIES: Record<string, string> = {
   seq: "Séquences",
   log: "Logique",
   fx: "Effets",
+  io: "MIDI, audio",
   isrc: "Motifs",
   inat: "Matières",
   i3d: "Volumes",
@@ -195,6 +205,16 @@ export const DEFS: ModuleDef[] = [
   def("fx", "chorus", "CHORUS", "Chœur stéréo", "IN", [log("rate", "RATE", 0.05, 10, 0.6, 0, "Hz"), lin("depth", "DEPTH", 0, 1, 0.5)], "L:a R:a"),
   def("fx", "pitch", "PITCH", "Transposer un son", "IN V/OCT", [lin("semi", "½T", -24, 24, 12, 1), log("win", "GRAIN", 10, 200, 60, 0, "ms")], "OUT:a"),
   def("fx", "fshift", "F SHIFT", "Décaler les fréquences", "IN CV", [lin("hz", "SHIFT", -500, 500, 40, 0.1, "Hz")], "UP:a DN:a"),
+  def("io", "ain", "AUDIO IN", "Micro, carte son ou machine en USB", "", [lin("gain", "GAIN", 0, 4, 1), { ...lin("pair", "INPUTS", 0, 7, 0, 1), names: PAIRS }], "L:a R:a"),
+  def("io", "nin", "NOTE IN", "Notes d’un clavier ou d’un séquenceur", "", [CH_IN, lin("v", "VOICE", 1, 8, 1, 1), lin("of", "OF", 1, 8, 1, 1)], "V/OCT:p GATE:g VEL:c TRIG:g"),
+  def("io", "cin", "CC IN", "Un contrôle MIDI", "", [CH_IN, lin("cc", "CC", 0, 127, 1, 1)], "OUT:c"),
+  def("io", "bin", "BEND IN", "Molette de hauteur, pression, modulation", "", [CH_IN], "BEND:c PRESS:c MOD:c"),
+  def("io", "kin", "CLOCK IN", "Horloge d’une autre machine", "", [], "1/4:g 1/16:g RUN:g RST:g"),
+  def("io", "nout", "NOTE OUT", "Jouer une machine", "V/OCT GATE VEL", [hidden("dev", 0, 99, 0), CH, lin("note", "NOTE", 0, 127, 60, 1), lin("vel", "VEL", 0, 1, 0.8)], ""),
+  def("io", "cout", "CC OUT", "Régler une machine", "CV", [hidden("dev", 0, 99, 0), hidden("sec", 0, 99, 0), hidden("msb", -1, 127, -1), CH, lin("cc", "CC", 0, 127, 74, 1), lin("min", "MIN", 0, 127, 0, 1), lin("max", "MAX", 0, 127, 127, 1), { ...lin("bi", "CV", 0, 1, 0, 1), names: ["0 à 1", "±1"] }], ""),
+  def("io", "bout", "BEND OUT", "Molette de hauteur et pression", "BEND PRESS", [CH], ""),
+  def("io", "pout", "PATT OUT", "Changer de pattern", "TRIG CV", [CH, { ...lin("pgm", "PATT", 0, 127, 0, 1), names: PATTERNS }], ""),
+  def("io", "kout", "CLOCK OUT", "Donner le tempo à une machine", "CLK RST", [{ ...lin("div", "CLK", 0, 2, 2, 1), names: ["1/4", "1/8", "1/16"] }], ""),
   def("fx", "out", "OUT", "Sortie", "L R", [lin("lvl", "LEVEL", 0, 1.5, 0.7)], ""),
   img("isrc", "ibars", "BARS", "Rayures (oscillateur d’image)", "", "FREQ PHASE", [log("freq", "FREQ", 0.5, 80, 6), SPEED(0.2), lin("sharp", "SHARP", 0, 1, 0)]),
   img("isrc", "ishape", "SHAPE", "Polygone ou disque", "", "SIZE ROT", [lin("n", "SIDES", 3, 12, 12, 1), lin("size", "SIZE", 0, 1, 0.4), lin("soft", "SOFT", 0, 1, 0.1)]),
@@ -317,6 +337,7 @@ export function formatKnob(k: Knob, v: number): string {
   if (k.id[0] === "s" && k.min === -1 && k.max === 24 && v < -0.5) return "—";
   if (k.unit === "s") return v < 0.1 ? `${num(v * 1000, v < 0.01 ? 1 : 0)} ms` : `${num(v, 2)} s`;
   if (k.unit === "Hz" && k.log) return v >= 1000 ? `${num(v / 1000, 1)} k` : num(v, v < 10 ? 2 : 0);
+  if (k.id === "note") return `${NOTES[Math.round(v) % 12]}${Math.floor(Math.round(v) / 12) - 1}`;
   const d = k.step >= 1 ? 0 : k.max - k.min > 20 ? 1 : 2;
   return num(v, d) + (k.unit && k.unit !== "½t" ? ` ${k.unit}` : "");
 }

@@ -102,6 +102,10 @@ export class SonicMic extends LitElement implements SonicAudioSource {
   @property({ type: Boolean, attribute: "auto-gain" })
   autoGain = false;
 
+  /** Canaux demandés à une carte son (0 : au choix du navigateur, souvent mono). */
+  @property({ type: Number })
+  channels = 0;
+
   /** Mises à jour du niveau par seconde (défaut 15, 0 = pas de niveau). */
   @property({ type: Number })
   rate = 15;
@@ -269,6 +273,7 @@ export class SonicMic extends LitElement implements SonicAudioSource {
           echoCancellation: settings.echoCancellation,
           noiseSuppression: settings.noiseSuppression,
           autoGainControl: settings.autoGain,
+          ...(this.channels > 0 ? { channelCount: { ideal: Math.min(32, Math.round(this.channels)) } } : {}),
         },
       },
       "micro",

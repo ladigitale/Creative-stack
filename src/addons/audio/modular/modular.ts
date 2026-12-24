@@ -5,6 +5,8 @@ import { AudioEngine, AudioRoute, resolveAudioElement } from "../../../shared/au
 import { isAudioSink, type SonicAudioSource } from "../../../shared/audio/contracts";
 import { listenDp } from "../../../shared/audio/dp";
 import { nodeOf } from "../../interactive";
+import { SonicMidi } from "../midi";
+import { encode, type MidiMessage } from "../midi/core";
 import { readRack, toGraph, type Rack } from "./core";
 import { macroValue, type Macro } from "./macro";
 import "../patch";
@@ -18,6 +20,8 @@ export type ModularState = {
 };
 
 const SCOPE = 64;
+/** Message du processeur vers le MIDI : nature, module, échantillon dans le bloc, puis trois ou quatre valeurs (voir `emit`). */
+type Emitted = [kind: number, id: string, at: number, a: number, b: number, c: number, d: number];
 
 /**
  * Synthé modulaire : jusqu'à 96 modules élémentaires (VCO, VCF, VCA, ADSR, S&H, horloges, logique…) reliés par
@@ -39,7 +43,21 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   @property({ type: String }) cast = "";
   /** Images reçues d'un autre `sonic-modular` (`<id>Peers` d'un `sonic-p2p`) : pas de son, `rack` ignoré. */
   @property({ type: String }) remote = "";
+  /** `#id` d'un `sonic-midi` : modules NOTE, CC, BEND, CLOCK, PATT. */
+  @property({ type: String }) midi = "";
+  /** `#id` d'un `sonic-mic` (ou d'une autre source) : module AUDIO IN. */
+  @property({ type: String }) input = "";
   @property({ type: String, attribute: "out-data-provider" }) outDataProvider = "";
+
+  private port: SonicMidi | null = null;
+  private offClock: (() => void) | null = null;
+  /** Source audio branchée sur le processeur. */
+  private feed: AudioNode | null = null;
+  /** Notes envoyées, pas encore relâchées, par module. */
+  private sounding = new Map<string, Set<string>>();
+  /** Modules CLOCK OUT dont l'horloge est partie. */
+  private ticking = new Set<string>();
+  private starts = 0;
 
   private patch: Rack = readRack(null);
   private node: AudioWorkletNode | null = null;
@@ -90,6 +108,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.unsubscribe?.();
     this.unsubscribe = null;
     this.drop();
+    this.hold(null);
     if (this.casting.timer) clearInterval(this.casting.timer);
     this.casting.timer = null;
     this.out?.disconnect();
@@ -105,6 +124,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     }
     if (changed.has("cast")) this.startCast();
     if (changed.has("output")) this.connectOutput();
+    if (changed.has("midi") || changed.has("input")) this.reach();
     if (changed.has("gain") && this.out) this.out.gain.setTargetAtTime(this.level(), this.out.context.currentTime, 0.02);
   }
 
@@ -287,6 +307,122 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     }
   }
 
+  /* ---------------------------------------------------------------- */
+  /* MIDI et entrée audio                                              */
+  /* ---------------------------------------------------------------- */
+
+  /** Rejoint le MIDI et la source audio, qui peuvent arriver ou changer après le moteur. */
+  private reach(): void {
+    const el = this.midi && this.isConnected ? resolveAudioElement(this, this.midi) : null;
+    this.hold(el instanceof SonicMidi ? el : null);
+    const src = this.input && this.node && this.patch.modules.some((m) => m.def.type === "ain") ? resolveAudioElement(this, this.input) : null;
+    const from = src && "getAudioOutput" in src ? (src as unknown as SonicAudioSource).getAudioOutput() : null;
+    if (from === this.feed) return;
+    this.unfeed();
+    if (!from || from.context !== this.node?.context) return;
+    from.connect(this.node);
+    this.feed = from;
+  }
+
+  private unfeed(): void {
+    try {
+      if (this.feed && this.node) this.feed.disconnect(this.node);
+    } catch {
+      /* source déjà fermée */
+    }
+    this.feed = null;
+  }
+
+  private hold(port: SonicMidi | null): void {
+    if (port === this.port) return;
+    this.release();
+    this.port?.onInput.delete(this.onMidi);
+    this.port?.onTick.delete(this.onTick);
+    this.offClock?.();
+    this.offClock = null;
+    this.port = port;
+    if (!port) return;
+    port.onInput.add(this.onMidi);
+    port.onTick.add(this.onTick);
+    this.offClock = port.onClock(({ type, perf, ticks, bpm }) => {
+      if (type === "beat") return;
+      if (type !== "stop") this.starts++;
+      this.link({ run: type !== "stop", seen: true, starts: this.starts, ...(type === "stop" ? {} : { fresh: true, ...this.place(ticks, perf, bpm) }) });
+    });
+  }
+
+  private link(v: Record<string, unknown>): void {
+    this.node?.port.postMessage({ k: "link", v });
+  }
+
+  private onTick = (e: { running: boolean; ticks: number; bpm: number; perf: number }): void => {
+    if (e.running) this.link({ run: true, seen: true, ...this.place(e.ticks, e.perf, e.bpm) });
+  };
+
+  /** Position en noires : le top qui suit le départ est le premier temps. */
+  private place(ticks: number, perf: number, bpm: number) {
+    return { beat: (ticks - 1) / 24, at: AudioEngine.get().ctxTimeAtPerf(perf) ?? 0, ...(bpm >= 20 && bpm <= 400 ? { bpm } : {}) };
+  }
+
+  private onMidi = (m: MidiMessage): void => {
+    const e =
+      m.kind === "noteOn" ? [1, m.ch, m.note, m.vel]
+      : m.kind === "noteOff" ? [0, m.ch, m.note, 0]
+      : m.kind === "cc" ? [m.cc === 120 || m.cc === 123 ? 5 : 2, m.ch, m.cc, m.value]
+      : m.kind === "bend" ? [3, m.ch, 0, m.value]
+      : m.kind === "pressure" ? [4, m.ch, 0, m.value]
+      : null;
+    if (e) this.node?.port.postMessage({ k: "midi", e });
+  };
+
+  /** Envoie au MIDI ce que les modules ont émis, à l'instant où le son correspondant s'entend. */
+  private emitMidi(list: Emitted[], t: number, sr: number): void {
+    const port = this.port;
+    if (!port || !this.patch.playing) return;
+    const engine = AudioEngine.get();
+    for (const [kind, id, at, a, b, c, d] of list) {
+      const when = engine.perfAtCtxTime(t + (at + (kind >= 7 ? a : 0)) / sr) ?? undefined;
+      if (kind < 2) {
+        const on = this.sounding.get(id) ?? new Set<string>();
+        this.sounding.set(id, on);
+        if (kind) on.add(`${a}.${b}`);
+        else on.delete(`${a}.${b}`);
+        port.send(kind ? encode.noteOn(a, b, c) : encode.noteOff(a, b), when);
+      } else if (kind === 2) port.send(encode.cc(a, b, c / 127), when);
+      else if (kind === 3) {
+        const v = Math.min(16383, c);
+        for (const [n, x] of [[99, d], [98, b], [6, v >> 7], [38, v & 127]]) port.send(encode.cc(a, n, x / 127), when);
+      } else if (kind === 4) port.send(encode.bend(a, b), when);
+      else if (kind === 5) port.send(encode.pressure(a, b), when);
+      else if (kind === 6) port.send(encode.program(a, b), when);
+      else {
+        if (kind === 9) this.ticking.delete(id);
+        else this.ticking.add(id);
+        port.send(kind === 7 ? encode.start() : kind === 8 ? encode.clock() : encode.stop(), when);
+      }
+    }
+  }
+
+  /** Relâche notes et horloge des modules qui ne jouent plus (`keep` : modules toujours là). */
+  private release(keep?: Set<string>): void {
+    // les messages déjà datés partent d'abord
+    const engine = AudioEngine.get();
+    const when = Math.max(performance.now(), engine.perfAtCtxTime(engine.context?.currentTime ?? 0) ?? 0) + 40;
+    for (const [id, notes] of this.sounding) {
+      if (keep?.has(id)) continue;
+      for (const n of notes) {
+        const [ch, note] = n.split(".").map(Number);
+        this.port?.send(encode.noteOff(ch, note), when);
+      }
+      this.sounding.delete(id);
+    }
+    for (const id of this.ticking) {
+      if (keep?.has(id)) continue;
+      this.port?.send(encode.stop(), when);
+      this.ticking.delete(id);
+    }
+  }
+
   private ensure(): void {
     if (this.remote.trim()) return this.publish();
     const engine = AudioEngine.get();
@@ -300,7 +436,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     try {
       if (ws === "failed") throw new Error(engine.workletError ?? "AudioWorklet indisponible");
       this.node = new AudioWorkletNode(ac, "cs-modular", {
-        numberOfInputs: 0, numberOfOutputs: 1, outputChannelCount: [2],
+        numberOfInputs: 1, numberOfOutputs: 1, outputChannelCount: [2],
         processorOptions: { graph: { ...toGraph(this.patch), n: ++this.sent } },
       });
       this.error = null;
@@ -314,7 +450,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       this.error = "le processeur audio s'est arrêté";
       this.publish();
     };
-    this.node.port.onmessage = (e: MessageEvent<{ ids: string[]; data: Float32Array; cv?: Float32Array; n?: number }>) => {
+    this.node.port.onmessage = (e: MessageEvent<{ ids: string[]; data: Float32Array; cv?: Float32Array; n?: number; ev?: Emitted[]; t?: number; sr?: number }>) => {
+      if (e.data.ev) return this.emitMidi(e.data.ev, e.data.t ?? 0, e.data.sr ?? 48000);
       const cv = e.data.cv;
       if (cv) {
         this.tensions = new Map(e.data.ids.map((id, i) => [id, cv.subarray(i * 4, i * 4 + 4)]));
@@ -324,6 +461,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       this.heard = e.data.n ?? this.sent;
       if (this.heard === this.sent) this.restarts = 0;
       this.traces = new Map(e.data.ids.map((id, i) => [id, e.data.data.subarray(i * SCOPE, (i + 1) * SCOPE)]));
+      this.reach();
       for (const f of this.onTraces) f();
     };
     if (!this.out || this.out.context !== ac) {
@@ -344,6 +482,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     if (!this.node) return;
     this.node.port.onmessage = this.node.onprocessorerror = null;
     this.node.port.postMessage("stop");
+    this.release();
+    this.unfeed();
     this.node.disconnect();
     this.node = null;
   }
@@ -388,6 +528,9 @@ export class SonicModular extends LitElement implements SonicAudioSource {
         this.expect();
       }
       port.postMessage({ k: "play", v: this.patch.playing });
+      this.release(this.patch.playing ? new Set(this.patch.modules.filter((m) => m.def.family === "io").map((m) => m.id)) : new Set());
+      this.reach();
+      this.link({ on: this.patch.ports.sync });
       this.wired = wired;
       this.params = params;
     }

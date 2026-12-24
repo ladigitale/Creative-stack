@@ -10,6 +10,7 @@ export { SonicModular, type ModularState } from "./modular/modular";
 export { SonicModularScreen } from "./modular/screen";
 export { SonicModularRack } from "./modular/rack";
 export { SonicModularMacros } from "./modular/macros";
+export { SonicModularPorts } from "./modular/ports";
 export { DEFS as MODULAR_DEFS, FAMILIES as MODULAR_FAMILIES, type ModuleDef } from "./modular/defs";
 export { readRack, toGraph, arrange } from "./modular/core";
 export { SonicSequencer, type SequencerState } from "./sequencer";
