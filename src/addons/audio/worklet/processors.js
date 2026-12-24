@@ -7,6 +7,7 @@
  * - cs-fold    : wavefolder sinusoïdal suréchantillonné ×2, quantité modulable
  * - cs-karplus : corde pincée Karplus-Strong (excitation au front montant de `gate`)
  * - cs-modal   : banc de résonateurs 2 pôles (partiels modifiables à chaud, coefficients par bloc)
+ * - cs-modular : rack modulaire (VCO, VCF, VCA, ADSR… et câbles) en un seul processeur
  */
 
 const TAU = Math.PI * 2;
@@ -435,3 +436,1082 @@ registerProcessor("cs-ladder", CsLadder);
 registerProcessor("cs-fold", CsFold);
 registerProcessor("cs-karplus", CsKarplus);
 registerProcessor("cs-modal", CsModal);
+
+/* ------------------------------------------------------------------ */
+/* cs-modular : rack modulaire complet dans un seul processeur          */
+/* ------------------------------------------------------------------ */
+//
+// Tous les modules sont calculés échantillon par échantillon : une boucle de câbles
+// ne coûte qu'un échantillon de retard, et changer le graphe garde l'état des modules
+// (oscillateurs, retards, compteurs) : le son ne se coupe pas.
+// Conventions : audio et CV autour de ±1, 1 = une octave en V/OCT, porte haute au-dessus de 0,5.
+// Les entrées / potards / sorties de chaque type sont décrits dans modular/defs.ts (même ordre).
+
+const C4 = 261.6255653;
+const SCOPE = 64;
+const NONE = new Float64Array(4);
+const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
+/** Front montant de l'entrée `k` (seuil 0,5, réarmé sous 0,2). */
+function up(m, k, v) {
+  if (m.g[k]) {
+    if (v < 0.2) m.g[k] = 0;
+    return false;
+  }
+  if (v > 0.5) {
+    m.g[k] = 1;
+    return true;
+  }
+  return false;
+}
+/** Porte haute (même hystérésis). */
+function hi(m, k, v) {
+  up(m, k, v);
+  return m.g[k];
+}
+const pulse = (sr) => (sr * 0.002) | 0;
+/** 2^x mémorisé tant que x ne bouge pas. */
+function p2(m, k, x) {
+  if (m.kx[k] !== x) {
+    m.kx[k] = x;
+    m.ky[k] = Math.pow(2, x);
+  }
+  return m.ky[k];
+}
+/** Coefficient d'un pôle pour un temps en s. */
+function coef(m, k, s, sr) {
+  if (m.kx[k] !== s) {
+    m.kx[k] = s;
+    m.ky[k] = 1 - Math.exp(-1 / (Math.max(s, 0.0002) * sr));
+  }
+  return m.ky[k];
+}
+const buf = (m, n) => m.buf || (m.buf = new Float32Array(n));
+function readAt(b, w, d) {
+  const n = b.length;
+  let r = w - d;
+  if (r < 0) r += n;
+  const i = r | 0;
+  const a = b[i];
+  return a + (b[i + 1 === n ? 0 : i + 1] - a) * (r - i);
+}
+const SCALES = [
+  [0, 1, 2, 3, 4, 5, 6, 7, 8, 9, 10, 11],
+  [0, 2, 4, 5, 7, 9, 11],
+  [0, 2, 3, 5, 7, 8, 10],
+  [0, 2, 3, 5, 7, 9, 10],
+  [0, 1, 3, 5, 7, 8, 10],
+  [0, 2, 4, 6, 7, 9, 11],
+  [0, 2, 3, 5, 7, 8, 11],
+  [0, 3, 5, 7, 10],
+  [0, 2, 4, 7, 9],
+  [0, 2, 4, 6, 8, 10],
+  [0, 4, 7],
+  [0, 3, 7],
+  [0, 7],
+  [0],
+];
+function shapes(o, ph, dt, pw) {
+  o[0] = Math.sin(TAU * ph);
+  o[1] = ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph;
+  o[2] = 2 * ph - 1 - polyBlep(ph, dt);
+  let q = ph - pw;
+  if (q < 0) q += 1;
+  o[3] = (ph < pw ? 1 : -1) + polyBlep(ph, dt) - polyBlep(q, dt);
+}
+/** Pas suivant d'un compteur 0..n-1 (part de -1 pour que la première horloge joue le pas 0). */
+function stepper(m, clk, rst, n) {
+  if (up(m, 1, rst)) m.a = -1;
+  if (!up(m, 0, clk)) return false;
+  m.a = m.a + 1 >= n ? 0 : m.a + 1;
+  return true;
+}
+
+const VOWELS = [
+  [730, 1090, 2440],
+  [530, 1840, 2480],
+  [270, 2290, 3010],
+  [570, 840, 2410],
+  [300, 870, 2240],
+];
+const BANDS = [180, 900, 4000];
+const HILB_A = [0.6923878, 0.9360654322959, 0.988229522686, 0.9987488452737];
+const HILB_B = [0.4021921162426, 0.856171088242, 0.9722909545651, 0.9952884791278];
+
+// type : (m, i, q, o, sr) — m état, i entrées, q potards lissés, o sorties. m.c = masque des entrées branchées.
+const MODULAR = {
+  vco(m, i, q, o, sr) {
+    const f = C4 * p2(m, 0, i[0] + q[0] / 12 + i[1] * q[1] * 4);
+    const dt = Math.min(0.45, f / sr);
+    if (m.c & 8 && up(m, 0, i[3])) m.ph = 0;
+    m.ph += dt;
+    if (m.ph >= 1) m.ph -= 1;
+    shapes(o, m.ph, dt, clamp(q[2] + i[2] * 0.45, 0.03, 0.97));
+  },
+  lfo(m, i, q, o, sr) {
+    if (up(m, 0, i[1])) m.ph = 0;
+    m.ph += Math.min(0.45, (q[0] * p2(m, 0, i[0] * 4)) / sr);
+    if (m.ph >= 1) m.ph -= 1;
+    shapes(o, m.ph, 0, q[1]);
+  },
+  noise(m, i, q, o) {
+    const w = Math.random() * 2 - 1;
+    o[0] = w;
+    m.a = 0.99765 * m.a + w * 0.099046;
+    m.b = 0.963 * m.b + w * 0.2965164;
+    m.d = 0.57 * m.d + w * 1.0526913;
+    o[1] = (m.a + m.b + m.d + w * 0.1848) * 0.22;
+    m.e = clamp(m.e * 0.998 + w * 0.04, -1, 1);
+    o[2] = m.e;
+  },
+  dust(m, i, q, o, sr) {
+    if (Math.random() < (q[0] * p2(m, 0, i[0] * 4)) / sr) m.n = pulse(sr);
+    o[0] = m.n > 0 ? (m.n--, 1) : 0;
+  },
+  dc(m, i, q, o) {
+    o[0] = q[0];
+  },
+  adsr(m, i, q, o, sr) {
+    const g = hi(m, 0, i[0]);
+    if (g && !m.a) m.b = 1;
+    m.a = g;
+    if (!g) m.e += (0 - m.e) * coef(m, 2, q[3] / 4, sr);
+    else if (m.b) {
+      m.e += (1.25 - m.e) * coef(m, 0, q[0] / 1.6, sr);
+      if (m.e >= 1) {
+        m.e = 1;
+        m.b = 0;
+      }
+    } else m.e += (q[2] - m.e) * coef(m, 1, q[1] / 4, sr);
+    if (m.e < 1e-6) m.e = 0;
+    o[0] = m.e;
+    o[1] = 1 - m.e;
+  },
+  ad(m, i, q, o, sr) {
+    if (up(m, 0, i[0])) m.b = 1;
+    if (m.b === 1) {
+      m.e += (1.25 - m.e) * coef(m, 0, q[0] / 1.6, sr);
+      if (m.e >= 1) {
+        m.e = 1;
+        m.b = 2;
+      }
+    } else if (m.b === 2) {
+      m.e -= m.e * coef(m, 1, q[1] / 5, sr);
+      if (m.e < 0.004) {
+        m.b = 0;
+        m.n = pulse(sr);
+      }
+    } else m.e *= 0.99;
+    o[0] = m.e;
+    o[1] = m.n > 0 ? (m.n--, 1) : 0;
+  },
+  slew(m, i, q, o, sr) {
+    m.e += (i[0] - m.e) * (i[0] > m.e ? coef(m, 0, q[0] / 4, sr) : coef(m, 1, q[1] / 4, sr));
+    o[0] = m.e;
+  },
+  foll(m, i, q, o, sr) {
+    const x = Math.abs(i[0]);
+    m.e += (x - m.e) * (x > m.e ? coef(m, 0, 0.003, sr) : coef(m, 1, q[0], sr));
+    o[0] = Math.min(1, m.e * 1.5);
+  },
+  vca(m, i, q, o) {
+    o[0] = i[0] * q[0] * (m.c & 2 ? clamp(i[1], 0, 2) : 1);
+  },
+  mix(m, i, q, o) {
+    o[0] = i[0] * q[0] + i[1] * q[1] + i[2] * q[2] + i[3] * q[3];
+  },
+  sum(m, i, q, o) {
+    o[0] = i[0] + i[1] + i[2];
+  },
+  att(m, i, q, o) {
+    o[0] = i[0] * q[0];
+  },
+  ofs(m, i, q, o) {
+    o[0] = i[0] + q[0];
+  },
+  inv(m, i, q, o) {
+    o[0] = -i[0];
+  },
+  ring(m, i, q, o) {
+    o[0] = i[0] * i[1];
+  },
+  xfade(m, i, q, o) {
+    const x = clamp(q[0] + i[2] * 0.5, 0, 1);
+    o[0] = i[0] * (1 - x) + i[1] * x;
+  },
+  pan(m, i, q, o) {
+    const x = clamp(0.5 + (q[0] + i[1]) * 0.5, 0, 1) * 1.5707963;
+    o[0] = i[0] * Math.cos(x) * 1.2;
+    o[1] = i[0] * Math.sin(x) * 1.2;
+  },
+  vcf(m, i, q, o, sr) {
+    const x = i[1] * q[2] * 6 + i[2];
+    if (m.kx[0] !== x || m.kx[1] !== q[0]) {
+      m.kx[0] = x;
+      m.kx[1] = q[0];
+      m.ky[0] = Math.tan(Math.PI * clamp((q[0] * Math.pow(2, x)) / sr, 0.0002, 0.45));
+    }
+    const g = m.ky[0];
+    const k = 2 - 1.99 * q[1];
+    const h = (softClip(i[0] * 0.5) * 2 - (k + g) * m.a - m.b) / (1 + g * (g + k));
+    const b = g * h + m.a;
+    m.a = softClip((g * h + b) * 0.4) * 2.5;
+    const l = g * b + m.b;
+    m.b = g * b + l;
+    o[0] = l;
+    o[1] = b;
+    o[2] = h;
+    o[3] = l + h;
+  },
+  pole(m, i, q, o, sr) {
+    m.a += (i[0] - m.a) * (1 - 1 / (1 + (TAU * clamp(q[0] * p2(m, 0, i[1] * 4), 1, sr * 0.45)) / sr));
+    o[0] = m.a;
+    o[1] = i[0] - m.a;
+  },
+  comb(m, i, q, o, sr) {
+    const b = buf(m, 8192);
+    const d = clamp(sr / (C4 * p2(m, 0, i[1] + q[0] / 12)) - 0.5, 1, 8190);
+    const y = readAt(b, m.w, d);
+    m.a += (y - m.a) * (1 - q[2] * 0.95);
+    const fb = q[1] < 0 ? -Math.sqrt(-q[1]) : Math.sqrt(q[1]);
+    b[m.w] = clamp(i[0] + m.a * fb * 0.999, -4, 4);
+    if (++m.w >= 8192) m.w = 0;
+    o[0] = m.a;
+  },
+  apf(m, i, q, o, sr) {
+    const b = buf(m, 8192);
+    const y = readAt(b, m.w, clamp(q[0] * 0.001 * sr, 1, 8190));
+    const x = i[0] + y * q[1];
+    b[m.w] = clamp(x, -4, 4);
+    if (++m.w >= 8192) m.w = 0;
+    o[0] = y - x * q[1];
+  },
+  dcb(m, i, q, o) {
+    m.b = i[0] - m.a + 0.9975 * m.b;
+    m.a = i[0];
+    o[0] = m.b;
+  },
+  fold(m, i, q, o) {
+    o[0] = Math.sin((i[0] * (q[0] + i[1] * 4) + q[1]) * 1.5707963);
+  },
+  sat(m, i, q, o) {
+    o[0] = softClip(i[0] * q[0]);
+  },
+  clip(m, i, q, o) {
+    o[0] = clamp(i[0], -q[0], q[0]) / q[0];
+  },
+  rect(m, i, q, o) {
+    o[0] = i[0] > 0 ? i[0] : 0;
+    o[1] = i[0] < 0 ? i[0] : 0;
+    o[2] = Math.abs(i[0]);
+  },
+  minmax(m, i, q, o) {
+    o[0] = Math.min(i[0], i[1]);
+    o[1] = Math.max(i[0], i[1]);
+  },
+  diff(m, i, q, o, sr) {
+    o[0] = clamp((i[0] - m.a) * q[0] * sr * 0.001, -2, 2);
+    m.a = i[0];
+  },
+  sh(m, i, q, o) {
+    if (up(m, 0, i[1])) o[0] = m.c & 1 ? i[0] : Math.random() * 2 - 1;
+  },
+  th(m, i, q, o) {
+    if (hi(m, 0, i[1])) o[0] = i[0];
+  },
+  asr(m, i, q, o) {
+    if (up(m, 0, i[1])) {
+      o[3] = o[2];
+      o[2] = o[1];
+      o[1] = o[0];
+      o[0] = i[0];
+    }
+  },
+  quant(m, i, q, o, sr) {
+    const root = Math.round(q[0]);
+    const sc = Math.round(q[1]);
+    if (i[0] !== m.a || root !== m.b || sc !== m.d) {
+      m.a = i[0];
+      m.b = root;
+      m.d = sc;
+      const s = i[0] * 12;
+      const oct = Math.floor(s / 12);
+      let best = 0;
+      let bd = 1e9;
+      for (let k = -1; k < 2; k++)
+        for (const n of SCALES[sc] || SCALES[0]) {
+          const v = (oct + k) * 12 + n;
+          // la note en place garde un léger avantage : pas de tremblement entre deux degrés
+          const dist = Math.abs(s - v) - (v === m.e ? 0.12 : 0);
+          if (dist < bd) {
+            bd = dist;
+            best = v;
+          }
+        }
+      if (best !== m.e) {
+        m.e = best;
+        m.n = pulse(sr);
+      }
+      o[0] = (best + root) / 12;
+    }
+    o[1] = m.n > 0 ? (m.n--, 1) : 0;
+  },
+  stair(m, i, q, o) {
+    const n = Math.max(1, Math.round(q[0]) - 1) / 2;
+    o[0] = Math.round((i[0] + 1) * n) / n - 1;
+  },
+  rate(m, i, q, o, sr) {
+    m.ph += (q[0] * p2(m, 0, i[1] * 4)) / sr;
+    if (m.ph >= 1) {
+      m.ph -= Math.floor(m.ph);
+      o[0] = i[0];
+    }
+  },
+  adc(m, i, q, o) {
+    const n = clamp(Math.round((i[0] + 1) * 7.5), 0, 15);
+    o[0] = n & 1;
+    o[1] = (n >> 1) & 1;
+    o[2] = (n >> 2) & 1;
+    o[3] = (n >> 3) & 1;
+  },
+  dac(m, i, q, o) {
+    o[0] = (hi(m, 0, i[0]) + 2 * hi(m, 1, i[1]) + 4 * hi(m, 2, i[2]) + 8 * hi(m, 3, i[3])) / 7.5 - 1;
+  },
+  comp(m, i, q, o) {
+    const t = q[0] + i[1];
+    m.a = i[0] > (m.a ? t - q[1] : t) ? 1 : 0;
+    o[0] = m.a;
+    o[1] = 1 - m.a;
+  },
+  edge(m, i, q, o, sr) {
+    const a = m.g[0];
+    const b = hi(m, 0, i[0]);
+    if (b && !a) m.n = pulse(sr);
+    if (a && !b) m.k = pulse(sr);
+    o[0] = m.n > 0 ? (m.n--, 1) : 0;
+    o[1] = m.k > 0 ? (m.k--, 1) : 0;
+  },
+  flip(m, i, q, o) {
+    if (up(m, 2, i[2])) m.a = 0;
+    if (up(m, 1, i[1])) m.a = m.c & 1 ? (i[0] > 0.5 ? 1 : 0) : 1 - m.a;
+    o[0] = m.a;
+    o[1] = 1 - m.a;
+  },
+  latch(m, i, q, o) {
+    if (up(m, 0, i[0])) m.a = 1;
+    if (up(m, 1, i[1])) m.a = 0;
+    o[0] = m.a;
+    o[1] = 1 - m.a;
+  },
+  shift(m, i, q, o) {
+    if (up(m, 0, i[1])) m.a = ((m.a << 1) | (i[0] > 0.5 ? 1 : 0)) & 15;
+    o[0] = m.a & 1;
+    o[1] = (m.a >> 1) & 1;
+    o[2] = (m.a >> 2) & 1;
+    o[3] = (m.a >> 3) & 1;
+  },
+  clock(m, i, q, o, sr) {
+    if (up(m, 0, i[0])) m.ph = 0;
+    const x = m.ph;
+    o[0] = x % 4 < 0.5 ? 1 : 0;
+    o[1] = x % 1 < 0.5 ? 1 : 0;
+    o[2] = (x * 2) % 1 < 0.5 ? 1 : 0;
+    o[3] = (x * 4) % 1 < 0.5 ? 1 : 0;
+    m.ph += q[0] / 60 / sr;
+    if (m.ph >= 4) m.ph -= 4;
+  },
+  div(m, i, q, o) {
+    if (stepper(m, i[0], i[1], 24) || m.a < 0) {
+      const n = m.a;
+      m.b = n < 0 ? 0 : (n % 2 < 1 ? 1 : 0) | (n % 3 < 1 ? 2 : 0) | (n % 4 < 2 ? 4 : 0) | (n % 8 < 4 ? 8 : 0);
+    }
+    const h = m.g[0];
+    o[0] = m.b & 1 && h ? 1 : 0;
+    o[1] = m.b & 2 && h ? 1 : 0;
+    o[2] = m.b & 4 ? 1 : 0;
+    o[3] = m.b & 8 ? 1 : 0;
+  },
+  mult(m, i, q, o) {
+    m.b++;
+    if (up(m, 0, i[0])) {
+      m.d = m.b;
+      m.b = 0;
+    }
+    o[0] = m.d > 0 && m.b < m.d && ((m.b * Math.round(q[0])) / m.d) % 1 < 0.5 ? 1 : 0;
+  },
+  count(m, i, q, o, sr) {
+    const n = Math.round(q[0]);
+    if (stepper(m, i[0], i[1], n) && m.a === 0) m.n = pulse(sr);
+    o[0] = Math.max(0, m.a) / n;
+    o[1] = m.n > 0 ? (m.n--, 1) : 0;
+  },
+  gate(m, i, q, o, sr) {
+    if (up(m, 0, i[0])) m.n = Math.max(1, (q[0] * sr) | 0);
+    o[0] = m.n > 0 ? (m.n--, 1) : 0;
+  },
+  tdel(m, i, q, o, sr) {
+    if (up(m, 0, i[0])) m.k = Math.max(1, (q[0] * sr) | 0);
+    if (m.k > 0 && --m.k === 0) m.n = pulse(sr);
+    o[0] = m.n > 0 ? (m.n--, 1) : 0;
+  },
+  seq(m, i, q, o) {
+    if (stepper(m, i[0], i[1], Math.round(q[8]))) {
+      const v = q[m.a];
+      m.b = v > -0.5 ? 1 : 0;
+      if (m.b) m.d = Math.round(v) / 12;
+    }
+    o[0] = m.d;
+    o[1] = m.b && m.g[0] ? 1 : 0;
+  },
+  euclid(m, i, q, o) {
+    const n = Math.round(q[0]);
+    if (stepper(m, i[0], i[1], n)) {
+      const h = Math.min(n, Math.round(q[1]));
+      m.b = ((m.a + Math.round(q[2])) * h) % n < h ? 1 : 0;
+    }
+    o[0] = m.b && m.g[0] ? 1 : 0;
+  },
+  turing(m, i, q, o) {
+    if (m.k === 0) m.k = 1 + ((Math.random() * 65534) | 0);
+    if (up(m, 0, i[0])) {
+      const n = Math.round(q[1]);
+      let b = (m.k >> (n - 1)) & 1;
+      if (Math.random() < q[0]) b = Math.random() < 0.5 ? 1 : 0;
+      m.k = ((m.k << 1) | b) & 65535 || 1;
+    }
+    o[0] = (m.k & 255) / 255;
+    o[1] = m.k & 1 && m.g[0] ? 1 : 0;
+  },
+  bern(m, i, q, o) {
+    if (up(m, 0, i[0])) m.a = Math.random() < clamp(q[0] + i[1], 0, 1) ? 1 : 0;
+    o[0] = m.g[0] && m.a ? 1 : 0;
+    o[1] = m.g[0] && !m.a ? 1 : 0;
+  },
+  logic(m, i, q, o) {
+    const a = hi(m, 0, i[0]);
+    const b = hi(m, 1, i[1]);
+    o[0] = a & b;
+    o[1] = a | b;
+    o[2] = a ^ b;
+  },
+  not(m, i, q, o) {
+    o[0] = 1 - hi(m, 0, i[0]);
+  },
+  sw(m, i, q, o) {
+    o[0] = hi(m, 0, i[2]) ? i[1] : i[0];
+  },
+  route(m, i, q, o) {
+    const h = hi(m, 0, i[1]);
+    o[0] = h ? 0 : i[0];
+    o[1] = h ? i[0] : 0;
+  },
+  sseq(m, i, q, o) {
+    stepper(m, i[0], i[1], Math.round(q[0]));
+    o[0] = i[2 + Math.max(0, m.a)];
+  },
+  oct(m, i, q, o) {
+    o[0] = i[0] + Math.round(q[0]) + Math.round(q[1]) / 12;
+  },
+  delay(m, i, q, o, sr) {
+    const b = buf(m, 131072);
+    const t = clamp(q[0] * p2(m, 0, i[1]) * sr, 1, 131070);
+    m.d = m.d === 0 ? t : m.d + (t - m.d) * 0.0006;
+    const y = readAt(b, m.w, m.d);
+    b[m.w] = softClip((i[0] + y * q[1]) * 0.5) * 2;
+    if (++m.w >= 131072) m.w = 0;
+    o[0] = y;
+    o[1] = i[0] * (1 - q[2]) + y * q[2];
+  },
+  ping(m, i, q, o, sr) {
+    if (!m.l) m.l = [new Float32Array(131072), new Float32Array(131072)];
+    const t = clamp(q[0] * sr, 1, 131070);
+    m.d = m.d === 0 ? t : m.d + (t - m.d) * 0.0006;
+    const a = readAt(m.l[0], m.w, m.d);
+    const b = readAt(m.l[1], m.w, m.d);
+    m.l[0][m.w] = clamp(i[0] + b * q[1], -4, 4);
+    m.l[1][m.w] = a;
+    if (++m.w >= 131072) m.w = 0;
+    o[0] = i[0] * (1 - q[2]) + a * q[2];
+    o[1] = i[0] * (1 - q[2]) + b * q[2];
+  },
+  taps(m, i, q, o, sr) {
+    const b = buf(m, 131072);
+    b[m.w] = i[0];
+    const t = clamp(q[0] * sr, 4, 131070);
+    m.d = m.d === 0 ? t : m.d + (t - m.d) * 0.0006;
+    for (let k = 0; k < 4; k++) o[k] = readAt(b, m.w, (m.d * (k + 1)) / 4);
+    if (++m.w >= 131072) m.w = 0;
+  },
+  flang(m, i, q, o, sr) {
+    const b = buf(m, 4096);
+    m.ph += q[0] / sr;
+    if (m.ph >= 1) m.ph -= 1;
+    const y = readAt(b, m.w, (0.0008 + 0.004 * q[1] * (1 + Math.sin(TAU * m.ph))) * sr);
+    b[m.w] = clamp(i[0] + y * q[2] * 0.95, -4, 4);
+    if (++m.w >= 4096) m.w = 0;
+    o[0] = (i[0] + y) * 0.65;
+  },
+  freeze(m, i, q, o, sr) {
+    // porte haute : la dernière tranche tourne en boucle, bords adoucis
+    const b = buf(m, 131072);
+    const h = hi(m, 0, i[1]);
+    const n = clamp((q[0] * sr) | 0, 64, 100000);
+    if (h && !m.b) {
+      m.n = 0;
+      m.k = m.w;
+    }
+    m.b = h;
+    if (!h) {
+      b[m.w] = i[0];
+      if (++m.w >= 131072) m.w = 0;
+    }
+    m.e += (h - m.e) * 0.01;
+    let y = 0;
+    if (m.e > 1e-4) {
+      const x = Math.min(480, n >> 2);
+      const j = m.n % n;
+      y = readAt(b, m.k, n - j + 1) * Math.min(1, j / x, (n - j) / x);
+      m.n++;
+    }
+    o[0] = i[0] * (1 - m.e) + y * m.e;
+  },
+  verb(m, i, q, o) {
+    if (!m.l) m.l = [1687, 1931, 2053, 2251, 3109, 3547, 3911, 4219].map((n) => ({ b: new Float32Array(n), w: 0, a: 0 }));
+    const g = 0.7 + 0.285 * q[0];
+    const dp = 1 - q[1] * 0.85;
+    const l = m.l;
+    let s = 0;
+    for (let k = 0; k < 8; k++) s += l[k].b[l[k].w];
+    s *= 0.25;
+    let L = 0;
+    let R = 0;
+    for (let k = 0; k < 8; k++) {
+      const c = l[k];
+      const y = c.b[c.w];
+      if (k & 1) R += k & 2 ? -y : y;
+      else L += k & 2 ? -y : y;
+      c.a += (y - s - c.a) * dp;
+      c.b[c.w] = i[0] * 0.5 + c.a * g;
+      if (++c.w >= c.b.length) c.w = 0;
+    }
+    o[0] = i[0] * (1 - q[2]) + L * 0.5 * q[2];
+    o[1] = i[0] * (1 - q[2]) + R * 0.5 * q[2];
+  },
+  op(m, i, q, o, sr) {
+    m.ph += Math.min(0.45, (C4 * Math.round(q[0] * 2) * 0.5 * p2(m, 0, i[0])) / sr);
+    if (m.ph >= 1) m.ph -= 1;
+    m.a = (m.a + o[0]) * 0.5;
+    o[0] = Math.sin(TAU * (m.ph + i[1] * q[1] + m.a * q[2] * 0.25));
+  },
+  harm(m, i, q, o, sr) {
+    const f = C4 * p2(m, 0, i[0]);
+    m.ph += Math.min(0.45, f / sr);
+    if (m.ph >= 1) m.ph -= 1;
+    let s = 0;
+    let t = 0.5;
+    for (let k = 0; k < 8; k++) {
+      t += q[k];
+      if (q[k] > 0 && f * (k + 1) < sr * 0.45) s += q[k] * Math.sin(TAU * m.ph * (k + 1));
+    }
+    o[0] = (s / t) * 1.4;
+  },
+  chaos(m, i, q, o, sr) {
+    if (!m.l) m.l = [0.1, 0, 20];
+    const l = m.l;
+    const h = Math.min(0.012, (q[0] * p2(m, 0, i[0] * 4)) / sr);
+    const x = l[0] + h * 10 * (l[1] - l[0]);
+    const y = l[1] + h * (l[0] * (28 - l[2]) - l[1]);
+    l[2] = clamp(l[2] + h * (l[0] * l[1] - 2.667 * l[2]), 0, 60);
+    l[0] = clamp(x, -30, 30);
+    l[1] = clamp(y, -40, 40);
+    o[0] = l[0] / 20;
+    o[1] = l[1] / 27;
+    o[2] = l[2] / 25 - 1;
+  },
+  quad(m, i, q, o, sr) {
+    if (up(m, 0, i[1])) m.ph = 0;
+    m.ph += Math.min(0.45, (q[0] * p2(m, 0, i[0] * 4)) / sr);
+    if (m.ph >= 1) m.ph -= 1;
+    o[0] = Math.sin(TAU * m.ph);
+    o[1] = Math.cos(TAU * m.ph);
+    o[2] = -o[0];
+    o[3] = -o[1];
+  },
+  slfo(m, i, q, o) {
+    // phase calée sur l'horloge reçue : q[0] tops par cycle
+    m.b++;
+    if (up(m, 1, i[1])) m.a = -1;
+    if (up(m, 0, i[0])) {
+      if (m.n) m.d = m.b;
+      m.n = 1;
+      m.b = 0;
+      m.a++;
+    }
+    const n = Math.round(q[0]);
+    const x = (m.a < 0 ? 0 : m.a % n) + (m.d > 0 ? Math.min(0.9999, m.b / m.d) : 0);
+    shapes(o, x / n, 0, 0.5);
+  },
+  rnd(m, i, q, o, sr) {
+    m.ph += Math.min(0.45, (q[0] * p2(m, 0, i[0] * 4)) / sr);
+    if (m.ph >= 1) {
+      m.ph -= 1;
+      m.a = m.b;
+      m.b = Math.random() * 2 - 1;
+    }
+    o[0] = m.a + (m.b - m.a) * m.ph * m.ph * (3 - 2 * m.ph);
+    o[1] = m.b;
+  },
+  ar(m, i, q, o, sr) {
+    const g = hi(m, 0, i[0]);
+    m.e += (g - m.e) * (g ? coef(m, 0, q[0] / 4, sr) : coef(m, 1, q[1] / 4, sr));
+    if (m.e < 1e-6) m.e = 0;
+    o[0] = m.e;
+  },
+  ahd(m, i, q, o, sr) {
+    if (up(m, 0, i[0])) {
+      m.b = 1;
+      m.n = 0;
+    }
+    if (m.b === 1) {
+      m.e += 1 / (q[0] * sr);
+      if (m.e >= 1) {
+        m.e = 1;
+        m.b = 2;
+      }
+    } else if (m.b === 2) {
+      if (++m.n > q[1] * sr) m.b = 3;
+    } else if (m.b === 3) {
+      m.e -= m.e * coef(m, 0, q[2] / 5, sr);
+      if (m.e < 1e-5) m.e = m.b = 0;
+    }
+    o[0] = m.e;
+  },
+  func(m, i, q, o, sr) {
+    if (up(m, 0, i[0]) || (q[2] > 0.5 && m.b === 0)) m.b = 1;
+    const k = p2(m, 0, -i[1] * 3);
+    if (m.b === 1) {
+      m.e += 1 / (Math.max(0.0005, q[0] * k) * sr);
+      if (m.e >= 1) {
+        m.e = 1;
+        m.b = 2;
+      }
+    } else if (m.b === 2) {
+      m.e -= 1 / (Math.max(0.0005, q[1] * k) * sr);
+      if (m.e <= 0) {
+        m.e = 0;
+        m.b = 0;
+        m.n = pulse(sr);
+      }
+    }
+    // courbe : 0 ligne droite, 1 exponentielle
+    o[0] = m.e * (1 - q[3] + q[3] * m.e * m.e);
+    o[1] = m.n > 0 ? (m.n--, 1) : 0;
+  },
+  vcae(m, i, q, o) {
+    const c = clamp(q[0] + i[1], 0, 1);
+    o[0] = c < 0.001 ? 0 : i[0] * p2(m, 0, (c - 1) * 8) * Math.min(1, c * 20);
+  },
+  tube(m, i, q, o) {
+    const x = i[0] * q[0] * (m.c & 2 ? clamp(i[1], 0, 2) : 1) + q[1] * 0.6;
+    o[0] = softClip(x) - softClip(q[1] * 0.6);
+  },
+  lpg(m, i, q, o, sr) {
+    const c = clamp(i[1] + q[0], 0, 1);
+    m.e += (c - m.e) * (c > m.e ? coef(m, 0, 0.002, sr) : coef(m, 1, q[1] * (1.2 - m.e), sr));
+    const g = clamp((TAU * (20 + 12000 * m.e * m.e)) / sr, 0, 0.9);
+    m.a += (i[0] - m.a) * g;
+    m.b += (m.a - m.b) * g;
+    o[0] = m.b * Math.min(1, m.e * 1.4);
+  },
+  lev(m, i, q, o, sr) {
+    const x = Math.abs(m.c & 2 ? i[1] : i[0]);
+    m.e += (x - m.e) * (x > m.e ? coef(m, 0, 0.004, sr) : coef(m, 1, q[1], sr));
+    const t = q[0];
+    o[0] = i[0] * (m.e > t ? Math.pow(t / m.e, 0.85) : 1) * q[2];
+  },
+  ladder(m, i, q, o, sr) {
+    const g = 1 - Math.exp((-TAU * clamp(q[0] * p2(m, 0, i[1] * q[2] * 6 + i[2]), 10, sr * 0.3)) / sr);
+    if (!m.l) m.l = new Float64Array(4);
+    const l = m.l;
+    let x = softClip(i[0] * (1 + q[1]) - q[1] * 4.3 * l[3]);
+    for (let k = 0; k < 4; k++) {
+      l[k] += (x - l[k]) * g;
+      x = l[k];
+    }
+    o[0] = l[3] * 1.5;
+    o[1] = l[2] * 1.4;
+    o[2] = l[1] * 1.2;
+    o[3] = (l[1] - l[3]) * 2;
+  },
+  acid(m, i, q, o, sr) {
+    const g = 1 - Math.exp((-TAU * clamp(q[0] * p2(m, 0, i[1] * q[2] * 6), 10, sr * 0.25)) / sr);
+    if (!m.l) m.l = new Float64Array(4);
+    const l = m.l;
+    // résonance prise après un passe-haut : la basse reste, le sommet crie
+    m.a += (l[2] - m.a) * 0.012;
+    let x = softClip(i[0] * 1.5 - q[1] * 7.4 * (l[2] - m.a));
+    for (let k = 0; k < 3; k++) {
+      l[k] += (x - l[k]) * g;
+      x = softClip(l[k]);
+    }
+    o[0] = softClip(l[2] * 2.2);
+  },
+  sallen(m, i, q, o, sr) {
+    const g = 1 - Math.exp((-TAU * clamp(q[0] * p2(m, 0, i[1] * q[2] * 6), 10, sr * 0.25)) / sr);
+    const f = clamp((m.b - m.d) * q[1] * 2.6, -0.8, 0.8);
+    m.d += (m.b - m.d) * g;
+    m.a += (i[0] + f - m.a) * g;
+    m.b += (m.a - m.b) * g;
+    o[0] = m.b * 1.3;
+    o[1] = i[0] + f - m.a;
+  },
+  vowel(m, i, q, o, sr) {
+    if (!m.l) m.l = new Float64Array(9);
+    const x = clamp(q[0] + i[1] * 2, 0, 3.999);
+    const v = x | 0;
+    const t = x - v;
+    let s = 0;
+    for (let k = 0; k < 3; k++) {
+      const f = VOWELS[v][k] + (VOWELS[v + 1][k] - VOWELS[v][k]) * t;
+      const g = (Math.PI * f) / sr;
+      const r = 0.09 - k * 0.015;
+      const h = (i[0] - (r + g) * m.l[k] - m.l[k + 3]) / (1 + g * (g + r));
+      const b = g * h + m.l[k];
+      m.l[k] = g * h + b;
+      const l = g * b + m.l[k + 3];
+      m.l[k + 3] = g * b + l;
+      s += b * r * (3 - k);
+    }
+    o[0] = s;
+  },
+  bands(m, i, q, o, sr) {
+    let x = i[0];
+    let s = 0;
+    if (!m.l) m.l = new Float64Array(6);
+    for (let k = 0; k < 3; k++) {
+      const g = 1 - Math.exp((-TAU * BANDS[k]) / sr);
+      m.l[k] += (x - m.l[k]) * g;
+      m.l[k + 3] += (m.l[k] - m.l[k + 3]) * g;
+      s += m.l[k + 3] * q[k];
+      x -= m.l[k + 3];
+    }
+    o[0] = s + x * q[3];
+  },
+  phaser(m, i, q, o, sr) {
+    if (!m.l) m.l = new Float64Array(6);
+    const t = Math.tan(Math.PI * clamp((q[0] * p2(m, 0, i[1] * 2)) / sr, 0.0005, 0.4));
+    const a = (t - 1) / (t + 1);
+    let x = i[0] + m.a * q[1] * 0.92;
+    for (let k = 0; k < 6; k++) {
+      const y = a * x + m.l[k];
+      m.l[k] = x - a * y;
+      x = y;
+    }
+    m.a = softClip(x);
+    o[0] = (i[0] + x) * 0.6;
+  },
+  tfold(m, i, q, o) {
+    const x = (i[0] * (q[0] + i[1] * 4) + q[1]) * 0.25 + 0.25;
+    o[0] = 1 - 4 * Math.abs(x - Math.floor(x) - 0.5);
+  },
+  wrap(m, i, q, o) {
+    const x = (i[0] * (q[0] + i[1] * 4) + 1) * 0.5;
+    o[0] = (x - Math.floor(x)) * 2 - 1;
+  },
+  cheby(m, i, q, o) {
+    const x = clamp(i[0], -1, 1);
+    let a = 1;
+    let b = x;
+    let s = x * q[0];
+    for (let k = 1; k < 5; k++) {
+      const c = 2 * x * b - a;
+      a = b;
+      b = c;
+      s += c * q[k];
+    }
+    o[0] = softClip(s);
+  },
+  curve(m, i, q, o) {
+    const x = clamp(i[0], -1, 1);
+    const a = Math.abs(x);
+    const y = Math.pow(a, p2(m, 0, -q[0] * 3));
+    o[0] = x < 0 ? -y : y;
+  },
+  diode(m, i, q, o) {
+    const x = i[0] * q[0];
+    o[0] = x > 0 ? 1 - Math.exp(-x) : (Math.exp(x) - 1) * (1 - q[1]);
+  },
+  bits(m, i, q, o) {
+    const n = p2(m, 0, q[0] - 1);
+    o[0] = Math.round(clamp(i[0], -1, 1) * n) / n;
+  },
+  xmod(m, i, q, o) {
+    // comparaison bit à bit des deux signaux, sur 8 bits
+    const a = ((clamp(i[0], -1, 1) + 1) * 127.5) | 0;
+    const b = ((clamp(i[1], -1, 1) + 1) * 127.5) | 0;
+    o[0] = (a ^ b) / 127.5 - 1;
+    o[1] = (a & b) / 127.5 - 1;
+    o[2] = (a | b) / 127.5 - 1;
+  },
+  chorus(m, i, q, o, sr) {
+    const b = buf(m, 8192);
+    m.ph += q[0] / sr;
+    if (m.ph >= 1) m.ph -= 1;
+    b[m.w] = i[0];
+    const s = Math.sin(TAU * m.ph) * q[1] * 0.004 * sr;
+    const c = Math.cos(TAU * m.ph) * q[1] * 0.004 * sr;
+    const t = 0.009 * sr;
+    o[0] = (i[0] + readAt(b, m.w, t + s)) * 0.7;
+    o[1] = (i[0] + readAt(b, m.w, t + c)) * 0.7;
+    if (++m.w >= 8192) m.w = 0;
+  },
+  pitch(m, i, q, o, sr) {
+    const b = buf(m, 16384);
+    const r = p2(m, 0, q[0] / 12 + i[1]);
+    const n = q[1] * 0.001 * sr;
+    m.ph += (1 - r) / n;
+    m.ph -= Math.floor(m.ph);
+    b[m.w] = i[0];
+    const e = (m.ph + 0.5) % 1;
+    const g = Math.sin(Math.PI * m.ph);
+    o[0] = readAt(b, m.w, 2 + m.ph * n) * g * g + readAt(b, m.w, 2 + e * n) * (1 - g * g);
+    if (++m.w >= 16384) m.w = 0;
+  },
+  fshift(m, i, q, o, sr) {
+    // deux chaînes de passe-tout en quadrature, puis multiplication par une porteuse complexe
+    if (!m.l) m.l = new Float64Array(32);
+    const l = m.l;
+    const run = (c, x, s) => {
+      for (let k = 0; k < 4; k++) {
+        const j = s + k * 4;
+        const y = c[k] * c[k] * (x + l[j + 3]) - l[j + 1];
+        l[j + 1] = l[j];
+        l[j] = x;
+        l[j + 3] = l[j + 2];
+        l[j + 2] = y;
+        x = y;
+      }
+      return x;
+    };
+    const re = m.a;
+    m.a = run(HILB_A, i[0], 0);
+    const im = run(HILB_B, i[0], 16);
+    m.ph += (q[0] + i[1] * 500) / sr;
+    m.ph -= Math.floor(m.ph);
+    const c = Math.cos(TAU * m.ph);
+    const s = Math.sin(TAU * m.ph);
+    o[0] = re * c - im * s;
+    o[1] = re * c + im * s;
+  },
+  out(m, i, q, o) {
+    const l = i[0] * q[0];
+    const r = m.c & 2 ? i[1] * q[0] : l;
+    m.b = l - m.a + 0.9985 * m.b;
+    m.a = l;
+    m.e = r - m.d + 0.9985 * m.e;
+    m.d = r;
+    o[0] = softClip(m.b);
+    o[1] = softClip(m.e);
+  },
+};
+
+function newModule(id, t) {
+  return {
+    id, t, f: MODULAR[t], c: 0,
+    i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(4),
+    src: new Array(8).fill(null), so: new Uint8Array(8), sg: new Float64Array(8), nsrc: new Array(8).fill(null), nso: new Uint8Array(8), nin: 0, from: new Array(8).fill(NONE), fading: true, turning: true,
+    g: new Uint8Array(4), kx: new Float64Array(4).fill(NaN), ky: new Float64Array(4),
+    ph: 0, a: t === "div" || t === "count" || t === "seq" || t === "euclid" || t === "sseq" || t === "slfo" ? -1 : 0, b: 0, d: 0, e: 0, n: 0, k: 0, w: 0, buf: null, l: null,
+    v: 0, fast: new Float32Array(SCOPE), slow: new Float32Array(SCOPE), sw: 0, sm: 0, pk: 0, fw: 0, x: 0, last: 0, dc: 0, isFast: false,
+  };
+}
+
+class CsModular extends AudioWorkletProcessor {
+  constructor() {
+    super();
+    this.mods = [];
+    this.byId = new Map();
+    this.play = true;
+    this.level = 0;
+    this.alive = true;
+    this.tick = 0;
+    this.port.onmessage = (e) => this.receive(e.data);
+  }
+
+  receive(d) {
+    if (d === "stop") this.alive = false;
+    else if (d.k === "play") this.play = !!d.v;
+    else if (d.k === "param") {
+      const m = this.byId.get(d.id);
+      if (m && d.i < 12 && Number.isFinite(d.v)) {
+        m.p[d.i] = d.v;
+        m.turning = true;
+      }
+    } else if (d.k === "graph") this.graph(d);
+  }
+
+  graph(d) {
+    const byId = new Map();
+    const mods = [];
+    for (const s of d.mods) {
+      if (!Object.prototype.hasOwnProperty.call(MODULAR, s.t)) continue;
+      const old = this.byId.get(s.id);
+      const keep = old && old.t === s.t;
+      const m = keep ? old : newModule(s.id, s.t);
+      s.p.forEach((v, k) => {
+        m.p[k] = v;
+        if (!keep) m.q[k] = v;
+      });
+      m.v = s.v || 0;
+      m.turning = m.fading = true;
+      m.want = new Array(8).fill(null);
+      byId.set(s.id, m);
+      mods.push(m);
+    }
+    for (const [from, o, to, i] of d.cab) {
+      const a = byId.get(from);
+      const b = byId.get(to);
+      if (a && b) b.want[i] = [a, o];
+    }
+    // changement de câble : fondu de 3 ms vers zéro, bascule, remontée
+    for (const m of mods) {
+      m.c = 0;
+      for (let k = 0; k < 8; k++) {
+        const w = m.want[k];
+        if (w) m.c |= 1 << k;
+        m.nsrc[k] = w ? w[0] : null;
+        m.nso[k] = w ? w[1] : 0;
+      }
+      m.nin = 8;
+      while (m.nin && !m.nsrc[m.nin - 1] && !m.src[m.nin - 1]) m.nin--;
+    }
+    this.byId = byId;
+    this.mods = mods;
+  }
+
+  process(inputs, outputs) {
+    const out = outputs[0];
+    const L = out[0];
+    const R = out[1] || out[0];
+    const mods = this.mods;
+    const n = L.length;
+    const goal = this.play ? 1 : 0;
+    if (!goal && this.level < 1e-4) {
+      this.level = 0;
+      return this.alive;
+    }
+    const master = mods.find((m) => m.t === "out");
+    const fade = 1 / (sampleRate * 0.003);
+    for (let s = 0; s < n; s++) {
+      const slow = (s & 15) === 0;
+      for (let j = 0; j < mods.length; j++) {
+        const m = mods[j];
+        if (slow && m.turning) this.smooth(m);
+        const x = m.i;
+        const nin = m.nin;
+        if (m.fading) this.cross(m, fade);
+        else for (let k = 0; k < nin; k++) x[k] = m.from[k][m.so[k]];
+        const y = m.o;
+        m.f(m, x, m.q, y, sampleRate);
+        // borne chaque sortie ; une valeur non finie remet le module à zéro, jamais muet pour toujours
+        const e = Math.abs(y[0]) + Math.abs(y[1]) + Math.abs(y[2]) + Math.abs(y[3]);
+        if (!(e < 8)) this.tame(m);
+      }
+      this.level += (goal - this.level) * 0.002;
+      L[s] = master ? master.o[0] * this.level : 0;
+      if (R !== L) R[s] = master ? master.o[1] * this.level : 0;
+      if ((s & 3) === 0) for (let j = 0; j < mods.length; j++) this.scope(mods[j]);
+    }
+    if (++this.tick >= 14) {
+      this.tick = 0;
+      this.send();
+    }
+    return this.alive;
+  }
+
+  smooth(m) {
+    let left = false;
+    for (let k = 0; k < 12; k++) {
+      const e = m.p[k] - m.q[k];
+      if (e === 0) continue;
+      if (Math.abs(e) < 1e-5) m.q[k] = m.p[k];
+      else {
+        m.q[k] += e * 0.08;
+        left = true;
+      }
+    }
+    m.turning = left;
+  }
+
+  /** Câbles en train de changer : fondu de l'ancien vers zéro, bascule, montée du nouveau. */
+  cross(m, fade) {
+    let left = false;
+    for (let k = 0; k < m.nin; k++) {
+      if (m.src[k] !== m.nsrc[k] || m.so[k] !== m.nso[k]) {
+        left = true;
+        m.sg[k] -= fade;
+        if (!m.src[k] || m.sg[k] <= 0) {
+          m.src[k] = m.nsrc[k];
+          m.so[k] = m.nso[k];
+          m.from[k] = m.src[k] ? m.src[k].o : NONE;
+          m.sg[k] = 0;
+        }
+      } else if (m.src[k] && m.sg[k] < 1) {
+        m.sg[k] = Math.min(1, m.sg[k] + fade);
+        left = true;
+      }
+      m.i[k] = m.from[k][m.so[k]] * m.sg[k];
+    }
+    m.fading = left;
+  }
+
+  tame(m) {
+    for (let k = 0; k < 4; k++) {
+      const v = m.o[k];
+      if (v > -8 && v < 8) continue;
+      m.o[k] = v > 0 ? 8 : v < 0 ? -8 : 0;
+      if (v !== v) {
+        m.a = m.b = m.d = m.e = m.ph = 0;
+        if (m.buf) m.buf.fill(0);
+        m.l = null;
+      }
+    }
+  }
+
+  /** Écran de façade : trace rapide (~5 ms, calée sur un front) ou lente (~2 s, crêtes). */
+  scope(m) {
+    const v = m.o[m.v];
+    m.dc += (v - m.dc) * 0.002;
+    const s = v > m.dc ? 1 : 0;
+    if (s && !m.last) {
+      m.x++;
+      if (m.fw >= SCOPE) m.fw = -1;
+    }
+    m.last = s;
+    if (m.fw === -1) m.fw = 0;
+    if (m.fw < SCOPE) m.fast[m.fw++] = v;
+    if (Math.abs(v) >= Math.abs(m.pk)) m.pk = v;
+    if (++m.sm >= 375) {
+      m.sm = 0;
+      m.slow[m.sw] = m.pk;
+      m.pk = 0;
+      m.sw = (m.sw + 1) % SCOPE;
+    }
+  }
+
+  send() {
+    const n = this.mods.length;
+    const data = new Float32Array(n * SCOPE);
+    const ids = [];
+    this.mods.forEach((m, j) => {
+      // plus de 2 passages par envoi (~37 ms) : signal audio
+      m.isFast = m.isFast ? m.x > 0 : m.x > 1;
+      m.x = 0;
+      ids.push(m.id);
+      if (m.isFast) data.set(m.fast, j * SCOPE);
+      else for (let k = 0; k < SCOPE; k++) data[j * SCOPE + k] = m.slow[(m.sw + k) % SCOPE];
+    });
+    this.port.postMessage({ ids, data }, [data.buffer]);
+  }
+}
+
+registerProcessor("cs-modular", CsModular);
