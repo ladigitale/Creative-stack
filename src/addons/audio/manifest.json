@@ -1017,6 +1017,20 @@
           "description": "Range les façades pour raccourcir les câbles"
         }
       }
+    },
+    {
+      "name": "sonic-modular-screen",
+      "description": "Écran du synthé modulaire : calcule les modules d'image du rack (rayures, nuages, zoom, écho, couleur…), commandés par les mêmes tensions que le son, et affiche le module SCREEN ; à dimensionner en CSS",
+      "props": {
+        "engine": {
+          "type": "string",
+          "description": "#id du sonic-modular"
+        },
+        "max-size": {
+          "type": "number",
+          "description": "Hauteur maximale de calcul en px (540), baissée seule si l'appareil est lent"
+        }
+      }
     }
   ]
 }

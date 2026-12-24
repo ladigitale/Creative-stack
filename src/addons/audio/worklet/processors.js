@@ -1461,6 +1461,17 @@ const MODULAR = {
     o[0] = re * c - im * s;
     o[1] = re * c + im * s;
   },
+  img(m, i, q, o) {
+    // entrées de tension d'un module d'image : moyenne entre deux envois (voir sendCv)
+    const l = m.l || (m.l = new Float64Array(5));
+    for (let k = 0; k < 4; k++) l[k] += i[k];
+    l[4]++;
+    o[0] = i[0];
+  },
+  luma(m, i, q, o) {
+    // valeurs mesurées sur l'image, reçues par "sense" et lissées
+    for (let k = 0; k < 4; k++) o[k] = q[k];
+  },
   out(m, i, q, o) {
     const l = i[0] * q[0];
     const r = m.c & 2 ? i[1] * q[0] : l;
@@ -1503,6 +1514,12 @@ class CsModular extends AudioWorkletProcessor {
       const m = this.byId.get(d.id);
       if (m && d.i < 12 && Number.isFinite(d.v)) {
         m.p[d.i] = d.v;
+        m.turning = true;
+      }
+    } else if (d.k === "sense") {
+      const m = this.byId.get(d.id);
+      if (m && m.t === "luma") {
+        d.v.forEach((v, k) => (m.p[k] = v));
         m.turning = true;
       }
     } else if (d.k === "graph") this.graph(d);
@@ -1580,7 +1597,8 @@ class CsModular extends AudioWorkletProcessor {
       if (R !== L) R[s] = master ? master.o[1] * this.level : 0;
       if ((s & 3) === 0) for (let j = 0; j < mods.length; j++) this.scope(mods[j]);
     }
-    if (++this.tick >= 14) {
+    if (++this.tick % 5 === 0) this.sendCv();
+    if (this.tick >= 15) {
       this.tick = 0;
       this.send();
     }
@@ -1655,6 +1673,18 @@ class CsModular extends AudioWorkletProcessor {
       m.pk = 0;
       m.sw = (m.sw + 1) % SCOPE;
     }
+  }
+
+  /** Tensions des modules d'image (~75 fois par seconde). */
+  sendCv() {
+    const list = this.mods.filter((m) => m.t === "img" && m.nin && m.l);
+    if (!list.length) return;
+    const cv = new Float32Array(list.length * 4);
+    list.forEach((m, j) => {
+      for (let k = 0; k < 4; k++) cv[j * 4 + k] = m.l[k] / (m.l[4] || 1);
+      m.l.fill(0);
+    });
+    this.port.postMessage({ ids: list.map((m) => m.id), cv }, [cv.buffer]);
   }
 
   send() {

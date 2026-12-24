@@ -8,7 +8,7 @@ import { arrange, flowOrder, readRack, type Rack, type RackModule } from "./core
 import { formatKnob, fromTurn, toTurn, type Knob, type SignalKind } from "./defs";
 import { SonicModular } from "./modular";
 
-const COLORS: Record<SignalKind, string> = { audio: "#ff7a45", cv: "#58c4ff", pitch: "#5fe0a0", gate: "#ffd166" };
+const COLORS: Record<SignalKind, string> = { audio: "#ff7a45", cv: "#58c4ff", pitch: "#5fe0a0", gate: "#ffd166", image: "#ff5fb4" };
 /** Dessin des formes d'onde classiques, sous leur prise. */
 const SHAPES: Record<string, string> = { SIN: "M1 6C4-2 7-2 10 6S16 14 19 6", TRI: "M1 6L5.5 1L14.5 11L19 6", SAW: "M1 11L10 1V11L19 1V11", SQR: "M1 11V1H10V11H19V1" };
 /** Unité de largeur d'une façade (px) : un potard ou une prise. */
@@ -21,8 +21,8 @@ const TRAVEL = 220;
 export function faceUnits(m: RackModule): number {
   const { ins, outs, knobs, name } = m.def;
   const rows = (n: number, u: number) => Math.ceil(n / u);
-  let u = name.length > 5 ? 2 : 1;
-  while (26 + 30 + rows(knobs.length, u) * 45 + (rows(ins.length, u) + rows(outs.length, u)) * 38 > FACE_H) u++;
+  let u = name.length > 5 || m.def.image ? 2 : 1;
+  while (26 + (m.def.image ? 58 : 30) + rows(knobs.length, u) * 45 + (rows(ins.length, u) + rows(outs.length, u)) * 38 > FACE_H) u++;
   return u;
 }
 
@@ -47,6 +47,7 @@ export class SonicModularRack extends LitElement {
     }
     .name:focus-visible, .knob:focus-visible { outline: 2px solid var(--sc-primary, #2563eb); outline-offset: -2px; }
     canvas { display: block; flex: none; height: 30px; margin: 0 3px; width: calc(100% - 6px); background: #08090c; border-radius: 3px; }
+    .image canvas { height: 58px; }
     .row { display: flex; flex-wrap: wrap; justify-content: center; }
     .knobs { flex: 1; align-content: center; }
     .knob {
@@ -223,15 +224,21 @@ export class SonicModularRack extends LitElement {
   private paint = (): void => {
     this.attach();
     const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
+    this.source?.faces.clear();
     for (const f of this.faces()) {
       const c = f.querySelector("canvas");
       const r = f.getBoundingClientRect();
       if (!c || r.bottom < 0 || r.top > innerHeight) continue;
+      const image = f.classList.contains("image");
       const w = Math.round((r.width - 7) * dpr);
-      const h = Math.round(30 * dpr);
+      const h = Math.round((image ? 58 : 30) * dpr);
       if (c.width !== w || c.height !== h) {
         c.width = w;
         c.height = h;
+      }
+      if (image) {
+        this.source?.faces.set(f.dataset.id!, c);
+        continue;
       }
       const g = c.getContext?.("2d");
       const t = this.source?.trace(f.dataset.id!);
@@ -339,12 +346,12 @@ export class SonicModularRack extends LitElement {
     const { def } = m;
     const on = m.id === this.patch.selected;
     const label = (x: string) => `${def.name} · ${x}`;
-    return html`<section class=${on ? "face on" : "face"} data-id=${m.id} data-color=${COLORS[def.outs[0]?.kind ?? "audio"]} style="width:${faceUnits(m) * HP}px" aria-label=${def.name}>
+    return html`<section class=${`face${on ? " on" : ""}${def.image ? " image" : ""}`} data-id=${m.id} data-color=${COLORS[def.outs[0]?.kind ?? "audio"]} style="width:${faceUnits(m) * HP}px" aria-label=${def.name}>
       <button class="name" type="button" title=${def.hint} aria-pressed=${on ? "true" : "false"} @click=${() => this.target && dispatch(this.target, { type: "select", payload: { id: m.id } })}>${def.name}</button>
       <canvas aria-hidden="true"></canvas>
       <div class="row knobs">${def.knobs.map((k, i) => this.knob(m, k, i))}</div>
-      ${def.ins.length ? html`<div class="row">${def.ins.map((j) => html`<sonic-jack group=${this.group()} kind="in" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)}><span>${j.label}</span></sonic-jack>`)}</div>` : nothing}
-      ${def.outs.length ? html`<div class="row outs">${def.outs.map((j) => html`<sonic-jack group=${this.group()} kind="out" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)} .color=${COLORS[j.kind]}>${SHAPES[j.label] ? svg`<svg class="wave" viewBox="0 0 20 12" aria-hidden="true"><path d=${SHAPES[j.label]}></path></svg>` : html`<span>${j.label}</span>`}</sonic-jack>`)}</div>` : nothing}
+      ${def.ins.length ? html`<div class="row">${def.ins.map((j) => html`<sonic-jack group=${this.group()} kind="in" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)} .signal=${j.kind ?? ""} .color=${j.kind ? COLORS[j.kind] : ""}><span>${j.label}</span></sonic-jack>`)}</div>` : nothing}
+      ${def.outs.length ? html`<div class="row outs">${def.outs.map((j) => html`<sonic-jack group=${this.group()} kind="out" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)} .signal=${j.kind === "image" ? "image" : ""} .color=${COLORS[j.kind]}>${SHAPES[j.label] ? svg`<svg class="wave" viewBox="0 0 20 12" aria-hidden="true"><path d=${SHAPES[j.label]}></path></svg>` : html`<span>${j.label}</span>`}</sonic-jack>`)}</div>` : nothing}
     </section>`;
   }
 
@@ -355,7 +362,7 @@ export class SonicModularRack extends LitElement {
   render() {
     const by = new Map(this.patch.modules.map((m) => [m.id, m]));
     const list = this.order.map((id) => by.get(id)).filter((m): m is RackModule => !!m);
-    return html`<sonic-cables group=${this.group()} links=${this.rack ? `${this.rack}.cables` : ""} target=${this.target}>
+    return html`<sonic-cables signal-label="Une image va sur une prise rose" group=${this.group()} links=${this.rack ? `${this.rack}.cables` : ""} target=${this.target}>
       <div class="rack">${repeat(list, (m) => m.id, (m) => this.face(m))}</div>
     </sonic-cables>`;
   }

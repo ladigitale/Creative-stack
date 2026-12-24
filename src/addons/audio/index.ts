@@ -7,6 +7,7 @@ export { SonicAudioMaster } from "./master";
 export { SonicAudioLoad, type AudioLoadState } from "./load";
 export { SonicPatch, type PatchState } from "./patch";
 export { SonicModular, type ModularState } from "./modular/modular";
+export { SonicModularScreen } from "./modular/screen";
 export { SonicModularRack } from "./modular/rack";
 export { DEFS as MODULAR_DEFS, FAMILIES as MODULAR_FAMILIES, type ModuleDef } from "./modular/defs";
 export { readRack, toGraph, arrange } from "./modular/core";

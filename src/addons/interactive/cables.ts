@@ -78,6 +78,8 @@ export class SonicJack extends LitElement {
   @property({ type: String }) side: JackSide = "";
   /** Entrée qui accepte plusieurs câbles (sinon un nouveau câble est censé remplacer l'ancien). */
   @property({ type: Boolean }) multiple = false;
+  /** Nature du signal (`image`, `son`…) : seules deux prises de même nature se relient. Vide : nature ordinaire. */
+  @property({ type: String }) signal = "";
   @property({ type: Boolean }) disabled = false;
   @property({ type: String, attribute: "disabled-label" }) disabledLabel = "";
 
@@ -180,6 +182,7 @@ export class SonicCables extends LitElement {
   /** Points lumineux qui avancent de la sortie vers l'entrée. */
   @property({ type: Boolean }) flow = false;
   @property({ type: String, attribute: "loop-label" }) loopLabel = "Ça ferait une boucle";
+  @property({ type: String, attribute: "signal-label" }) signalLabel = "Prises incompatibles";
   @property({ type: String, attribute: "blocked-label" }) blockedLabel = "Impossible ici";
 
   @state() private wires: { key: string; d: string; color: string }[] = [];
@@ -309,6 +312,7 @@ export class SonicCables extends LitElement {
   private refusal(j: SonicJack): string {
     const h = this.held!;
     if (j.disabled) return j.disabledLabel || this.blockedLabel;
+    if (j.signal !== h.fixed.signal) return this.signalLabel;
     if (!this.acyclic) return "";
     const [from, input] = h.seek === "in" ? [h.fixed, j] : [j, h.fixed];
     const left = this.list.filter((l) => !(l.from === h.fixed.jackId && l.to === h.moved) && (input.multiple || l.to !== input.jackId));
