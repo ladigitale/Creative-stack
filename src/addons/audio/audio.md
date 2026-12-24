@@ -414,7 +414,11 @@ Dans une liste (un lecteur par message) : `{"tagName": "sonic-audio-player", "at
 
 Des modules élémentaires, une fonction chacun, reliés par des câbles. Tout est calculé échantillon par échantillon
 dans un seul AudioWorklet : changer un câble ou un potard ne coupe pas le son, et les boucles sont permises
-(un échantillon de retard). 96 modules au plus.
+(un échantillon de retard). 128 modules au plus.
+
+Pour composer : `chord` donne la basse et trois notes d'un accord de la gamme (voix serrées dans une même octave,
+elles bougent peu d'un accord à l'autre) ; `near` pose une mélodie sur ces notes, à chaque top (`FREE` : part laissée
+libre) ; `form` ouvre et ferme quatre voies, étape par étape. Exemple : `clock.obar` → `count` → `seq` → `chord`.
 
 ```json
 { "tagName": "sonic-modular", "attributes": { "id": "moteur", "rack": "rack" } },

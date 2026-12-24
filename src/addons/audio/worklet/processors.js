@@ -521,6 +521,8 @@ const SCALES = [
   [0, 7],
   [0],
 ];
+/** Degrés d'un accord au-dessus de sa fondamentale : quinte, trois sons, sus2, sus4, septième et neuvième (la basse porte la fondamentale). */
+const CHORDS = [[0, 4, 0], [0, 2, 4], [0, 1, 4], [0, 3, 4], [2, 4, 6], [2, 6, 8]];
 function shapes(o, ph, dt, pw) {
   o[0] = Math.sin(TAU * ph);
   o[1] = ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph;
@@ -1065,6 +1067,66 @@ const MODULAR = {
       m.b = ((m.a + Math.round(q[2])) * h) % n < h ? 1 : 0;
     }
     o[0] = m.b && m.g[0] ? 1 : 0;
+  },
+  chord(m, i, q, o) {
+    const root = Math.round(q[0]);
+    const sc = Math.round(q[1]);
+    const ty = Math.round(q[2]);
+    const low = Math.round(q[3]);
+    const key = root + 12 * (sc + 14 * (ty + 8 * (low + 24)));
+    if (m.a === i[0] && m.b === key && m.l) return;
+    m.a = i[0];
+    m.b = key;
+    const S = SCALES[sc] || SCALES[0];
+    const n = S.length;
+    const at = (k) => S[wrap(k, n)] + 12 * Math.floor(k / n);
+    const x = i[0] * 12;
+    let d = m.l ? m.l.d : 0;
+    let bd = Math.abs(at(d) - x) - 0.2;
+    for (let k = Math.floor(x / 12) * n - 1; k <= (Math.floor(x / 12) + 1) * n; k++) {
+      const e = Math.abs(at(k) - x);
+      if (e < bd) {
+        bd = e;
+        d = k;
+      }
+    }
+    m.l = { d };
+    // chaque note reste dans la même octave : d'un accord à l'autre, les voix bougent peu
+    const fold = (v, lo) => lo + wrap(v + root - lo, 12);
+    const t = CHORDS[ty].map((k) => fold(at(d + k), low)).sort((a, b) => a - b);
+    o[0] = fold(at(d), -5) / 12;
+    for (let k = 0; k < 3; k++) o[k + 1] = t[k] / 12;
+  },
+  near(m, i, q, o, sr) {
+    const trig = m.c & 2;
+    if (trig && up(m, 0, i[1])) {
+      m.n = pulse(sr);
+      m.b = (!(m.c & 4) || i[2] > 0.5) && Math.random() >= q[0] ? 1 : 0;
+    }
+    if (trig && m.w && m.n-- <= 0) {
+      m.n = 0;
+      return;
+    }
+    m.w = 1;
+    let best = i[0];
+    if (trig ? m.b : !(m.c & 4) || i[2] > 0.5) {
+      let bd = 1e9;
+      for (let k = 3; k < 7; k++) {
+        if (!(m.c & (1 << k))) continue;
+        const v = i[k] + Math.round(i[0] - i[k]);
+        const e = Math.abs(v - i[0]) - (Math.abs(v - o[0]) < 1e-6 ? 0.01 : 0);
+        if (e < bd) {
+          bd = e;
+          best = v;
+        }
+      }
+    }
+    o[0] = best;
+  },
+  form(m, i, q, o) {
+    stepper(m, i[0], i[1], Math.round(q[8]));
+    const s = Math.round(q[Math.max(0, m.a)]);
+    for (let k = 0; k < 4; k++) o[k] = (s >> k) & 1;
   },
   turing(m, i, q, o) {
     if (m.k === 0) m.k = 1 + ((Math.random() * 65534) | 0);
@@ -1754,7 +1816,7 @@ function newModule(id, t, io) {
     i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(4), y: new Float64Array(4 * BLOCK), outs: 0, lag: new Uint8Array(8), at: 0, group: 0,
     src: new Array(8).fill(null), so: new Uint8Array(8), sg: new Float64Array(8), nsrc: new Array(8).fill(null), nso: new Uint8Array(8), nin: 0, from: new Array(8).fill(NONE), fading: true, turning: true,
     g: new Uint8Array(4), kx: new Float64Array(4).fill(NaN), ky: new Float64Array(4),
-    ph: 0, a: t === "div" || t === "count" || t === "seq" || t === "euclid" || t === "sseq" || t === "slfo" ? -1 : 0, b: 0, d: 0, e: 0, n: 0, k: 0, w: 0, buf: null, l: null,
+    ph: 0, a: t === "div" || t === "count" || t === "seq" || t === "euclid" || t === "sseq" || t === "form" || t === "slfo" ? -1 : 0, b: 0, d: 0, e: 0, n: 0, k: 0, w: 0, buf: null, l: null,
     v: 0, fast: new Float32Array(SCOPE), slow: new Float32Array(SCOPE), sw: 0, sm: 0, pk: 0, fw: 0, x: 0, last: 0, want: null, dc: 0, isFast: false,
   };
   quiet(m);

@@ -21,9 +21,9 @@ const TRAVEL = 200;
 export class SonicModularMacros extends LitElement {
   static styles = css`
     :host { display: block; color: var(--sc-base-content, #eee); --edge: color-mix(in srgb, var(--sc-base-content, #eee) 16%, transparent); }
-    .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(43px, 1fr)); max-width: 760px; }
+    .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(36px, 1fr)); max-width: 760px; }
     .cell { display: flex; flex-direction: column; align-items: center; min-width: 0; }
-    .knob { cursor: ew-resize; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; padding: 3px 5px 0; }
+    .knob { cursor: ew-resize; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; padding: 3px 2px 0; }
     .knob svg { width: 32px; height: 32px; display: block; }
     button { all: unset; box-sizing: border-box; cursor: pointer; }
     button:focus-visible, .knob:focus-visible { outline: 2px solid var(--sc-primary, #2563eb); outline-offset: -2px; border-radius: 4px; }
