@@ -518,6 +518,91 @@ function shapes(o, ph, dt, pw) {
   if (q < 0) q += 1;
   o[3] = (ph < pw ? 1 : -1) + polyBlep(ph, dt) - polyBlep(q, dt);
 }
+const tri = (ph) => (ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph);
+const SPREAD = [-0.055, -0.0315, -0.0098, 0, 0.0104, 0.0313, 0.0538];
+
+/**
+ * Coins et sauts sans repliement : résidus d'une marche (BLEP) et d'un changement de pente (BLAMP)
+ * à bande limitée, tabulés sur ±8 échantillons. La sortie a 8 échantillons de retard.
+ */
+const HALF = 8;
+const FINE = 128;
+const [BLEP, BLAMP] = (() => {
+  const n = HALF * 2 * FINE;
+  const step = new Float64Array(n + 2);
+  let sum = 0;
+  for (let k = 0; k <= n; k++) {
+    const t = k / FINE - HALF;
+    const x = Math.PI * t * 0.78;
+    const c = 0.5 + 0.5 * Math.cos((Math.PI * t) / HALF);
+    const y = (Math.abs(x) < 1e-9 ? 1 : Math.sin(x) / x) * c * (0.6 + 0.4 * c);
+    step[k] = sum + y / 2;
+    sum += y;
+  }
+  const ramp = new Float64Array(n + 2);
+  let area = 0;
+  for (let k = 0; k <= n; k++) {
+    step[k] = step[k] / sum - (k >= n / 2 ? 1 : 0);
+    // trapèzes ; à la marche même, la valeur vue de gauche
+    if (k) area += ((step[k - 1] + (k === n / 2 ? step[k] + 1 : step[k])) / 2) / FINE;
+    ramp[k] = area;
+  }
+  return [step, ramp];
+})();
+
+class Wave {
+  constructor(outs, voices = 0) {
+    this.b = Array.from({ length: outs }, () => new Float64Array(32));
+    this.w = 0;
+    this.ph = Float64Array.from({ length: voices }, () => Math.random());
+    this.tick = 0;
+    this.slow = Math.random() * 2 - 1;
+    this.fast = 0;
+    this.pitch = 0;
+  }
+  /** Flottement d'un oscillateur analogique, en demi-tons : dérive lente et petits écarts. */
+  wander(depth, sr) {
+    if (--this.tick <= 0) {
+      this.tick = 64;
+      const k = 64 / sr;
+      this.slow += (Math.random() * 2 - 1) * Math.sqrt(k) * 0.9 - this.slow * k * 0.5;
+      this.fast += (Math.random() * 2 - 1 - this.fast) * k * 24;
+    }
+    this.pitch = (this.slow * 0.35 + this.fast * 0.6) * depth;
+    return this.pitch;
+  }
+  /** Saut de hauteur `j`, il y a `d` échantillon (0..1). */
+  step(c, j, d) {
+    this.add(BLEP, this.b[c], j, d);
+  }
+  /** Changement de pente `j` par échantillon. */
+  bend(c, j, d) {
+    this.add(BLAMP, this.b[c], j, d);
+  }
+  add(table, b, j, d) {
+    const x = d * FINE;
+    const k0 = x | 0;
+    const f = x - k0;
+    for (let k = 0; k < HALF * 2; k++) {
+      const p = k * FINE + k0;
+      // pas d'interpolation à travers la marche elle-même
+      const y = table === BLEP && p === HALF * FINE - 1 ? table[p] : table[p] + (table[p + 1] - table[p]) * f;
+      b[(this.w + 32 - HALF + k) & 31] += y * j;
+    }
+  }
+  /** Range l'échantillon courant et rend celui d'il y a 8. */
+  out(c, v) {
+    const b = this.b[c];
+    b[this.w] += v;
+    const k = (this.w + 32 - HALF) & 31;
+    const y = b[k];
+    b[k] = 0;
+    return y;
+  }
+  next() {
+    this.w = (this.w + 1) & 31;
+  }
+}
 /** Pas suivant d'un compteur 0..n-1 (part de -1 pour que la première horloge joue le pas 0). */
 function stepper(m, clk, rst, n) {
   if (up(m, 1, rst)) m.a = -1;
@@ -540,12 +625,85 @@ const HILB_B = [0.4021921162426, 0.856171088242, 0.9722909545651, 0.995288479127
 // type : (m, i, q, o, sr) — m état, i entrées, q potards lissés, o sorties. m.c = masque des entrées branchées.
 const MODULAR = {
   vco(m, i, q, o, sr) {
-    const f = C4 * p2(m, 0, i[0] + q[0] / 12 + i[1] * q[1] * 4);
+    const w = m.l || (m.l = new Wave(4));
+    const f = C4 * p2(m, 0, i[0] + (q[0] + w.wander(q[3], sr)) / 12 + i[1] * q[1] * 4);
     const dt = Math.min(0.45, f / sr);
-    if (m.c & 8 && up(m, 0, i[3])) m.ph = 0;
-    m.ph += dt;
-    if (m.ph >= 1) m.ph -= 1;
-    shapes(o, m.ph, dt, clamp(q[2] + i[2] * 0.45, 0.03, 0.97));
+    const pw = clamp(q[2] + i[2] * 0.45, 0.03, 0.97);
+    let ph = m.ph + dt;
+    if (ph >= 1) {
+      ph -= 1;
+      const d = ph / dt;
+      if (m.b) w.step(3, -2, Math.min(1, d + (1 - pw) / dt));
+      m.b = 1;
+      w.bend(1, 8 * dt, d);
+      w.step(2, -2, d);
+      w.step(3, 2, d);
+    } else if (m.ph < 0.5 && ph >= 0.5) w.bend(1, -8 * dt, (ph - 0.5) / dt);
+    if (m.c & 8) {
+      // synchro dure : la phase repart à l'instant exact du front, entre deux échantillons
+      const v = i[3];
+      if (up(m, 0, v)) {
+        const d = clamp((v - 0.5) / Math.max(1e-6, v - m.d), 0, 1);
+        const was = ph;
+        ph = d * dt;
+        w.step(0, Math.sin(TAU * ph) - Math.sin(TAU * was), d);
+        w.step(1, tri(ph) - tri(was), d);
+        if (was > 0.5) w.bend(1, 8 * dt, d);
+        w.step(2, 2 * (ph - was), d);
+        if (!m.b) w.step(3, 2, d);
+        m.b = 1;
+      }
+      m.d = v;
+    }
+    const high = ph < pw ? 1 : 0;
+    if (high !== m.b) {
+      w.step(3, high ? 2 : -2, high ? 0 : clamp((ph - pw) / dt, 0, 1));
+      m.b = high;
+    }
+    m.ph = ph;
+    o[0] = w.out(0, Math.sin(TAU * ph));
+    o[1] = w.out(1, tri(ph));
+    o[2] = w.out(2, 2 * ph - 1);
+    o[3] = w.out(3, high ? 1 : -1);
+    w.next();
+  },
+  saws(m, i, q, o, sr) {
+    // sept dents de scie désaccordées, chacune avec sa phase et son flottement
+    const w = m.l || (m.l = new Wave(2, 7));
+    const base = (C4 * p2(m, 0, i[0] + (q[0] + w.wander(0.15, sr)) / 12)) / sr;
+    let l = 0;
+    let r = 0;
+    for (let k = 0; k < 7; k++) {
+      const dt = Math.min(0.45, base * (1 + SPREAD[k] * q[1]));
+      const g = k === 3 ? 0.42 : 0.42 * q[2];
+      const x = k & 1 ? 0.35 : 0.65;
+      let ph = w.ph[k] + dt;
+      if (ph >= 1) {
+        ph -= 1;
+        w.step(0, -2 * g * x, ph / dt);
+        w.step(1, -2 * g * (1 - x), ph / dt);
+      }
+      w.ph[k] = ph;
+      l += (2 * ph - 1) * g * x;
+      r += (2 * ph - 1) * g * (1 - x);
+    }
+    o[0] = w.out(0, l);
+    o[1] = w.out(1, r);
+    w.next();
+  },
+  sub(m, i, q, o) {
+    // carrés une et deux octaves sous l'entrée, basculés au passage par zéro
+    const w = m.l || (m.l = new Wave(2));
+    if (m.a < 0 && i[0] >= 0) {
+      const d = clamp(i[0] / Math.max(1e-6, i[0] - m.a), 0, 1);
+      m.n = (m.n + 1) & 3;
+      w.step(0, m.n & 1 ? 2 : -2, d);
+      if (!(m.n & 1)) w.step(1, m.n & 2 ? 2 : -2, d);
+    }
+    if (i[0] !== 0) m.a = i[0];
+    o[0] = w.out(0, m.n & 1 ? 1 : -1);
+    o[1] = w.out(1, m.n & 2 ? 1 : -1);
+    w.next();
   },
   lfo(m, i, q, o, sr) {
     if (up(m, 0, i[1])) m.ph = 0;
@@ -617,7 +775,8 @@ const MODULAR = {
     o[0] = i[0] * q[0] * (m.c & 2 ? clamp(i[1], 0, 2) : 1);
   },
   mix(m, i, q, o) {
-    o[0] = i[0] * q[0] + i[1] * q[1] + i[2] * q[2] + i[3] * q[3];
+    // sature en douceur quand on le pousse, comme un mélangeur à transistors
+    o[0] = softClip((i[0] * q[0] + i[1] * q[1] + i[2] * q[2] + i[3] * q[3]) * 0.4) * 2.5;
   },
   sum(m, i, q, o) {
     o[0] = i[0] + i[1] + i[2];

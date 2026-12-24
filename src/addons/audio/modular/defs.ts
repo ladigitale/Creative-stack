@@ -35,7 +35,7 @@ type K = [id: string, label: string, min: number, max: number, def: number, step
 const lin = (...[id, label, min, max, def, step = 0, unit = ""]: K): Knob => ({ id, label, min, max, def, step, unit, log: false });
 const log = (...k: K): Knob => ({ ...lin(...k), log: true });
 const ENVT = (id: string, label: string, def: number, max = 10): Knob => log(id, label, 0.001, max, def, 0, "s");
-const jacks = (s: string) => s.split(" ").filter(Boolean).map((x) => ({ id: x.toLowerCase().replace(/[^a-z0-9]/g, ""), label: x }));
+const jacks = (s: string) => s.split(" ").filter(Boolean).map((x) => ({ id: x.toLowerCase().replace("−", "m").replace(/[^a-z0-9]/g, ""), label: x }));
 const OUT_KINDS: Record<string, SignalKind> = { a: "audio", c: "cv", p: "pitch", g: "gate" };
 
 /** `outs` : `LIBELLÉ:nature` (a audio, c CV, p hauteur, g porte). */
@@ -64,7 +64,9 @@ export const FAMILIES: Record<string, string> = {
 };
 
 export const DEFS: ModuleDef[] = [
-  def("src", "vco", "VCO", "Oscillateur", "V/OCT FM PWM SYNC", [lin("freq", "FREQ", -60, 60, 0, 0.01, "½t"), lin("fm", "FM", 0, 1, 0.2), lin("pw", "PW", 0.03, 0.97, 0.5)], "SIN:a TRI:a SAW:a SQR:a"),
+  def("src", "vco", "VCO", "Sinus, triangle, dent de scie, carré", "V/OCT FM PWM SYNC", [lin("freq", "FREQ", -60, 60, 0, 0.01, "½t"), lin("fm", "FM", 0, 1, 0.2), lin("pw", "PW", 0.03, 0.97, 0.5), lin("drift", "DRIFT", 0, 1, 0.2)], "SIN:a TRI:a SAW:a SQR:a"),
+  def("src", "saws", "7 SAWS", "Sept dents de scie désaccordées", "V/OCT", [lin("freq", "FREQ", -60, 60, 0, 0.01, "½t"), lin("det", "DETUNE", 0, 1, 0.3), lin("mix", "MIX", 0, 1, 0.7)], "L:a R:a"),
+  def("src", "sub", "SUB", "Une et deux octaves en dessous", "IN", [], "−1:a −2:a"),
   def("src", "op", "OP", "Sinus pour la FM", "V/OCT PM", [lin("ratio", "RATIO", 0.5, 16, 1, 0.5), lin("idx", "INDEX", 0, 2, 0.4), lin("fb", "FDBK", 0, 1, 0)], "OUT:a"),
   def("src", "harm", "HARMO", "Somme de huit harmoniques", "V/OCT", [1, 0.5, 0.33, 0.25, 0, 0, 0, 0].map((v, i) => lin(`h${i + 1}`, String(i + 1), 0, 1, v)), "OUT:a"),
   def("lfo", "lfo", "LFO", "Oscillateur lent", "FM RST", [log("rate", "RATE", 0.01, 60, 1, 0, "Hz"), lin("pw", "PW", 0.03, 0.97, 0.5)], "SIN:c TRI:c SAW:c SQR:g"),
