@@ -1,0 +1,92 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { beforeEach, describe, expect, it } from "vitest";
+import { readRack, toGraph } from "./core";
+
+const SR = 48000;
+const time = globalThis as unknown as { currentTime: number };
+type Ev = [kind: number, id: string, at: number, a: number, b: number, c: number, d: number];
+type Proc = { receive(d: unknown): void; process(i: Float32Array[][], o: Float32Array[][]): boolean; byId: Map<string, { o: Float64Array }>; port: { postMessage(d: { ev?: Ev[] }): void } };
+
+function make(): Proc {
+  let cls: new () => Proc;
+  const src = readFileSync(resolve(process.cwd(), "src/addons/audio/worklet/processors.js"), "utf8");
+  new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", src)(
+    class {
+      port = { onmessage: null, postMessage() {} };
+    },
+    (name: string, c: new () => Proc) => name === "cs-modular" && (cls = c),
+    SR,
+  );
+  return new cls!();
+}
+
+/** Synthé sans navigateur : fait passer le temps et range les messages sortis avec leur heure (s). */
+function bench(modules: { id: string; type: string; p?: Record<string, number> }[], cables: string[] = []) {
+  const proc = make();
+  const sent: { kind: number; id: string; t: number; v: number[] }[] = [];
+  proc.port.postMessage = (d) => {
+    for (const [kind, id, at, a, b, c, e] of d.ev ?? []) sent.push({ kind, id, t: time.currentTime + (at + (kind >= 7 ? a : 0)) / SR, v: [a, b, c, e] });
+  };
+  proc.receive(toGraph(readRack({ modules, cables: cables.map((c) => ({ from: c.split(" ")[0], to: c.split(" ")[1] })) })));
+  const run = (s: number, each?: (o: (id: string, k?: number) => number) => void, input?: Float32Array[]) => {
+    for (let n = Math.round((s * SR) / 128); n > 0; n--) {
+      proc.process(input ? [input] : [[]], [[new Float32Array(128), new Float32Array(128)]]);
+      each?.((id, k = 0) => proc.byId.get(id)!.o[k]);
+      time.currentTime += 128 / SR;
+    }
+  };
+  return { proc, sent, run, midi: (...e: number[]) => proc.receive({ k: "midi", e }), link: (v: object) => proc.receive({ k: "link", v }) };
+}
+beforeEach(() => void (time.currentTime = 0));
+
+const semis = (v: number) => Math.round(v * 12);
+
+describe("modular : harmonie et forme", () => {
+  const chord = (step: number, p: Record<string, number>) => {
+    const b = bench([{ id: "d", type: "dc", p: { v: step / 12 } }, { id: "h", type: "chord", p }], ["d.oout h.in"]);
+    b.run(0.2);
+    const out: number[] = [];
+    b.run(0.003, (o) => void (out[0] ??= 0, [0, 1, 2, 3].forEach((k) => (out[k] = semis(o("h", k))))));
+    return out;
+  };
+  it("CHORD : triades de la gamme, voix serrées dans la même octave", () => {
+    const maj = { root: 0, scale: 1, type: 1, low: 0 };
+    expect(chord(0, maj)).toEqual([0, 0, 4, 7]);
+    expect(chord(5, maj)).toEqual([5, 0, 5, 9]);
+    expect(chord(7, maj)).toEqual([-5, 2, 7, 11]);
+    expect(chord(9, maj)).toEqual([-3, 0, 4, 9]);
+  });
+  it("CHORD : septième sans fondamentale, tonalité et registre", () => {
+    expect(chord(0, { root: 2, scale: 3, type: 4, low: -5 })).toEqual([2, -3, 0, 5]);
+    for (let sc = 0; sc < 14; sc++) for (let t = 0; t < 6; t++) for (const v of chord(7, { root: 11, scale: sc, type: t, low: 12 }).slice(1)) expect(v >= 12 && v < 24).toBe(true);
+  });
+  const near = (cables: string[], p = {}) => [
+    [{ id: "c", type: "clock", p: { bpm: 120 } }, { id: "l", type: "lfo", p: { rate: 1.37 } }, { id: "h", type: "chord", p: { root: 0, scale: 1, type: 1, low: 0 } }, { id: "n", type: "near", p }],
+    ["l.osin n.in", "h.oa n.1", "h.ob n.2", "h.oc n.3", ...cables],
+  ] as Parameters<typeof bench>;
+  it("NEAR : pose la mélodie sur l’accord, et tient la note jusqu’à la suivante", () => {
+    const b = bench(...near(["c.o116 n.trig"]));
+    const seen: number[] = [];
+    b.run(4, (o) => { const v = o("n") * 12; if (seen.at(-1) !== v) seen.push(v); });
+    expect(seen.length).toBeGreaterThan(8);
+    expect(seen.slice(1).every((v) => [0, 4, 7].includes((((Math.round(v) % 12) + 12) % 12)) && Math.abs(v - Math.round(v)) < 1e-6)).toBe(true);
+    expect(seen.length).toBeLessThan(34);
+  });
+  it("NEAR : FREE à fond laisse passer, ON choisit les temps forts", () => {
+    const free = bench(...near(["c.o116 n.trig"], { free: 1 }));
+    let off = 0;
+    free.run(2, (o) => void (Math.abs(o("n") * 12 - Math.round(o("n") * 12)) > 0.02 && off++));
+    expect(off).toBeGreaterThan(300);
+    const on = bench(...near(["c.o14 n.on"]));
+    let bad = 0;
+    on.run(2, (o) => void (o("c", 1) > 0.5 && ![0, 4, 7].includes(((semis(o("n")) % 12) + 12) % 12) && bad++));
+    expect(bad).toBeLessThan(4);
+  });
+  it("SECTION : les voies suivent les étapes, la première dès le départ", () => {
+    const b = bench([{ id: "c", type: "clock", p: { bpm: 240 } }, { id: "k", type: "count", p: { n: 2 } }, { id: "s", type: "form", p: { s1: 2, s2: 15, s3: 0, n: 3 } }], ["c.obar k.clk", "k.ocar s.clk"]);
+    const seen: string[] = [];
+    b.run(8.2, (o) => { const v = [0, 1, 2, 3].map((k) => o("s", k)).join(""); if (seen.at(-1) !== v) seen.push(v); });
+    expect(seen).toEqual(["0000", "0100", "1111", "0000", "0100", "1111"].slice(seen[0] === "0000" ? 0 : 1));
+  });
+});

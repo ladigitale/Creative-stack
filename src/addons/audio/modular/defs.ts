@@ -34,6 +34,8 @@ export type ModuleDef = {
 };
 
 const NOTES = ["C", "C♯", "D", "E♭", "E", "F", "F♯", "G", "A♭", "A", "B♭", "B"];
+/** Voies ouvertes d’une section : « 1·3· » ouvre la première et la troisième. */
+const VOICES = Array.from({ length: 16 }, (_, v) => [1, 2, 3, 4].map((k) => (v & (1 << (k - 1)) ? k : "·")).join(""));
 export const SCALE_NAMES = ["Chrom", "Maj", "Min", "Dor", "Phry", "Lyd", "Harm", "Pent−", "Pent+", "Ton", "Maj3", "Min3", "Quinte", "Oct"];
 
 type K = [id: string, label: string, min: number, max: number, def: number, step?: number, unit?: string];
@@ -165,6 +167,7 @@ export const DEFS: ModuleDef[] = [
   def("dig", "th", "T&H", "Suivre puis garder", "IN GATE", [], "OUT:c"),
   def("dig", "asr", "ASR", "Registre à décalage de tensions", "IN CLK", [], "1:c 2:c 3:c 4:c"),
   def("dig", "quant", "QUANT", "Caler sur une gamme", "IN", [{ ...lin("root", "ROOT", 0, 11, 0, 1), names: NOTES }, { ...lin("scale", "SCALE", 0, 13, 2, 1), names: SCALE_NAMES }], "V/OCT:p TRIG:g"),
+  def("dig", "near", "NEAR", "Poser une note sur l’accord", "IN TRIG ON 1 2 3 4", [lin("free", "FREE", 0, 1, 0)], "V/OCT:p"),
   def("dig", "stair", "STEPS", "Découper en marches", "IN", [lin("n", "STEPS", 2, 64, 8, 1)], "OUT:c"),
   def("dig", "rate", "RATE", "Baisser la fréquence d’échantillonnage", "IN CV", [log("hz", "RATE", 20, 48000, 6000, 0, "Hz")], "OUT:a"),
   def("dig", "bits", "BITS", "Réduire le nombre de bits", "IN", [lin("n", "BITS", 1, 12, 4)], "OUT:a"),
@@ -180,6 +183,8 @@ export const DEFS: ModuleDef[] = [
   def("clk", "edge", "EDGE", "Front montant, front descendant", "GATE", [], "UP:g DN:g"),
   def("clk", "count", "COUNT", "Compteur", "CLK RST", [lin("n", "N", 2, 64, 8, 1)], "CV:c CAR:g"),
   def("seq", "seq", "SEQ 8", "Séquenceur à huit pas", "CLK RST", [...[0, 7, 3, -1, 12, 10, 7, 3].map((v, i) => lin(`s${i + 1}`, String(i + 1), -1, 24, v, 1)), lin("n", "LEN", 1, 8, 8, 1)], "V/OCT:p GATE:g"),
+  def("seq", "chord", "CHORD", "Les notes d’un accord de la gamme", "IN", [{ ...lin("root", "ROOT", 0, 11, 0, 1), names: NOTES }, { ...lin("scale", "SCALE", 0, 13, 2, 1), names: SCALE_NAMES }, { ...lin("type", "TYPE", 0, 5, 1, 1), names: ["Quinte", "Triade", "Sus2", "Sus4", "7e", "9e"] }, lin("low", "LOW", -24, 12, -5, 1, "½t")], "BASS:p A:p B:p C:p"),
+  def("seq", "form", "SECTION", "Quelles voies jouent, étape par étape", "CLK RST", [...[10, 11, 15, 15, 6, 7, 15, 13].map((v, i) => ({ ...lin(`s${i + 1}`, String(i + 1), 0, 15, v, 1), names: VOICES })), lin("n", "LEN", 1, 8, 8, 1)], "1:g 2:g 3:g 4:g"),
   def("seq", "euclid", "EUCLID", "Rythme réparti", "CLK RST", [lin("n", "LEN", 1, 32, 16, 1), lin("hits", "HITS", 0, 32, 5, 1), lin("rot", "ROT", 0, 31, 0, 1)], "GATE:g"),
   def("seq", "turing", "TURING", "Boucle qui se transforme", "CLK", [lin("p", "CHANCE", 0, 1, 0.1), lin("n", "LEN", 2, 16, 8, 1)], "CV:c GATE:g"),
   def("seq", "sseq", "SWITCH 4", "Passer d’une entrée à l’autre", "CLK RST 1 2 3 4", [lin("n", "LEN", 1, 4, 4, 1)], "OUT:c"),
@@ -327,7 +332,7 @@ export const DEFS: ModuleDef[] = [
 export const MAX_IMAGES = 40;
 
 export const DEF = new Map(DEFS.map((d) => [d.type, d]));
-export const MAX_MODULES = 96;
+export const MAX_MODULES = 128;
 
 const num = (v: number, d: number) => v.toFixed(d).replace(".", ",").replace("-", "−");
 

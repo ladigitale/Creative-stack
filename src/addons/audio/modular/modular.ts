@@ -24,7 +24,7 @@ const SCOPE = 64;
 type Emitted = [kind: number, id: string, at: number, a: number, b: number, c: number, d: number];
 
 /**
- * Synthé modulaire : jusqu'à 96 modules élémentaires (VCO, VCF, VCA, ADSR, S&H, horloges, logique…) reliés par
+ * Synthé modulaire : jusqu'à 128 modules élémentaires (VCO, VCF, VCA, ADSR, S&H, horloges, logique…) reliés par
  * des câbles, calculés échantillon par échantillon dans un seul processeur audio. Le patch vient du
  * DataProvider `rack` ; le changer (câble, module, potard) ne coupe jamais le son, et les boucles sont permises.
  */

@@ -28,9 +28,9 @@ describe("macros", () => {
     expect([curve(0, 2, 0), curve(0.5, 2, 0), curve(1, 2, 0)]).toEqual([0, 1, 0]);
   });
 
-  it("sans macro enregistrée : 8 automatiques, et le patch garde ses réglages", () => {
+  it("sans macro enregistrée : 9 automatiques, et le patch garde ses réglages", () => {
     const r = readRack(patch());
-    expect(r.macros).toHaveLength(8);
+    expect(r.macros).toHaveLength(9);
     expect(r.macros.every((x) => x.auto)).toBe(true);
     for (const m of r.modules) expect(m.p).toEqual(m.base);
     expect(r.macros[0].on.map((t) => t.m)).toEqual(["2"]);
@@ -71,7 +71,7 @@ describe("sonic-modular-macros", () => {
     const ui = document.createElement("sonic-modular-macros") as SonicModularMacros;
     for (const [k, v] of Object.entries({ engine: "#mmoteur", midi: "#mmidi", target: "mrack" })) ui.setAttribute(k, v);
     document.body.append(engine, midi, ui);
-    await until(() => ui.renderRoot.querySelectorAll(".cell").length === 8);
+    await until(() => ui.renderRoot.querySelectorAll(".cell").length === 9);
     return { engine, midi, ui };
   }
 

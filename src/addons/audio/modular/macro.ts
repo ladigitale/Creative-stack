@@ -7,7 +7,7 @@ export type MacroTarget = { m: string; t: string; k: string; a: number; b: numbe
 /** `auto` : potards choisis selon le patch, autour de leur réglage (0,5 = réglage d'origine). */
 export type Macro = { id: string; v: number; auto: boolean; midi: string; on: MacroTarget[] };
 
-export const MACROS = 8;
+export const MACROS = 9;
 export const MAX_MACROS = 16;
 export const MAX_TARGETS = 12;
 export const CURVES = ["Courbe", "En S", "Aller-retour", "Marches"] as const;
@@ -54,6 +54,7 @@ const GROUPS: { name: string; find: (m: RackModule) => string }[] = [
   { name: "Motif", find: ({ def: d }) => (d.image && !d.ins.some((j) => j.kind === "image") ? d.knobs.find((k) => k.id !== "speed")?.id ?? "" : "") },
   { name: "Matière", find: ({ def: d }) => (d.image && d.type !== "screen" && d.outs.length && !["isel", "imtx", "iharm"].includes(d.type) && d.ins.some((j) => j.kind === "image") ? d.knobs[0]?.id ?? "" : "") },
   { name: "Couleur", find: ({ def: d }) => (["screen", "iharm"].includes(d.type) ? "hue" : "") },
+  { name: "Liberté", find: ({ def: d }) => ({ turing: "p", near: "free" })[d.type] ?? "" },
 ];
 
 /** Potards d'une macro automatique. */
