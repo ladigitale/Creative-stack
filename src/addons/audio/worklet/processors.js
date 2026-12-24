@@ -1887,7 +1887,7 @@ class CsModular extends AudioWorkletProcessor {
     if (first) this.receive(first);
   }
 
-  receive(d) {
+  receive(d, again = false) {
     if (d === "stop") this.alive = false;
     else if (d.k === "play") {
       if (this.play !== !!d.v) this.mods.forEach(quiet);
@@ -1897,7 +1897,12 @@ class CsModular extends AudioWorkletProcessor {
     } else if (d.k === "midi") for (const m of this.mods) midiIn(m, ...d.e);
     else if (d.k === "link") Object.assign(this.io.link, d.v);
     else if (d.k === "graph") this.stage(d);
-    else if (this.next) this.queue.push(d);
+    else if (this.next && !again) {
+      // un circuit attend son tour : le geste s'entend tout de suite sur l'ancien, et vaudra aussi pour le nouveau
+      this.queue.push(d);
+      const m = this.byId.get(d.id);
+      if (m && this.next.d.mods.some((s) => s.id === d.id && s.t === m.t)) this.receive(d, true);
+    }
     else if (d.k === "param") {
       const m = this.byId.get(d.id);
       if (m && d.i < 12 && Number.isFinite(d.v)) {

@@ -63,11 +63,6 @@ export class AudioEngine {
     delete w[GLOBAL_KEY];
   }
 
-  /**
-   * Réserve de son du contexte, à régler avant le premier geste : `playback` évite les craquements d'un gros calcul,
-   * au prix d'un peu de retard.
-   */
-  latencyHint: AudioContextLatencyCategory = "interactive";
   private ac: BaseAudioContext | null = null;
   private masterIn: GainNode | null = null;
   private limiter: DynamicsCompressorNode | null = null;
@@ -115,7 +110,7 @@ export class AudioEngine {
   /** Crée et reprend le contexte. À appeler depuis un geste utilisateur. */
   unlock(): Promise<void> {
     if (!this.ac) {
-      const make = AudioEngine.factory ?? (() => new (nativeCtor()!)({ latencyHint: this.latencyHint }));
+      const make = AudioEngine.factory ?? (() => new (nativeCtor()!)({ latencyHint: "interactive" }));
       if (!AudioEngine.factory && !nativeCtor()) return Promise.resolve();
       this.ac = make();
       this.buildMaster();
