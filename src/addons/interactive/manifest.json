@@ -613,6 +613,10 @@
           "type": "boolean",
           "description": "points lumineux animés de la sortie vers l'entrée"
         },
+        "signal-label": {
+          "type": "string",
+          "description": "refus entre deux prises de nature différente (Prises incompatibles)"
+        },
         "loop-label": {
           "type": "string",
           "description": "message du refus de boucle (défaut « Ça ferait une boucle »)"
@@ -648,6 +652,10 @@
         "side": {
           "type": "string",
           "description": "côté de sortie du câble : left, right, up, down ; sans valeur, il pend"
+        },
+        "signal": {
+          "type": "string",
+          "description": "nature du signal (image, son…) : seules deux prises de même nature se relient ; vide = ordinaire"
         },
         "multiple": {
           "type": "boolean",

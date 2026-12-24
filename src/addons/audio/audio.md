@@ -28,6 +28,9 @@ Le moteur audio est **partagé** : un seul `AudioContext` par page (y compris av
 | `sonic-audio-player` | Lecteur : lecture/pause, forme d'onde où l'on se déplace, temps |
 | `sonic-audio-unlock` | Bouton « Activer le son » (caché une fois actif) ; `start="mic"` démarre aussi le micro |
 | `sonic-audio-master` | Volume / muet du master |
+| `sonic-modular` | Synthé modulaire : VCO, VCF, VCA, enveloppes, logique… reliés par des câbles |
+| `sonic-modular-rack` | Façades du synthé modulaire : écrans, potards, prises et câbles |
+| `sonic-modular-screen` | Écran du synthé modulaire : ses modules d'image, commandés par les mêmes tensions que le son |
 | `sonic-audio-load` | Charge du moteur audio (Render Capacity) en DataProvider |
 
 ## Le plus court : un preset
@@ -387,6 +390,34 @@ Dans une liste (un lecteur par message) : `{"tagName": "sonic-audio-player", "at
 - `max-takes` (8) : prises gardées en mémoire, les plus anciennes sont libérées.
 - État (`<id>State`) : `{ status: idle | waiting-source | ready | recording | error | unsupported, error, recording, elapsedS, last, takes }`.
 - Avec un store qui inverse `recording` à chaque clic : si `max-s` a coupé la prise, le clic suivant remet `false` (sans effet) ; prévoir un `max-s` confortable.
+
+## Synthé modulaire (`sonic-modular`, `sonic-modular-rack`)
+
+Des modules élémentaires, une fonction chacun, reliés par des câbles. Tout est calculé échantillon par échantillon
+dans un seul AudioWorklet : changer un câble ou un potard ne coupe pas le son, et les boucles sont permises
+(un échantillon de retard). 96 modules au plus.
+
+```json
+{ "tagName": "sonic-modular", "attributes": { "id": "moteur", "rack": "rack" } },
+{ "tagName": "sonic-modular-rack", "attributes": { "engine": "#moteur", "rack": "rack", "target": "rack", "arrange": true } }
+```
+
+Le DataProvider `rack` est un store :
+
+```json
+{ "modules": [ { "id": "1", "type": "vco", "p": { "freq": -12 } }, { "id": "2", "type": "out", "p": {} } ],
+  "cables": [ { "from": "1.osaw", "to": "2.l" } ],
+  "playing": true, "selected": "" }
+```
+
+- Prises : `id.entrée` (`voct`, `in`, `gate`…) et `id.osortie` (sorties préfixées par `o`). Une entrée n'a qu'un câble ; mélanger = `mix` ou `sum`.
+- Un potard absent de `p` prend sa valeur par défaut. Types, prises et potards inconnus sont ignorés.
+- Signaux : audio et tensions entre −1 et 1 ; hauteur en octaves, 0 = do4 (261,6 Hz) ; porte haute au-dessus de 0,5.
+- Le rack n'écrit pas le patch : il envoie `plug` `{from, to, moved?}`, `unplug` `{from, to}`, `knob` `{id, k, v}` et `select` `{id}` à `target`.
+- `arrange` range les façades pour raccourcir les câbles.
+- Liste des types, potards et prises : `modular/defs.ts` (`MODULAR_DEFS`, `MODULAR_FAMILIES`).
+
+Une prise vide a parfois un rôle : `sh.in` sans câble échantillonne du bruit, `flip.d` sans câble fait une bascule.
 
 ## Charge audio (`sonic-audio-load`)
 

@@ -1014,6 +1014,64 @@
           "description": "DP de l'état (défaut <id>State, sinon audioLoad)"
         }
       }
+    },
+    {
+      "name": "sonic-modular",
+      "description": "Synthé modulaire : jusqu'à 96 modules élémentaires (VCO, LFO, ADSR, VCA, VCF, S&H, quantifieur, horloges, logique, retards…) reliés par des câbles, boucles permises, dans un seul AudioWorklet ; patch lu en DataProvider",
+      "props": {
+        "rack": {
+          "type": "string",
+          "description": "DP du patch {modules:[{id,type,p:{potard:valeur}}], cables:[{from:\"id.sortie\",to:\"id.entrée\"}], playing, selected} ; une entrée = un câble"
+        },
+        "output": {
+          "type": "string",
+          "description": "master (défaut), none ou #id d'un sonic-audio-fx"
+        },
+        "gain": {
+          "type": "number",
+          "description": "Volume 0..2 (0.8)"
+        },
+        "out-data-provider": {
+          "type": "string",
+          "description": "DP d'état {status, error, modules, cables, playing} (défaut <id>State)"
+        }
+      }
+    },
+    {
+      "name": "sonic-modular-rack",
+      "description": "Façades du synthé modulaire : écran du signal, potards et prises de chaque module, câbles à tirer ; envoie plug, unplug, knob et select à un store",
+      "props": {
+        "engine": {
+          "type": "string",
+          "description": "#id du sonic-modular (écrans, réglage en direct)"
+        },
+        "rack": {
+          "type": "string",
+          "description": "DP du patch, le même que celui du moteur"
+        },
+        "target": {
+          "type": "string",
+          "description": "Store qui reçoit {type:\"plug\",payload:{from,to,moved?}}, unplug {from,to}, knob {id,k,v}, select {id}"
+        },
+        "arrange": {
+          "type": "boolean",
+          "description": "Range les façades pour raccourcir les câbles"
+        }
+      }
+    },
+    {
+      "name": "sonic-modular-screen",
+      "description": "Écran du synthé modulaire : calcule les modules d'image du rack (rayures, nuages, zoom, écho, couleur…), commandés par les mêmes tensions que le son, et affiche le module SCREEN ; à dimensionner en CSS",
+      "props": {
+        "engine": {
+          "type": "string",
+          "description": "#id du sonic-modular"
+        },
+        "max-size": {
+          "type": "number",
+          "description": "Hauteur maximale de calcul en px (540), baissée seule si l'appareil est lent"
+        }
+      }
     }
   ]
 }
