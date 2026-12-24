@@ -2,7 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { arrange, cableLength, readRack, toGraph } from "./core";
-import { IMAGE_GLSL } from "./image";
+import { fragment, hasShader, SWITCHES, switched } from "./image";
 import { DEFS as ALL, FAMILIES, formatKnob, fromTurn, toTurn } from "./defs";
 
 /** Modules calculés par le moteur audio ; les autres sont des shaders. */
@@ -52,7 +52,9 @@ const jump = (x: Float32Array) => x.reduce((m, v, i) => (i ? Math.max(m, Math.ab
 describe("modular : façades", () => {
   it("chaque type a un traitement, et l'inverse", () => {
     expect([...DEFS.map((d) => d.type), "img", "luma"].sort()).toEqual([...types].sort());
-    expect(ALL.filter((d) => d.image).map((d) => d.type).sort()).toEqual(Object.keys(IMAGE_GLSL).sort());
+    expect(ALL.filter((d) => d.image && !hasShader(d.type)).map((d) => d.type)).toEqual([]);
+    expect(new Set(ALL.map((d) => d.type)).size).toBe(ALL.length);
+    expect(ALL.filter((d) => d.type.length > 6).map((d) => d.type)).toEqual([]);
   });
   it("prises et potards sans doublon, réglages par défaut dans les bornes", () => {
     for (const d of ALL) {
@@ -112,6 +114,38 @@ describe("modular : image", () => {
     render(proc, 1);
     expect(got.length).toBeGreaterThan(50);
     expect(Math.max(...got)).toBeCloseTo(1, 1);
+  });
+  it("chaque shader ne contient que des fonctions définies", () => {
+    for (const d of ALL.filter((x) => x.image && !SWITCHES.has(x.type))) {
+      const src = fragment(d.type);
+      for (const [, name] of src.matchAll(/\b([fkg]_\w+)\(/g)) expect(src, d.type).toMatch(new RegExp(`(vec2|vec3) ${name}\\(`));
+    }
+  });
+  it("aiguillages d'image : la tension choisit, sans hésiter sur une limite", () => {
+    expect([0, 0.3, 0.55, 0.8].map((cv) => switched("isel", [4, 0], cv, 0))).toEqual([0, 1, 2, 3]);
+    expect(switched("isel", [4, 0], 0.255, 0)).toBe(0);
+    expect(switched("isel", [4, 0], 0.245, 1)).toBe(1);
+    expect([switched("isw", [], 0.3, 0), switched("isw", [], 0.3, 1)]).toEqual([0, 1]);
+  });
+  it("SELECT, PICK, MATRIX et ZONES suivent la tension", () => {
+    const run = (type: string, p: Record<string, number>, cv: number) => {
+      const proc = make();
+      const dc = (id: string, v: number) => ({ id, type: "dc", p: { v } });
+      const ins = ALL.find((d) => d.type === type)!.ins.map((j) => j.id);
+      proc.receive(toGraph(readRack({
+        modules: [dc("c", cv), ...[0.1, 0.2, 0.3, 0.4].map((v, i) => dc(`d${i}`, v)), { id: "x", type, p }],
+        cables: ins.map((to, i) => ({ from: i ? `d${i - 1}.oout` : "c.oout", to: `x.${to}` })),
+      })));
+      render(proc, 0.1);
+      return [...proc.mods.find((m) => m.id === "x")!.o].map((v) => Math.round(v * 100) / 100);
+    };
+    expect(run("sel", {}, 0.55)[0]).toBe(0.3);
+    expect(run("sel", { at: 1 }, 0.05)[0]).toBe(0.2);
+    expect(run("mtx", {}, 0.02)).toEqual([0.1, 0.2, 0.3, 0.4]);
+    expect(run("mtx", {}, 1.5 / 24)).toEqual([0.1, 0.2, 0.4, 0.3]);
+    expect(run("mtx", {}, 0.6).sort()).toEqual([0.1, 0.2, 0.3, 0.4]);
+    expect([0.1, 0.2, 0.3, 0.4]).toContain(run("pick", {}, 1)[0]);
+    expect(run("zone", { lo: 0, hi: 1 }, 0.6)).toEqual([0, 0, 1, 0]);
   });
   it("EYE rend en tensions ce que la page mesure", () => {
     const proc = make();

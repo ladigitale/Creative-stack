@@ -60,6 +60,15 @@ function img(family: string, type: string, name: string, hint: string, images: s
   const ins = images.split(" ").filter(Boolean).map((label, i) => ({ id: i ? `img${i + 1}` : "img", label, kind: "image" as const }));
   return { type, name, hint, family, image: true, ins: [...ins, ...jacks(cvs)], knobs, outs };
 }
+/** Module de image-lib.ts : `knobs` = « LIBELLÉ,min,max,défaut[,pas[,unité]] » séparés par |, ids p0..p3 ; `moves` : a une vitesse, donc une entrée MOVE. */
+function lib(family: string, type: string, name: string, hint: string, images: string, moves: boolean, knobs: string): ModuleDef {
+  const made = knobs.split("|").map((k, i): Knob => {
+    const [label, min, max, def, step, unit] = k.split(",");
+    const [a, b] = [Number(min), Number(max)];
+    return a > 0 && b / a > 15 && !Number(step) ? log(`p${i}`, label, a, b, Number(def), 0, unit) : lin(`p${i}`, label, a, b, Number(def), Number(step ?? 0), unit);
+  });
+  return img(family, type, name, hint, images, moves ? "CV MOVE" : "CV", made);
+}
 const SPEED = (def: number) => lin("speed", "SPEED", -2, 2, def);
 
 export const FAMILIES: Record<string, string> = {
@@ -74,10 +83,16 @@ export const FAMILIES: Record<string, string> = {
   seq: "Séquences",
   log: "Logique",
   fx: "Effets",
-  isrc: "Images",
+  isrc: "Motifs",
+  inat: "Matières",
+  i3d: "Volumes",
   igeo: "Espace",
   icol: "Couleur",
-  imix: "Mêler, écran",
+  itex: "Trames",
+  imix: "Mêler",
+  imem: "Mémoire",
+  isw: "Aiguiller",
+  iout: "Écran",
 };
 
 export const DEFS: ModuleDef[] = [
@@ -164,6 +179,10 @@ export const DEFS: ModuleDef[] = [
   def("log", "flip", "FLIP", "Bascule", "D CLK RST", [], "Q:g NQ:g"),
   def("log", "latch", "LATCH", "Marche, arrêt", "SET RST", [], "Q:g NQ:g"),
   def("log", "shift", "SHIFT", "Registre à décalage de bits", "D CLK", [], "1:g 2:g 3:g 4:g"),
+  def("log", "sel", "SELECT 4", "Une entrée sur quatre, selon la tension", "CV 1 2 3 4", [lin("n", "COUNT", 2, 4, 4, 1), lin("at", "POS", 0, 3, 0, 1)], "OUT:c"),
+  def("log", "pick", "PICK 4", "Une entrée au hasard à chaque top", "TRIG 1 2 3 4", [lin("n", "COUNT", 2, 4, 4, 1), lin("p", "CHANCE", 0, 1, 1)], "OUT:c CV:c"),
+  def("log", "mtx", "MATRIX", "Rebranche quatre signaux dans un autre ordre", "CV 1 2 3 4", [lin("at", "PATTERN", 0, 23, 0, 1)], "O1:c O2:c O3:c O4:c"),
+  def("log", "zone", "ZONES", "Une porte par niveau de tension", "IN", [lin("lo", "LOW", -1, 1, -1), lin("hi", "HIGH", -1, 1, 1)], "Z1:g Z2:g Z3:g Z4:g"),
   def("log", "bern", "CHANCE", "Pile ou face", "GATE CV", [lin("p", "PROB", 0, 1, 0.5)], "A:g B:g"),
   def("log", "sw", "SWITCH", "Choisir A ou B", "A B SEL", [], "OUT:c"),
   def("log", "route", "ROUTE", "Envoyer vers A ou B", "IN SEL", [], "A:c B:c"),
@@ -179,8 +198,8 @@ export const DEFS: ModuleDef[] = [
   def("fx", "out", "OUT", "Sortie", "L R", [lin("lvl", "LEVEL", 0, 1.5, 0.7)], ""),
   img("isrc", "ibars", "BARS", "Rayures (oscillateur d’image)", "", "FREQ PHASE", [log("freq", "FREQ", 0.5, 80, 6), SPEED(0.2), lin("sharp", "SHARP", 0, 1, 0)]),
   img("isrc", "ishape", "SHAPE", "Polygone ou disque", "", "SIZE ROT", [lin("n", "SIDES", 3, 12, 12, 1), lin("size", "SIZE", 0, 1, 0.4), lin("soft", "SOFT", 0, 1, 0.1)]),
-  img("isrc", "icloud", "CLOUD", "Nuages", "", "SCALE MOVE", [log("scale", "SCALE", 0.5, 30, 3), SPEED(0.3)]),
-  img("isrc", "icells", "CELLS", "Cellules", "", "SCALE MOVE", [log("scale", "SCALE", 0.5, 30, 5), SPEED(0.4)]),
+  img("inat", "icloud", "CLOUD", "Nuages", "", "SCALE MOVE", [log("scale", "SCALE", 0.5, 30, 3), SPEED(0.3)]),
+  img("inat", "icells", "CELLS", "Cellules", "", "SCALE MOVE", [log("scale", "SCALE", 0.5, 30, 5), SPEED(0.4)]),
   img("isrc", "iramp", "RAMP", "Dégradé", "", "SHIFT", [lin("a", "ANGLE", -180, 180, 0, 1, "°")]),
   img("isrc", "iwave", "WAVE", "Dessine le signal reçu", "", "IN", [log("gain", "GAIN", 0.1, 8, 1), lin("fat", "THICK", 0, 1, 0.05)]),
   img("isrc", "icolor", "COLOR", "Couleur unie", "", "HUE VAL", [lin("h", "HUE", 0, 1, 0.05), lin("s", "SAT", 0, 1, 0.8), lin("v", "VAL", 0, 1, 1)]),
@@ -191,7 +210,7 @@ export const DEFS: ModuleDef[] = [
   img("igeo", "ikalei", "KALEIDO", "Miroirs en étoile", "IMG", "ROT", [lin("n", "SIDES", 2, 24, 6, 1), lin("a", "ANGLE", -180, 180, 0, 1, "°")]),
   img("igeo", "iwarp", "WARP", "Déformer par une autre image", "IMG BY", "CV", [lin("amt", "AMT", -1, 1, 0.2)]),
   img("igeo", "ipolar", "POLAR", "Enrouler en cercle", "IMG", "ROT", []),
-  img("igeo", "ipixel", "PIXEL", "Gros pixels", "IMG", "CV", [log("n", "ROWS", 2, 300, 32)]),
+  img("itex", "ipixel", "PIXEL", "Gros pixels", "IMG", "CV", [log("n", "ROWS", 2, 300, 32)]),
   img("igeo", "iblur", "BLUR", "Flou", "IMG", "CV", [lin("amt", "BLUR", 0, 1, 0.2)]),
   img("icol", "itint", "TINT", "Colorer les gris", "IMG", "HUE", [lin("h", "HUE", 0, 1, 0), lin("w", "SPREAD", 0, 2, 0.5)]),
   img("icol", "ihue", "HUE", "Tourner les couleurs", "IMG", "CV", [lin("h", "HUE", -0.5, 0.5, 0.1)]),
@@ -201,20 +220,91 @@ export const DEFS: ModuleDef[] = [
   img("icol", "ithres", "THRESH", "Comparateur d’image", "IMG", "CV", [lin("t", "THR", 0, 1, 0.5), lin("soft", "SOFT", 0, 1, 0.05)]),
   img("icol", "ipost", "POSTER", "Réduire les teintes", "IMG", "", [lin("n", "STEPS", 2, 16, 4, 1)]),
   img("icol", "iinver", "NEGATIVE", "Négatif", "IMG", "", []),
-  img("icol", "iedge", "EDGE", "Contours", "IMG", "", [log("g", "GAIN", 0.2, 20, 3)]),
+  img("itex", "iedge", "EDGE", "Contours", "IMG", "", [log("g", "GAIN", 0.2, 20, 3)]),
   img("imix", "iadd", "ADD", "Additionner deux images", "A B", "", []),
   img("imix", "imul", "MULTIPLY", "Multiplier deux images", "A B", "", []),
   img("imix", "idiff", "DIFF IMG", "Différence de deux images", "A B", "", []),
   img("imix", "imax", "MAX IMG", "Garder le plus clair", "A B", "", []),
   img("imix", "ifade", "FADE", "Fondu de A vers B", "A B", "CV", [lin("x", "A–B", 0, 1, 0.5)]),
   img("imix", "ikey", "KEY", "B à travers un pochoir", "A B KEY", "", []),
-  img("imix", "iecho", "ECHO", "Traînée qui dérive", "IMG", "CV", [lin("fb", "FDBK", 0, 1, 0.92), log("z", "ZOOM", 0.8, 1.25, 1.02), lin("r", "ROT", -20, 20, 1)]),
-  img("imix", "luma", "EYE", "Lumière de l’image vers tensions", "IMG", "", [], [["or", "R"], ["og", "G"], ["ob", "B"], ["olum", "LUM"]].map(([id, label]) => ({ id, label, kind: "cv" as const }))),
-  img("imix", "screen", "SCREEN", "Écran", "IMG", "", [], []),
+  img("imem", "iecho", "ECHO", "Traînée qui dérive", "IMG", "CV", [lin("fb", "FDBK", 0, 1, 0.92), log("z", "ZOOM", 0.8, 1.25, 1.02), lin("r", "ROT", -20, 20, 1)]),
+  img("iout", "luma", "EYE", "Lumière de l’image vers tensions", "IMG", "", [], [["or", "R"], ["og", "G"], ["ob", "B"], ["olum", "LUM"]].map(([id, label]) => ({ id, label, kind: "cv" as const }))),
+  img("iout", "screen", "SCREEN", "Écran et sa palette (0 : couleurs d’origine)", "IMG", "HUE", [lin("mode", "PALETTE", 0, 6, 2, 1), lin("hue", "HUE", 0, 1, 0.68), lin("vivid", "VIVID", 0, 1, 0.45), lin("keep", "KEEP", 0, 1, 0.15)], []),
+  lib("isrc", "itruch", "TRUCHET", "Truchet", "", true, "SCALE,1,24,6|THICK,0.02,0.9,0.25|STRAIT,0,1,0|SPIN,0,3,0.3"),
+  lib("isrc", "ihexa", "HEXA", "Hexagones", "", true, "SCALE,1,30,7|SPEED,0,4,0.6|GAP,0,1,0.1|COLOR,0,1,0"),
+  lib("isrc", "ispir", "SPIRAL", "Spirale", "", true, "ARMS,0,24,3,1|TWIST,-6,6,1.5|SPEED,-4,4,0.5|SHARP,0,1,0"),
+  lib("isrc", "ipts", "DOTS", "Points", "", true, "COUNT,2,60,16,1|SPEED,-4,4,1|WAVE,0,4,1|SQUARE,0,1,0"),
+  lib("isrc", "irayo", "RAYS", "Rayons", "", true, "RAYS,2,60,16,1|SPEED,-4,4,0.5|LIGHT,0,1,0|CENTER,0,1,0"),
+  lib("isrc", "ifleu", "FLOWER", "Fleur", "", true, "PETALS,2,24,8,1|CORE,0,1,0.4|SPIN,-2,2,0.2|COLOR,0,1,0"),
+  lib("isrc", "iopar", "OP ART", "Op art", "", true, "CELLS,1,40,10|BUMP,-2,2,0.8|SPEED,0,4,0.8|TWIST,-2,2,0"),
+  lib("isrc", "ionde", "RIPPLES", "Interférences", "", true, "FREQ,1,30,6|SRC,1,9,3,1|GAP,0,1,0.35|SPEED,-3,3,0.6"),
+  lib("isrc", "iquas", "QUASI", "Quasi-cristal", "", true, "SYM,2,11,5,1|FINE,0.5,20,7|SPEED,-3,3,0.4|LINES,0,1,0"),
+  lib("isrc", "iliss", "LISSAJOUS", "Lissajous", "", true, "FREQ X,1,12,3,1|FREQ Y,1,12,4,1|SPEED,-2,2,0.3|GLOW,0.05,2,0.4"),
+  lib("isrc", "iglyp", "GLYPHS", "Glyphes", "", true, "SIZE,4,60,22,1|FALL,-4,4,1|CHANGE,0,4,0.5|GREEN,0,1,1"),
+  lib("isrc", "iplas", "PLASMA", "Plasma", "", true, "SCALE,0.2,8,1.5|SPEED,0,4,0.8|CYCLES,0.2,6,1.2|COLOR,0,1,1"),
+  lib("inat", "icell", "MOSAIC", "Cellules", "", true, "SCALE,1,20,4|SPEED,0,3,0.5|GLASS,0,1,0|COLOR,0,1,0"),
+  lib("inat", "ijoy", "RIDGES", "Crêtes", "", true, "LINES,3,26,22,1|HEIGHT,0,1,0.35|SPEED,0,3,0.4|THICK,0,1,0.3"),
+  lib("inat", "isoie", "SILK", "Soie", "", true, "SCALE,0.5,10,2.2|SPEED,0,1,0.08|FOLD,0,2,1|COLOR,0,1,1"),
+  lib("inat", "icaus", "CAUSTICS", "Caustiques", "", true, "SCALE,0.2,6,1.3|SPEED,0,3,0.6|FINE,0.3,3,1|WATER,0,1,1"),
+  lib("inat", "ifeu", "FIRE", "Feu", "", true, "SCALE,0.3,6,1.6|SPEED,0,3,0.8|HEIGHT,0.2,2,0.8|HUE,-180,180,0,1,°"),
+  lib("inat", "iecla", "BOLTS", "Éclairs", "", true, "COUNT,1,6,3,1|JITTER,0,3,1|SPEED,0,4,0.6|COLOR,0,1,1"),
+  lib("inat", "igout", "BLOBS", "Gouttes", "", true, "COUNT,1,10,7,1|SIZE,0.02,0.4,0.14|SPEED,0,4,0.8|RINGS,0,1,0"),
+  lib("inat", "imont", "HILLS", "Montagnes", "", true, "SCALE,0.3,6,1.4|SPEED,-1,1,0.08|HEIGHT,0,1,0.35|SUNSET,0,1,1"),
+  lib("inat", "ietoi", "STARS", "Étoiles", "", true, "DENS,0.5,8,3|SPEED,-3,3,0.5|GLOW,0.1,2,0.5|COLOR,0,1,0.6"),
+  lib("inat", "inebu", "NEBULA", "Nébuleuse", "", true, "ZOOM,0.2,6,1|SHAPE,0.2,1.4,0.75|SPEED,0,3,0.4|COLOR,0,1,0.8"),
+  lib("i3d", "ifrac", "FRACTAL", "Fractale", "", true, "SHAPE,0,1,0.3|ZOOM,0.3,12,1|SPEED,0,2,0.2|COLOR,0,1,0.5"),
+  lib("i3d", "itor", "TORUS", "Tore 3D", "", true, "ZOOM,0.5,4,1.6|SPEED,-3,3,0.6|TWIST,0,2,0.5|COLOR,0,1,0.6"),
+  lib("i3d", "icube", "CUBES", "Cubes 3D", "", true, "LENS,0.2,3,0.8|SPEED,-3,3,0.6|TWIST,0,1,0.2|COLOR,0,1,0.6"),
+  lib("i3d", "igyr", "GYROID", "Gyroïde 3D", "", true, "LENS,0.2,3,0.7|SPEED,-3,3,0.5|FINE,0,1,0.2|COLOR,0,1,0.7"),
+  lib("i3d", "itempl", "TEMPLE", "Temple 3D", "", true, "LENS,0.2,3,0.8|SPEED,-3,3,0.3|HOLLOW,0,1,0|COLOR,0,1,0.4"),
+  lib("igeo", "itunl", "TUNNEL", "Tunnel", "IMG", true, "TURNS,1,16,4,1|DEPTH,0.1,4,1|SPIN,-2,2,0.2|SPEED,-4,4,0.6"),
+  lib("igeo", "idros", "DROSTE", "Zoom infini", "IMG", true, "STEP,0.3,3,1|SPEED,-3,3,0.5|SPIRAL,-3,3,1,1|TURN,-3,3,0"),
+  lib("igeo", "itour", "TWIRL", "Tourbillon", "IMG", true, "AMT,-8,8,2.5|TIGHT,0.1,4,0.8|SWING,0,2,0"),
+  lib("igeo", "ilent", "LENS", "Loupe", "IMG", true, "AMT,-3,1,0.6|SIZE,0.1,1.5,0.5|ROAM,0,3,0.5"),
+  lib("igeo", "ivagu", "WAVES", "Vagues", "IMG", true, "FREQ,0.5,20,4|AMT,0,0.5,0.06|SPEED,-3,3,0.6|BOTH,0,1,1"),
+  lib("igeo", "irond", "POND", "Ronds dans l’eau", "IMG", true, "FREQ,1,20,6|AMT,0,0.4,0.05|SPEED,-3,3,0.8|DAMP,0,3,0.5"),
+  lib("igeo", "imiro", "MIRROR", "Miroir", "IMG", true, "ANGLE,-180,180,0,1,°|QUAD,0,1,1,1|SPIN,-1,1,0|GAP,-1,1,0.1"),
+  lib("igeo", "iruch", "HIVE", "Nid d’abeille", "IMG", true, "CELLS,1,60,8|REPEAT,0,1,0,1|ZOOM,0.1,3,1|SPIN,-2,2,0.2"),
+  lib("igeo", "iinve", "INVERT", "Inversion", "IMG", true, "RADIUS,0.05,1,0.4|SPIN,-2,2,0.1|SCROLL,-2,2,0.2"),
+  lib("igeo", "iecl", "SHARDS", "Éclats", "IMG", true, "PIECES,1,20,5|GAP,-1,1,0.2|SPIN,0,1,0.2|LIFE,0,2,0.3"),
+  lib("igeo", "iglit", "GLITCH", "Glitch", "IMG", true, "BANDS,1,40,10,1|AMT,0,2,0.4|SPEED,0,4,1|BLOCKS,0,1,0.3"),
+  lib("igeo", "iplis", "ORIGAMI", "Pliage", "IMG", true, "FOLDS,1,8,5,1|GAP,0,1.5,0.5|ANGLE,-180,180,35,1,°|SPIN,-2,2,0.15"),
+  lib("igeo", "isol", "FLOOR", "Sol en fuite", "IMG", true, "SCALE,0.2,6,1|HORIZ,-0.5,0.5,0|SPEED,-4,4,0.6"),
+  lib("igeo", "iglob", "GLOBE", "Planète", "IMG", true, "RADIUS,0.1,0.8,0.4|SPIN,-3,3,0.4|REPEAT,0.5,6,1.5|AROUND,0,1,1"),
+  lib("igeo", "itord", "SWIRL", "Déformation", "IMG BY", false, "AMT,-2,2,0.5|ANGLE,0,180,0,1,°|WHIRL,0,1,0.5"),
+  lib("igeo", "ivril", "TWIST BY", "Torsion par", "IMG BY", false, "SPIN,-2,2,0.4|ZOOM,-2,2,0.5|SLIDE,-1,1,0"),
+  lib("igeo", "irefr", "REFRACT", "Réfraction", "IMG BY", false, "AMT,-4,4,0.5|SHIFT,-1,1,0.2"),
+  lib("icol", "ipal", "PALETTE", "Palette", "IMG", true, "HUE,0,1,0.1|CYCLES,0.1,4,0.8|SPEED,-1,1,0.03|GAP,0,1,0.35"),
+  lib("icol", "idegr", "GRADIENT", "Dégradé", "IMG", true, "COLORS,1,10,3,1|CYCLES,0.2,8,1|SPEED,-2,2,0|FLAT,0,1,0"),
+  lib("icol", "isola", "SOLAR", "Solarisation", "IMG", false, "AMT,0.5,6,1.5|SHIFT,0,2,0.3"),
+  lib("icol", "iarc", "RAINBOW", "Arc-en-ciel", "IMG", true, "HUE,-180,180,0,1,°|SPEED,-3,3,0.3|SAT,0,2,1.2|BY LUM,-2,2,0.3"),
+  lib("itex", "itram", "HALFTONE", "Trame", "IMG", false, "DOTS,8,160,50,1|ANGLE,0,90,30,1,°|COLOR,0,1,1|INVERT,0,1,0,1"),
+  lib("itex", "iasci", "ASCII", "Caractères", "IMG", false, "COLS,8,120,44,1|CONTR,0.2,3,1.2|COLOR,0,1,1"),
+  lib("itex", "iled", "BEADS", "Perles", "IMG", false, "COUNT,6,120,36,1|ROUND,0,1,1|RELIEF,0,1,0.6"),
+  lib("itex", "ihach", "HATCH", "Hachures", "IMG", false, "FINE,10,160,60,1|LIGHT,0.2,3,1.2|HAND,0,3,1|COLOR,0,1,0"),
+  lib("itex", "itv", "TV", "Écran TV", "IMG", false, "LINES,10,160,70,1|SCAN,0,1,0.7|GRID,0,1,0.6|FLICK,0,1,0.3"),
+  lib("itex", "idith", "DITHER", "Tramage 8 bits", "IMG", false, "FINE,8,120,45,1|LEVELS,1,6,1,1|COLOR,0,1,1"),
+  lib("itex", "igrai", "FILM", "Vieux film", "IMG", false, "GRAIN,0,1,0.25|FINE,2,40,20,1|SCRAT,0,1,0.5|VIGN,0,1,0.5"),
+  lib("itex", "ireli", "RELIEF", "Relief", "IMG", true, "AMT,-4,4,1.2|LIGHT,-180,180,50,1,°|COLOR,0,1,1|SPIN,-3,3,0.3"),
+  lib("itex", "ichro", "RGB SPLIT", "Franges RVB", "IMG", false, "GAP,0,3,0.4|ANGLE,0,180,0,1,°|RADIAL,0,1,1|SHAKE,0,1,0"),
+  lib("imix", "iecra", "SCREEN MIX", "Écran", "A B", false, "MIX,0,2,1"),
+  lib("imix", "ixor", "XOR IMG", "Binaire", "A B", false, "BITS,1,7,4,1|MIX,0,1,1"),
+  lib("imix", "irepl", "FOLD IMG", "Repli", "A B", true, "FOLDS,0.5,12,3|MIX,0,2,1|SPEED,-2,2,0.2"),
+  lib("imix", "itein", "COLORIZE", "Colorier par", "A B", false, "MIX,0,1,1"),
+  lib("imix", "ivole", "BLINDS", "Volets", "A B", true, "COUNT,0.2,20,3|ANGLE,0,180,45,1,°|SPEED,-3,3,0.4|SOFT,0,1,0"),
+  lib("imix", "iiris", "IRIS", "Iris", "A B", true, "SIDES,2,10,10,1|SIZE,0,1,0.25|SPIN,-2,2,0.2|SOFT,0,1,0.1"),
+  lib("imem", "ifume", "SMOKE", "Fumée", "IMG", false, "FDBK,0,1,0.985|CURL,0.2,6,1.2|AMT,0,4,1|RISE,-3,3,0.8"),
+  lib("imem", "ifond", "MELT", "Coulure", "IMG", false, "FDBK,0,1,0.95|SPEED,0,4,1|DRIPS,0.1,8,2|ANGLE,-180,180,0,1,°"),
+  lib("imem", "ireac", "ORGANIC", "Organique", "IMG", false, "SIZE,0.3,5,1|LIFE,0,3,1|SEED,0.005,0.5,0.06|COLOR,0,1,0.6"),
+  lib("imem", "imire", "INFINITE", "Miroir infini", "IMG", true, "FDBK,0,1,0.9|SIDES,1,12,3,1|ZOOM,0.5,2,1.1|SPIN,-3,3,0.3"),
+  img("icol", "iharm", "HARMONY", "Palette accordée", "IMG", "HUE LIGHT", [lin("hue", "HUE", 0, 1, 0.6), lin("mode", "SCHEME", 1, 6, 2, 1), lin("vivid", "VIVID", 0, 1, 0.4), lin("keep", "KEEP", 0, 1, 0)]),
+  img("isw", "isel", "SELECT IMG", "Une image sur quatre, selon la tension", "1 2 3 4", "CV", [lin("n", "COUNT", 2, 4, 4, 1), lin("at", "POS", 0, 3, 0, 1)]),
+  img("isw", "isw", "SWITCH IMG", "Image A, ou B quand SEL est haut", "A B", "SEL", []),
+  img("isw", "imtx", "MATRIX IMG", "Rebranche trois images dans un autre ordre", "1 2 3", "CV", [lin("at", "PATTERN", 0, 5, 0, 1)], ["1", "2", "3"].map((label, i) => ({ id: `o${i + 1}`, label, kind: "image" as const }))),
 ];
 
 /** Modules d'image au plus (une texture pleine taille chacun). */
-export const MAX_IMAGES = 32;
+export const MAX_IMAGES = 40;
 
 export const DEF = new Map(DEFS.map((d) => [d.type, d]));
 export const MAX_MODULES = 96;

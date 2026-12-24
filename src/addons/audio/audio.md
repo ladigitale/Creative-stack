@@ -29,7 +29,7 @@ Le moteur audio est **partagé** : un seul `AudioContext` par page (y compris av
 | `sonic-audio-master` | Volume / muet du master |
 | `sonic-modular` | Synthé modulaire : VCO, VCF, VCA, enveloppes, logique… reliés par des câbles |
 | `sonic-modular-rack` | Façades du synthé modulaire : écrans, potards, prises et câbles |
-| `sonic-modular-screen` | Écran du synthé modulaire : ses modules d'image, commandés par les mêmes tensions que le son |
+| `sonic-modular-screen` | Écran du synthé modulaire : ses modules d'image, commandés par les mêmes tensions que le son. Module SCREEN : palette accordée (PALETTE 1 à 6, 0 = couleurs d'origine). Aiguillages d'image : SELECT IMG, SWITCH IMG, MATRIX IMG ; seule la branche choisie est calculée |
 | `sonic-audio-load` | Charge du moteur audio (Render Capacity) en DataProvider |
 
 ## Le plus court : un preset

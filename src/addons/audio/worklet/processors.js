@@ -518,6 +518,21 @@ function shapes(o, ph, dt, pw) {
   if (q < 0) q += 1;
   o[3] = (ph < pw ? 1 : -1) + polyBlep(ph, dt) - polyBlep(q, dt);
 }
+const wrap = (x, n) => ((x % n) + n) % n;
+/** Les 24 façons de ranger quatre signaux ; la première ne change rien. */
+const ORDERS = [];
+for (let a = 0; a < 4; a++) for (let b = 0; b < 4; b++) for (let c = 0; c < 4; c++) if (a !== b && a !== c && b !== c) ORDERS.push([a, b, c, 6 - a - b - c]);
+/** Sortie `k` = entrée `n` ; à chaque changement, l'écart est rattrapé en ~2 ms, sans clic. */
+function jump(m, i, o, k, n) {
+  const l = m.l || (m.l = { at: [0, 0, 0, 0], gap: [0, 0, 0, 0] });
+  if (l.at[k] !== n) {
+    if (l.at[k]) l.gap[k] += i[l.at[k]] - i[n];
+    l.at[k] = n;
+  }
+  l.gap[k] *= 0.97;
+  if (Math.abs(l.gap[k]) < 1e-5) l.gap[k] = 0;
+  o[k] = i[n] + l.gap[k];
+}
 const tri = (ph) => (ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph);
 const SPREAD = [-0.055, -0.0315, -0.0098, 0, 0.0104, 0.0313, 0.0538];
 
@@ -1039,6 +1054,31 @@ const MODULAR = {
     }
     o[0] = (m.k & 255) / 255;
     o[1] = m.k & 1 && m.g[0] ? 1 : 0;
+  },
+  sel(m, i, q, o) {
+    // la tension avance d'une entrée par quart de volt ; légère hystérésis contre les hésitations
+    const n = Math.round(q[0]);
+    const x = i[0] * 4 + Math.round(q[1]);
+    if (Math.abs(x - m.b - 0.5) > 0.55) m.b = Math.floor(x);
+    jump(m, i, o, 0, 1 + wrap(m.b, n));
+  },
+  pick(m, i, q, o) {
+    const n = Math.round(q[0]);
+    if (up(m, 0, i[0]) && Math.random() < q[1]) m.b = (m.b + 1 + Math.floor(Math.random() * (n - 1))) % n;
+    if (m.b >= n) m.b = 0;
+    jump(m, i, o, 0, 1 + m.b);
+    o[1] = m.b / 4;
+  },
+  mtx(m, i, q, o) {
+    const x = i[0] * 24 + Math.round(q[0]);
+    if (Math.abs(x - m.b - 0.5) > 0.6) m.b = Math.floor(x);
+    const p = ORDERS[wrap(m.b, 24)];
+    for (let k = 0; k < 4; k++) jump(m, i, o, k, 1 + p[k]);
+  },
+  zone(m, i, q, o) {
+    const x = ((i[0] - q[0]) / Math.max(1e-3, q[1] - q[0])) * 4;
+    if (Math.abs(x - m.b - 0.5) > 0.54) m.b = clamp(Math.floor(x), 0, 3);
+    for (let k = 0; k < 4; k++) o[k] = m.b === k ? 1 : 0;
   },
   bern(m, i, q, o) {
     if (up(m, 0, i[0])) m.a = Math.random() < clamp(q[0] + i[1], 0, 1) ? 1 : 0;
