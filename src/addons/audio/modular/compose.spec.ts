@@ -154,4 +154,18 @@ describe("modular : calcul léger", () => {
     b.proc.receive({ ...toGraph(readRack({ modules: [{ id: "o", type: "out", p: {} }], cables: [] })), n: 4 });
     expect(inside(b.proc).mods.length).toBe(1);
   });
+  it("un potard tourné pendant l’attente s’entend tout de suite, et reste dans le circuit suivant", () => {
+    const mods = (id: string): { id: string; type: string; p: Record<string, number> }[] => [{ id: "c", type: "clock", p: { bpm: 60 } }, { id: "v", type: "vco", p: { freq: 0 } }, { id, type: "vco", p: { freq: 0 } }, { id: "o", type: "out", p: {} }];
+    const b = bench(mods("x"), ["v.osin o.l"]);
+    b.run(0.5);
+    b.proc.receive({ ...toGraph(readRack({ modules: mods("w"), cables: [{ from: "v.osin", to: "o.l" }] })), bar: true, n: 2 });
+    b.proc.receive({ k: "param", id: "v", i: 0, v: 12 });
+    b.run(0.2);
+    const v = () => inside(b.proc).mods.find((m) => m.id === "v") as unknown as { q: number[] };
+    expect(inside(b.proc).mods.some((m) => m.id === "w")).toBe(false);
+    expect(v().q[0]).toBeCloseTo(12, 2);
+    b.run(4);
+    expect(inside(b.proc).mods.some((m) => m.id === "w")).toBe(true);
+    expect(v().q[0]).toBeCloseTo(12, 2);
+  });
 });

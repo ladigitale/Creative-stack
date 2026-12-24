@@ -100,8 +100,6 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     super.connectedCallback();
     this.bind();
     this.startCast();
-    // sur téléphone, une réserve de son plus grande absorbe les pointes de calcul
-    if (!this.remote && globalThis.matchMedia?.("(pointer: coarse)").matches) AudioEngine.get().latencyHint = "playback";
     this.unsubscribe = AudioEngine.get().onChange(() => this.ensure());
     this.ensure();
   }
