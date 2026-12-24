@@ -30,6 +30,7 @@ Le moteur audio est **partagé** : un seul `AudioContext` par page (y compris av
 | `sonic-audio-master` | Volume / muet du master |
 | `sonic-modular` | Synthé modulaire : VCO, VCF, VCA, enveloppes, logique… reliés par des câbles |
 | `sonic-modular-rack` | Façades du synthé modulaire : écrans, potards, prises et câbles |
+| `sonic-modular-macros` | Macros du synthé modulaire : un potard ou un contrôle MIDI règle plusieurs potards (min, max, courbe) |
 | `sonic-modular-screen` | Écran du synthé modulaire : ses modules d'image, commandés par les mêmes tensions que le son. Module SCREEN : palette accordée (PALETTE 1 à 6, 0 = couleurs d'origine). Aiguillages d'image : SELECT IMG, SWITCH IMG, MATRIX IMG ; seule la branche choisie est calculée |
 | `sonic-audio-load` | Charge du moteur audio (Render Capacity) en DataProvider |
 
@@ -418,6 +419,30 @@ Le DataProvider `rack` est un store :
 - Liste des types, potards et prises : `modular/defs.ts` (`MODULAR_DEFS`, `MODULAR_FAMILIES`).
 
 Une prise vide a parfois un rôle : `sh.in` sans câble échantillonne du bruit, `flip.d` sans câble fait une bascule.
+
+### Macros et MIDI
+
+```json
+{ "tagName": "sonic-midi", "attributes": { "id": "midi" } },
+{ "tagName": "sonic-modular-macros", "attributes": { "engine": "#moteur", "midi": "#midi", "target": "rack", "notice-provider": "info" } }
+```
+
+Le document déclare `"capabilities": ["midi"]`. Le store range la liste reçue par l'action `macros` dans `rack.macros` ; le moteur et le rack la lisent là. Une macro : `{ v, auto, midi, on }`. `on` : `{ m: module, t: son type, k: potard, a, b, s, c }` ; `a` et `b` sont les positions du potard (0..1) quand la macro est à 0 et à 1 (`a` > `b` : sens inverse), `s` la forme (0 courbe, 1 en S, 2 aller-retour, 3 marches), `c` la pente (-1..1). `midi` : `cc.canal.numéro`, `note.canal.numéro`, `bend.canal` ou `press.canal`. `auto: true` : potards choisis selon le patch, 0,5 = réglage d'origine.
+
+### Image sur un autre écran
+
+`cast` publie le circuit d'image et ses tensions ; `remote` les rejoue. L'autre page calcule l'image elle-même, à sa propre définition.
+
+```json
+{ "tagName": "sonic-modular", "attributes": { "id": "moteur", "rack": "rack", "cast": "image" } },
+{ "tagName": "sonic-p2p", "attributes": { "artifact": "…", "api": "…", "room": "code", "share": "image" } }
+```
+
+```json
+{ "tagName": "sonic-p2p", "attributes": { "id": "net", "artifact": "…", "api": "…", "room": "code" } },
+{ "tagName": "sonic-modular", "attributes": { "id": "moteur", "remote": "netPeers" } },
+{ "tagName": "sonic-modular-screen", "attributes": { "engine": "#moteur", "style": "position:fixed;inset:0" } }
+```
 
 ## Charge audio (`sonic-audio-load`)
 

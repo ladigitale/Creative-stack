@@ -6,6 +6,7 @@ import { resolveAudioElement } from "../../../shared/audio/engine";
 import { dispatch, nodeOf, type SonicCables } from "../../interactive";
 import { arrange, flowOrder, readRack, type Rack, type RackModule } from "./core";
 import { formatKnob, fromTurn, toTurn, type Knob, type SignalKind } from "./defs";
+import { unmacro } from "./macro";
 import { SonicModular } from "./modular";
 
 const COLORS: Record<SignalKind, string> = { audio: "#ff7a45", cv: "#58c4ff", pitch: "#5fe0a0", gate: "#ffd166", image: "#ff5fb4" };
@@ -57,6 +58,10 @@ export class SonicModularRack extends LitElement {
     .knob svg { width: 28px; height: 28px; display: block; }
     .knob span { font-size: 9px; line-height: 13px; white-space: nowrap; }
     .knob.turning span { font-weight: 700; font-size: 11px; color: var(--sc-primary, #ff7a45); background: var(--sc-base, #111); padding: 0 3px; border-radius: 3px; z-index: 5; position: relative; }
+    .knob.held .cap { stroke: var(--sc-primary, #ff7a45); stroke-width: 2; }
+    .knob.mine { background: color-mix(in srgb, var(--sc-primary, #ff7a45) 26%, transparent); border-radius: 4px; }
+    .picking .knob { cursor: pointer; }
+    .picking .knob .cap { stroke: var(--sc-base-content, #eee); stroke-width: 1.5; stroke-dasharray: 3 2; }
     .track { fill: none; stroke: var(--edge); stroke-width: 3; }
     .arc { fill: none; stroke: var(--sc-primary, #ff7a45); stroke-width: 3; }
     .cap { fill: color-mix(in srgb, var(--sc-base-content, #eee) 22%, var(--sc-base, #111)); }
@@ -86,7 +91,7 @@ export class SonicModularRack extends LitElement {
   private resize: ResizeObserver | null = null;
   private width = 0;
   private layout = "";
-  private drag: { pid: number; x: number; y: number; t: number; m: RackModule; i: number; moved: boolean } | null = null;
+  private drag: { pid: number; x: number; y: number; t: number; m: RackModule; i: number; moved: boolean; macro: string } | null = null;
   private source: SonicModular | null = null;
   private wheelTimer = 0;
   private known: Set<string> | null = null;
@@ -111,6 +116,8 @@ export class SonicModularRack extends LitElement {
     this.stop = null;
     this.resize?.disconnect();
     this.source?.onTraces.delete(this.paint);
+    this.source?.onMacro.delete(this.onMacro);
+    clearTimeout(this.macroTimer);
     this.source = null;
     this.endTurn();
     clearTimeout(this.wheelTimer);
@@ -216,9 +223,30 @@ export class SonicModularRack extends LitElement {
     const src = el instanceof SonicModular ? el : null;
     if (src === this.source) return;
     this.source?.onTraces.delete(this.paint);
+    this.source?.onMacro.delete(this.onMacro);
     this.source = src;
     src?.onTraces.add(this.paint);
+    src?.onMacro.add(this.onMacro);
   }
+
+  private macroTimer = 0;
+  /** Une macro bouge : les potards qu'elle tient suivent, une dizaine de fois par seconde. */
+  private onMacro = (): void => {
+    if (this.macroTimer) return;
+    this.macroTimer = window.setTimeout(() => {
+      this.macroTimer = 0;
+      const now = new Map(this.source?.getRack().modules.map((m) => [m.id, m]));
+      for (const m of this.patch.modules) {
+        const n = now.get(m.id);
+        if (n && n.def === m.def) m.by.forEach((b, i) => {
+          if (!b) return;
+          m.p[i] = n.p[i];
+          b.x.v = n.by[i]?.x.v ?? b.x.v;
+        });
+      }
+      this.requestUpdate();
+    }, 80);
+  };
 
   /** Dessine les écrans visibles. */
   private paint = (): void => {
@@ -264,7 +292,10 @@ export class SonicModularRack extends LitElement {
 
   private press(e: PointerEvent, m: RackModule, i: number): void {
     if (this.drag || (e.pointerType === "mouse" && e.button !== 0)) return;
-    this.drag = { pid: e.pointerId, x: e.clientX, y: e.clientY, t: toTurn(m.def.knobs[i], m.p[i]), m, i, moved: false };
+    this.drag = { pid: e.pointerId, x: e.clientX, y: e.clientY, t: toTurn(m.def.knobs[i], m.p[i]), m, i, moved: false, macro: "" };
+    // potard tenu par une macro : le tourner bouge la macro
+    const by = m.by[i];
+    if (by && !by.x.auto) Object.assign(this.drag, { macro: by.x.id, t: by.x.v });
     window.addEventListener("pointermove", this.onMove);
     window.addEventListener("pointerup", this.onUp);
     window.addEventListener("pointercancel", this.onUp);
@@ -277,11 +308,15 @@ export class SonicModularRack extends LitElement {
     const dy = e.pointerType === "mouse" ? d.y - e.clientY : 0;
     if (!d.moved && Math.hypot(dx, dy) < 4) return;
     d.moved = true;
+    if (d.macro) return this.source?.moveMacro(d.macro, d.t + (dx + dy) / (e.shiftKey ? TRAVEL * 5 : TRAVEL));
     this.turnTo(d.m, d.i, fromTurn(d.m.def.knobs[d.i], d.t + (dx + dy) / (e.shiftKey ? TRAVEL * 5 : TRAVEL)));
   };
 
   private onUp = (e: PointerEvent): void => {
-    if (e.pointerId === this.drag?.pid) this.endTurn();
+    const d = this.drag;
+    if (e.pointerId !== d?.pid) return;
+    this.endTurn();
+    if (e.type === "pointerup" && !d.moved) this.source?.picking?.(d.m.id, d.i);
   };
 
   private endTurn(): void {
@@ -302,12 +337,17 @@ export class SonicModularRack extends LitElement {
     const h = this.held;
     const m = h && this.patch.modules.find((x) => x.id === h.id);
     if (!h || !m) return;
+    const by = m.by[h.i];
+    const base = by?.x.auto ? unmacro(by.x, m.def.knobs[h.i], h.v) : h.v;
+    m.base[h.i] = base;
     m.p[h.i] = h.v; // affichage immédiat ; le store renvoie la même valeur
-    if (this.target) dispatch(this.target, { type: "knob", payload: { id: m.id, k: m.def.knobs[h.i].id, v: h.v } });
+    if (this.target) dispatch(this.target, { type: "knob", payload: { id: m.id, k: m.def.knobs[h.i].id, v: base } });
   }
 
   /** Réglage d'un coup (clavier, molette, double-clic). */
   private step(m: RackModule, i: number, v: number): void {
+    const by = m.by[i];
+    if (by && !by.x.auto) return this.source?.moveMacro(by.x.id, by.x.v + (v < m.p[i] ? -0.02 : v > m.p[i] ? 0.02 : 0) * (by.t.b < by.t.a ? -1 : 1));
     this.turnTo(m, i, v);
     clearTimeout(this.wheelTimer);
     this.wheelTimer = window.setTimeout(() => {
@@ -336,7 +376,9 @@ export class SonicModularRack extends LitElement {
       return `M${pt(p, 13)}A13 13 0 ${q - p > Math.PI ? 1 : 0} 1 ${pt(q, 13)}`;
     };
     const text = formatKnob(k, v);
-    return html`<div class=${held ? "knob turning" : "knob"} role="slider" tabindex="0" title=${`${k.label} : ${text}`}
+    const by = m.by[i];
+    const manual = by && !by.x.auto;
+    return html`<div class=${`knob${held ? " turning" : ""}${manual ? " held" : ""}${by && by.x.id === this.source?.focused ? " mine" : ""}`} role="slider" tabindex="0" title=${`${k.label} : ${text}${manual ? ` · macro ${by.x.id}` : ""}`}
       aria-label=${`${m.def.name} ${k.label}`} aria-valuemin=${k.min} aria-valuemax=${k.max} aria-valuenow=${v} aria-valuetext=${text}
       @pointerdown=${(e: PointerEvent) => this.press(e, m, i)} @dblclick=${() => this.step(m, i, k.def)} @keydown=${(e: KeyboardEvent) => this.onKey(e, m, i)}
     >${svg`<svg viewBox="0 0 32 32" aria-hidden="true"><path class="track" d=${arc(-2.356, 2.356)}></path><path class="arc" d=${arc(zero, a)}></path><circle class="cap" cx="16" cy="16" r="9.5"></circle><path class="hand" d=${`M${pt(a, 3)}L${pt(a, 9)}`}></path></svg>`}<span>${held || k.names ? text : k.label}</span></div>`;
@@ -363,7 +405,7 @@ export class SonicModularRack extends LitElement {
     const by = new Map(this.patch.modules.map((m) => [m.id, m]));
     const list = this.order.map((id) => by.get(id)).filter((m): m is RackModule => !!m);
     return html`<sonic-cables signal-label="Une image va sur une prise rose" group=${this.group()} links=${this.rack ? `${this.rack}.cables` : ""} target=${this.target}>
-      <div class="rack">${repeat(list, (m) => m.id, (m) => this.face(m))}</div>
+      <div class=${this.source?.picking ? "rack picking" : "rack"}>${repeat(list, (m) => m.id, (m) => this.face(m))}</div>
     </sonic-cables>`;
   }
 }

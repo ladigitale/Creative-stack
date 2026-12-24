@@ -1,9 +1,11 @@
 /** Logique pure du rack modulaire : lecture du patch, graphe envoyé au processeur, rangement des façades. */
 import { nodeOf, readLinks, type CableLink } from "../../interactive";
+import { readMacros, wire, type Macro, type MacroTarget } from "./macro";
 import { DEF, MAX_IMAGES, MAX_MODULES, type ModuleDef } from "./defs";
 
-export type RackModule = { id: string; def: ModuleDef; p: number[] };
-export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolean; selected: string };
+/** `p` réglages entendus, `base` réglages propres (sans macro), `by` macro qui tient chaque potard. */
+export type RackModule = { id: string; def: ModuleDef; p: number[]; base: number[]; by: ({ x: Macro; t: MacroTarget } | undefined)[] };
+export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolean; selected: string; macros: Macro[] };
 export type Graph = {
   k: "graph";
   mods: { id: string; t: string; p: number[]; v: number }[];
@@ -30,13 +32,11 @@ export function readRack(v: unknown): Rack {
     if (def.image && ++images > MAX_IMAGES) continue;
     seen.add(id);
     const p = (m.p && typeof m.p === "object" ? m.p : {}) as Record<string, unknown>;
-    modules.push({
-      id, def,
-      p: def.knobs.map((k) => {
-        const n = p[k.id];
-        return typeof n === "number" && Number.isFinite(n) ? Math.min(k.max, Math.max(k.min, n)) : k.def;
-      }),
+    const base = def.knobs.map((k) => {
+      const n = p[k.id];
+      return typeof n === "number" && Number.isFinite(n) ? Math.min(k.max, Math.max(k.min, n)) : k.def;
     });
+    modules.push({ id, def, p: [...base], base, by: [] });
   }
   const byId = new Map(modules.map((m) => [m.id, m]));
   const last = new Map<string, CableLink>();
@@ -46,7 +46,9 @@ export function readRack(v: unknown): Rack {
     if (!out || !to || (out.kind === "image") !== (to.kind === "image")) continue;
     last.set(c.to, c);
   }
-  return { modules, cables: [...last.values()], playing: r.playing !== false, selected: String(r.selected ?? "") };
+  const macros = readMacros(r.macros);
+  wire(macros, modules);
+  return { modules, macros, cables: [...last.values()], playing: r.playing !== false, selected: String(r.selected ?? "") };
 }
 
 const part = (jack: string) => jack.slice(nodeOf(jack).length + 1);

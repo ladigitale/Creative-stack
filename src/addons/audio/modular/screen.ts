@@ -7,6 +7,15 @@ import { SonicModular } from "./modular";
 import type { Rack } from "./core";
 
 /**
+ * Recul du cadre. Les motifs sont mesurés sur la hauteur : sans recul, un écran debout n'en montre qu'une bande
+ * et un plein écran les grossit. `share` : part de la hauteur de la fenêtre.
+ */
+export function framing(w: number, h: number, share: number): number {
+  const x = Math.min(1, Math.max(0, (share - 0.5) / 0.4));
+  return Math.min(2.8, Math.max(1, 1.05 / (w / h)) * (1 + 0.4 * x));
+}
+
+/**
  * Écran d'un `sonic-modular` : calcule les modules d'image du rack et affiche ce qui arrive au module SCREEN.
  * Baisse seul la définition quand l'appareil ne suit pas. À dimensionner en CSS.
  */
@@ -21,7 +30,7 @@ export class SonicModularScreen extends LitElement {
   /** `#id` du `sonic-modular`. */
   @property({ type: String }) engine = "";
   /** Hauteur maximale de calcul, en pixels. */
-  @property({ type: Number, attribute: "max-size" }) maxSize = 540;
+  @property({ type: Number, attribute: "max-size" }) maxSize = 1080;
 
   @state() private error = "";
   @query("canvas") private canvas!: HTMLCanvasElement | null;
@@ -32,7 +41,10 @@ export class SonicModularScreen extends LitElement {
   private last = 0;
   private count = 0;
   private slow = 16;
-  private scale = 1;
+  private scale = 0.7;
+  /** Définition qui a déjà fait ramer : on n'y remonte pas avant un moment. */
+  private limit = { scale: 2, until: 0 };
+  private size = 0;
   private patch: Rack | null = null;
   private nodes: ImageNode[] = [];
   private readonly ownThumbs = new Map<string, number>();
@@ -104,15 +116,28 @@ export class SonicModularScreen extends LitElement {
     const gap = Math.min(200, now - this.last);
     this.last = now;
     this.slow += (gap - this.slow) * 0.05;
-    // définition : perd un quart quand on descend sous ~32 images par seconde
-    if (++this.count > 60 && this.slow > 31 && this.scale > 0.35) {
-      this.scale *= 0.75;
+    // zone agrandie ou réduite (plein écran) : la définition se réévalue
+    if (h !== this.size) {
+      this.size = h;
+      this.limit.scale = 2;
+    }
+    // définition : baisse sous ~32 images par seconde, remonte par paliers quand il reste de la marge
+    if (++this.count > 60 && this.slow > 31 && this.scale > 0.3) {
+      this.limit = { scale: this.scale, until: now + 60000 };
+      this.scale = Math.max(0.3, this.scale * 0.8);
       this.count = 0;
       this.slow = 16;
+    } else if (this.count > 120 && this.slow < 20 && this.scale < 1) {
+      const up = Math.min(1, this.scale * 1.2);
+      if (up < this.limit.scale || now > this.limit.until) {
+        this.scale = up;
+        this.count = 0;
+      }
     }
     const max = Math.min(this.maxSize, h * Math.min(2, devicePixelRatio || 1)) * this.scale;
-    const H = Math.max(90, Math.round(max / 2) * 2);
-    const W = Math.min(1600, Math.round((H * w) / h / 2) * 2);
+    const H = Math.max(90, Math.round(Math.min(max, (2560 * h) / w) / 2) * 2);
+    const W = Math.round((H * w) / h / 2) * 2;
+    images.framing = framing(w, h, h / (globalThis.innerHeight || h));
     images.resize(W, H);
     const canvas = images.canvas;
     if (canvas.width !== W || canvas.height !== H) {

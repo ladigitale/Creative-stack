@@ -203,6 +203,8 @@ export class SonicMidi extends LitElement implements SonicInstrument {
   private mapped = new Map<string, number[]>();
   private clockIn = new ClockFollower();
   private clockListeners = new Set<(e: MidiClockEvent) => void>();
+  /** Chaque message accepté, sans délai (contrôleurs d'un composant voisin). */
+  readonly onInput = new Set<(m: MidiMessage) => void>();
   private state: MidiState = {
     status: "idle", error: null, active: false, inputs: [], outputs: [], input: [], output: [], held: [], last: null,
     notes: 0, sent: 0, cc: {}, bend: 0, pressure: 0, program: null, clock: { running: false, bpm: 0, ticks: 0, beat: 0 },
@@ -457,6 +459,7 @@ export class SonicMidi extends LitElement implements SonicInstrument {
     }
     // en MPE, toute la zone est écoutée (un canal par note) ; sinon filtre `channel`
     if (!this.mpe && !this.channelAccepted(m.ch)) return;
+    for (const f of this.onInput) f(m);
     const tr = this.settings().transpose;
     switch (m.kind) {
       case "noteOn": {

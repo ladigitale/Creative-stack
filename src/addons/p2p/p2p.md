@@ -14,6 +14,7 @@ Addon `@supersoniks/creative-stack/p2p` : `sonic-p2p` met des visiteurs d'un mê
 | `api` | Origine de l'API Tadaaa (vide : même origine) |
 | `link-token` | Jeton `?k=` d'un artefact « lien secret » |
 | `pseudo` | Nom affiché (peut être surchargé par la commande) |
+| `room` | Code d'un salon permanent : le composant y entre, le crée s'il n'existe pas et y revient seul après une coupure (aucune commande à envoyer ; seul dans le salon, rien n'est diffusé). Vide : le quitte |
 | `share` | DP dont la valeur locale est diffusée aux autres (au plus `rate` fois/s, la plus récente l'emporte) |
 | `rate` | Envois par seconde (20, max 60) |
 | `control` | DP de commandes `{ "cmd": { "n": 1, "type": "…" } }` : exécutée à chaque **hausse** de `n` |
