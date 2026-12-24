@@ -39,6 +39,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   /** `master` (défaut), `none` ou `#id` d'un composant qui reçoit du son. */
   @property({ type: String }) output = "master";
   @property({ type: Number }) gain = 0.8;
+  /** Un circuit qui gagne ou perd des modules attend la fin de la mesure (premier module CLOCK). */
+  @property({ type: Boolean }) quantize = false;
   /** DataProvider où publier l'image à distance (`share` d'un `sonic-p2p`) : circuit d'image et tensions, ~20 fois par seconde. */
   @property({ type: String }) cast = "";
   /** Images reçues d'un autre `sonic-modular` (`<id>Peers` d'un `sonic-p2p`) : pas de son, `rack` ignoré. */
@@ -68,7 +70,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   private wired = "";
   private params = "";
   private error: string | null = null;
-  /** Numéro du dernier circuit envoyé et du dernier que le processeur dit jouer. */
+  /** Numéro du dernier circuit envoyé et du dernier que le processeur dit avoir reçu. */
   private sent = 0;
   private heard = 0;
   private watch: ReturnType<typeof setTimeout> | null = null;
@@ -528,7 +530,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       const wired = JSON.stringify([g.mods.map((m) => [m.id, m.t, m.v]), g.cab]);
       const params = JSON.stringify(g.mods.map((m) => m.p));
       if (wired !== this.wired || params !== this.params) {
-        port.postMessage({ ...g, n: ++this.sent });
+        port.postMessage({ ...g, bar: this.quantize, n: ++this.sent });
         this.expect();
       }
       port.postMessage({ k: "play", v: this.patch.playing });

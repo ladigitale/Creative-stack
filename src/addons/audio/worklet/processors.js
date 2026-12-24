@@ -1920,12 +1920,16 @@ class CsModular extends AudioWorkletProcessor {
       const old = this.byId.get(s.id);
       return MODULAR[s.t] && !(old && old.t === s.t);
     });
-    if (!this.mods.length || todo.length <= STAGED) {
+    // `bar` : ce qui ajoute ou retire des modules attend la fin de la mesure (six secondes au plus)
+    const clock = d.bar && this.play && this.mods.find((m) => m.t === "clock");
+    const kept = new Set(d.mods.map((s) => s.id));
+    const wait = clock && (todo.length || this.mods.some((m) => !kept.has(m.id))) ? 6 * sampleRate : 0;
+    if (!this.mods.length || (todo.length <= STAGED && !wait)) {
       this.next = null;
       this.graph(d);
       return;
     }
-    this.next = { d, todo, made: new Map() };
+    this.next = { d, todo, made: new Map(), wait, clock, ready: false };
   }
 
   /** Avance la préparation d'un cran par appel du navigateur (2,7 ms). */
@@ -1941,7 +1945,15 @@ class CsModular extends AudioWorkletProcessor {
       }
       made.set(s.id, m);
     }
-    if (todo.length || (this.dip > 0 && this.level > 0)) return;
+    if (todo.length) return;
+    const { clock } = this.next;
+    // bascule juste avant le premier temps : le fondu descend avant, le temps fort tombe dans le circuit neuf
+    if (!this.next.ready && this.next.wait > 0) {
+      this.next.wait -= 128;
+      const left = ((4 - clock.ph) / (clock.q[0] / 60)) * sampleRate;
+      this.next.ready = left < sampleRate * 0.012 || left > sampleRate * 13;
+    } else this.next.ready = true;
+    if (!this.next.ready || (this.dip > 0 && this.level > 0)) return;
     this.next = null;
     this.graph(d, made);
     const q = this.queue;
@@ -2181,7 +2193,7 @@ class CsModular extends AudioWorkletProcessor {
         else for (let s = 0; s < BLOCK; s++) for (let j = 0; j < g.length; j++) this.run(g[j], s, s + 1, fade);
       }
       // circuit prêt : descente en 8 ms, bascule, remontée en 20 ms
-      const slope = this.next && !this.next.todo.length ? -1 / (sampleRate * 0.008) : 1 / (sampleRate * 0.02);
+      const slope = this.next && this.next.ready ? -1 / (sampleRate * 0.008) : 1 / (sampleRate * 0.02);
       for (let s = 0; s < BLOCK; s++) {
         this.level += (goal - this.level) * 0.002;
         this.dip = clamp(this.dip + slope, 0, 1);
@@ -2302,7 +2314,7 @@ class CsModular extends AudioWorkletProcessor {
       if (m.isFast) data.set(m.fast, j * SCOPE);
       else for (let k = 0; k < SCOPE; k++) data[j * SCOPE + k] = m.slow[(m.sw + k) % SCOPE];
     });
-    this.port.postMessage({ ids, data, n: this.seq }, [data.buffer]);
+    this.port.postMessage({ ids, data, n: this.next ? this.next.d.n : this.seq }, [data.buffer]);
   }
 }
 
