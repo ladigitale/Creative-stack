@@ -54,6 +54,7 @@ export class SonicP2p extends LitElement {
   private client: RoomClient | null = null;
   private again: ReturnType<typeof setTimeout> | null = null;
   private tries = 0;
+  private entering = false;
   private offs: (() => void)[] = [];
   private unsubShare: (() => void) | null = null;
   private unsubControl: (() => void) | null = null;
@@ -137,11 +138,27 @@ export class SonicP2p extends LitElement {
   private async enterRoom(): Promise<void> {
     const c = this.room && this.isConnected ? this.ensureClient() : null;
     if (!c) return;
+    // une seule entrée à la fois : deux demandes croisées laisseraient un membre fantôme
+    if (this.entering) return this.reenter(300);
+    if (c.state.status === "ready" && this.inRoom === this.room) return;
+    this.entering = true;
+    try {
+      await this.tryRoom(c);
+    } finally {
+      this.entering = false;
+    }
+  }
+
+  private inRoom = "";
+  private async tryRoom(c: RoomClient): Promise<void> {
+    if (c.state.status === "ready") await c.leave();
     const code = this.room;
     const pseudo = this.pseudo || "invité";
     await c.join({ pseudo, code });
     if (c.state.status === "error" && c !== null && code === this.room) await c.create({ name: code, pseudo, code, listed: false, max: 32 }).catch(() => undefined);
-    if (code !== this.room || c !== this.client) return;
+    if (c !== this.client || !this.isConnected) return c.leaveNow();
+    if (c.state.status === "ready") this.inRoom = code;
+    if (code !== this.room) return this.room ? this.reenter(0) : void c.leave();
     if (c.state.status === "ready") this.tries = 0;
     else this.retryRoom();
   }
