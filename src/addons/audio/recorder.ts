@@ -78,6 +78,7 @@ export class SonicAudioRecorder extends LitElement {
     if (this.clock) clearInterval(this.clock);
     for (const u of this.unsubs) u();
     this.unsubs = [];
+    this.armed = null;
     this.take?.stop();
     this.take = null;
     this.unplug();
@@ -134,10 +135,28 @@ export class SonicAudioRecorder extends LitElement {
         if (!v || typeof v !== "object") return;
         const c = v as { recording?: unknown; target?: unknown };
         const rec = onOff(c.recording);
-        if (rec === true && !this.take) this.start(typeof c.target === "string" ? c.target : undefined);
-        if (rec === false) this.stop();
+        if (rec === true && !this.take) {
+          const target = typeof c.target === "string" ? c.target : undefined;
+          // Micro demandé au même clic : la prise part dès qu'il s'ouvre.
+          if (this.sourceReady() || !recorderSupported()) this.start(target);
+          else {
+            this.armed = { target };
+            this.patch({ status: "waiting-source", error: null });
+          }
+        }
+        if (rec === false) {
+          this.armed = null;
+          this.stop();
+        }
       }),
     );
+  }
+
+  /** Prise demandée par `control` avant que la source soit prête. */
+  private armed: { target?: string } | null = null;
+
+  private sourceReady(): boolean {
+    return !!this.resolveSource() && !!AudioEngine.get().context;
   }
 
   private resolveSource(): AudioNode | null {
@@ -185,7 +204,13 @@ export class SonicAudioRecorder extends LitElement {
       return;
     }
     if (this.state.status === "recording") return;
-    const ready = !!this.resolveSource() && !!AudioEngine.get().context;
+    const ready = this.sourceReady();
+    if (ready && this.armed) {
+      const { target } = this.armed;
+      this.armed = null;
+      this.start(target);
+      return;
+    }
     const status = !recorderSupported() ? "unsupported" : ready ? "ready" : "waiting-source";
     if (status !== this.state.status) this.patch({ status });
   }

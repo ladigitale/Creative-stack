@@ -149,6 +149,75 @@
           "type": "boolean"
         }
       }
+    },
+    {
+      "name": "sonic-cluster",
+      "description": "Range des lignes sans étiquettes (sons décrits, clients, mesures, vecteurs) : groupes, carte 2D où ce qui se ressemble est proche, cas isolés. data-provider ([{…}], {rows}, CSV ; nombres et tableaux de nombres), fields (colonnes et poids : timbre*3, brightness ; vide : toutes), id-field, keep (colonnes recopiées) ; out-data-provider [{id, x, y (0..1), group, outlier, isolated, …keep}] ; state-provider {status empty|running|done|error, error, count, stage, progress, fields, ignored, groupCount, groups [{group, count, x, y, mean, traits [{field, gap, mean}]}], isolated, quality, settings} ; point-from {x, y} ou input-from (ligne nouvelle) → near-provider {id, count (trigger), events [{sample: id}] pour sonic-sampler, group, distance, x, y, outlier, isolated, items} ; control compteurs {run, stop} (+ réglages) ; params {fields, groups (0 = auto), map umap|pca, neighbors, spread, isolation, seed, nearest, reach} (priorité attributs < control < params) ; 3000 lignes au plus",
+      "props": {
+        "data-provider": {
+          "type": "string"
+        },
+        "fields": {
+          "type": "string",
+          "description": "Colonnes et poids : timbre*3, brightness"
+        },
+        "id-field": {
+          "type": "string"
+        },
+        "keep": {
+          "type": "string"
+        },
+        "out-data-provider": {
+          "type": "string"
+        },
+        "state-provider": {
+          "type": "string"
+        },
+        "control": {
+          "type": "string"
+        },
+        "params": {
+          "type": "string"
+        },
+        "point-from": {
+          "type": "string",
+          "description": "DP {x, y} de la carte"
+        },
+        "input-from": {
+          "type": "string",
+          "description": "DP d'une ligne nouvelle à situer"
+        },
+        "near-provider": {
+          "type": "string"
+        },
+        "groups": {
+          "type": "number",
+          "description": "0 : automatique (8 au plus)"
+        },
+        "map": {
+          "type": "string",
+          "description": "umap | pca"
+        },
+        "neighbors": {
+          "type": "number"
+        },
+        "spread": {
+          "type": "number",
+          "description": "0 serré à 1 aéré"
+        },
+        "isolation": {
+          "type": "number"
+        },
+        "seed": {
+          "type": "number"
+        },
+        "nearest": {
+          "type": "number"
+        },
+        "reach": {
+          "type": "number"
+        }
+      }
     }
   ]
 }

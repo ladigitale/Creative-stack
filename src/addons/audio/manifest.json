@@ -715,6 +715,47 @@
       }
     },
     {
+      "name": "sonic-audio-describe",
+      "description": "Décrit des sons par des nombres comparables, après découpe éventuelle : source (DP séparés par des virgules : adresse, {url, name}, liste), slice none|onset|fixed, slice-s, threshold, max-sounds, add (garde les sons déjà reçus) ; out-data-provider [{id, name, url, start, end, duration, loudness, brightness, noise, tonal, pitch, attack, timbre [12]}] (pour sonic-cluster) ; samples-provider {id: {url, start, end}} (pour sonic-sampler samples-provider) ; control compteurs {undo, clear} (+ réglages) ; params {slice, sliceS, threshold, maxSounds} ; state-provider {status empty|loading|done|error, error, files, count, progress, settings}",
+      "props": {
+        "source": {
+          "type": "string"
+        },
+        "out-data-provider": {
+          "type": "string"
+        },
+        "samples-provider": {
+          "type": "string"
+        },
+        "state-provider": {
+          "type": "string"
+        },
+        "control": {
+          "type": "string"
+        },
+        "params": {
+          "type": "string"
+        },
+        "add": {
+          "type": "boolean"
+        },
+        "slice": {
+          "type": "string",
+          "description": "none | onset | fixed"
+        },
+        "slice-s": {
+          "type": "number"
+        },
+        "threshold": {
+          "type": "number",
+          "description": "Plus haut = moins de morceaux"
+        },
+        "max-sounds": {
+          "type": "number"
+        }
+      }
+    },
+    {
       "name": "sonic-audio-analyser",
       "description": "Analyse master ou #id : DP {status, error, rms, peak, db, bands[], centroidHz, onset, onsetCount, pitchHz, settings} + texture lisible par sonic-shader channel0='#id' (ligne 0 spectre, ligne 1 onde) ; DP params {bands, fft, smoothing, pitch, onsetThreshold, rate} en direct (analyseur reconfiguré sans couper le son). Analyse musicale à la demande, features=\"pitch onset tempo\" (rien de calculé sans) : pitch = {hz, note (\"A4\"), midi, cents, clarity} ou null (YIN) ; attack = {count, lastOnsetAt (ms, horloge performance.now), strength 0..1} (flux spectral, seuil = médiane mobile × onset-threshold) + action {type: \"audio:onset\", payload: {count, strength, at}} vers target ; tempo = {bpm (null au début, ~4 s d'écoute), confidence 0..1, beat (compteur), phase 0..1} (autocorrélation sur 8 s, 60..200 BPM) + action {type: \"audio:beat\", payload: {beat, bpm, confidence, at}} vers target ; state.features = liste active",
       "props": {

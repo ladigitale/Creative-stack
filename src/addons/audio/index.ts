@@ -14,6 +14,8 @@ export { readRack, toGraph, arrange } from "./modular/core";
 export { SonicSequencer, type SequencerState } from "./sequencer";
 export { SonicSampler, safeSampleUrl, type SamplerState, type SampleSpec } from "./sampler";
 export { SonicAudioAnalyser, estimatePitch, parseFeatures, type AnalyserState, type AnalyserFeature } from "./analyser";
+export { SonicAudioDescribe, DESCRIBE_PARAMS, readSources, type SoundRow, type DescribeState } from "./describe";
+export { describeSound, sliceSound, type SoundTraits, type Slice } from "./analysis/describe";
 export { yinPitch, hzToNote, type PitchInfo } from "./analysis/pitch";
 export { OnsetDetector, spectralFlux } from "./analysis/onset";
 export { estimateTempo, OnsetEnvelope, BeatClock, type TempoEstimate } from "./analysis/tempo";

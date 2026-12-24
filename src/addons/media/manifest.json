@@ -516,7 +516,10 @@
         },
         "container": {
           "type": "string",
-          "values": ["webm", "mp4"],
+          "values": [
+            "webm",
+            "mp4"
+          ],
           "description": "conteneur : webm (défaut, VP9 / VP8 + Opus) ou mp4 (H.264 + AAC, repli VP9 / Opus ; lisible sur iPhone, messageries et réseaux sociaux ; Mediabunny chargé au premier export) ; sans encodeur VP9 / VP8 (Safari), repli automatique en mp4 avec warning"
         },
         "filename": {
@@ -641,6 +644,10 @@
         },
         "out-data-provider": {
           "type": "string"
+        },
+        "multiple": {
+          "type": "boolean",
+          "description": "Plusieurs fichiers : ref-provider les reçoit l'un après l'autre"
         }
       }
     },

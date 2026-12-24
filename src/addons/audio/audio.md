@@ -19,6 +19,7 @@ Le moteur audio est **partagé** : un seul `AudioContext` par page (y compris av
 | `sonic-param` | Paramètre lu dans un DataProvider, ou exposé au preset |
 | `sonic-sequencer` | Horloge musicale : motifs en mini-notation joués sur des instruments, ou pas envoyés à un store |
 | `sonic-sampler` | Joue des samples (URL, enregistrement en DataProvider), par nom ou chromatiquement |
+| `sonic-audio-describe` | Découpe des sons et les décrit par des nombres (timbre, brillance, hauteur…) pour les ranger, les chercher, les jouer |
 | `sonic-audio-analyser` | Niveaux, bandes, attaques, hauteur (note), tempo en DataProvider + texture pour `sonic-shader` |
 | `sonic-mic` | Micro : source pour l'analyseur, un patch, un enregistreur (jamais vers les haut-parleurs sauf `monitor`) |
 | `sonic-audio-input` | Module de patch : entrée externe (micro, vidéo, sampler…) ; un patch sans voix devient une chaîne d'effets |
@@ -289,6 +290,19 @@ Une grille plus courte que la mesure ne se répète pas (`..x.` = une frappe au 
 - `control` (DP) `{ gain, choke, chromatic }` : prioritaire sur les attributs (clé retirée : retour à l'attribut). `gain` (0..4) s'applique en direct sans couper les voix ; `choke` remplace les groupes de l'attribut ; `chromatic` choisit le sample joué par `{ note }`.
 - Mêmes `events` / `trigger` / `output` que `sonic-patch`. État : `{ status, error, loaded, total, samples, empty, voices, played, errors, gain, choke, chromatic }` (`error` : première erreur ou `null`, liste complète dans `errors` ; `gain`, `choke`, `chromatic` : réglages effectifs) ; `empty` liste les samples `ref` encore vides (pad pas encore enregistré, sans bloquer `ready`). Les samples sont décodés avant même le premier geste ; une nouvelle prise écrite dans le `ref` remplace le son du pad.
 
+## Décrire des sons (`sonic-audio-describe`)
+
+```json
+{ "tagName": "sonic-audio-describe", "attributes": { "source": "depart, fichier", "add": true, "slice": "onset", "out-data-provider": "sons", "samples-provider": "morceaux", "state-provider": "analyse" } }
+{ "tagName": "sonic-sampler", "attributes": { "id": "joueur", "samples-provider": "morceaux" } }
+```
+
+- `source` : DataProviders séparés par des virgules (adresse, `{ url, name }` d'un fichier ouvert ou d'une prise, liste). `add` garde les sons déjà reçus.
+- `slice` : `none` (un son par fichier), `onset` (un par attaque, `threshold` 1,5 : plus haut = moins de morceaux), `fixed` (réguliers). `slice-s` : longueur (`fixed`) ou plafond (`onset`), 1 s. `max-sounds` 300 (1000 au plus).
+- Lignes : `{ id, name, url, start, end, duration, loudness (dB), brightness 0..1, noise 0..1, tonal 0..1, pitch (MIDI ou null), attack (s), timbre [12] }`, à donner à `sonic-cluster` (addon predict).
+- `samples-provider` : `{ id: { url, start, end } }`, à jouer par `{ "sample": id }`.
+- `control` : compteurs `undo` (dernier fichier), `clear`, et les réglages ; `params` : `{ slice, sliceS, threshold, maxSounds }`.
+
 ## Analyseur (`sonic-audio-analyser`)
 
 ```json
@@ -371,7 +385,7 @@ Dans une liste (un lecteur par message) : `{"tagName": "sonic-audio-player", "at
 ```
 
 - `source` : `#mic` (défaut), `#id` d'une source audio (patch, sampler, vidéo `audio-out`) ou `master` (tout ce qu'on entend).
-- Pilotage : DP `control` `{ recording: true | false, target: "takes.A" }`. Passer `recording` à `true` démarre une prise, `false` l'arrête ; `max-s` (30) l'arrête de lui-même. Chaque prise est écrite dans `target` (sinon `take-provider`).
+- Pilotage : DP `control` `{ recording: true | false, target: "takes.A" }`. Passer `recording` à `true` démarre une prise (dès que la source est prête : `sonic-mic control` peut lire le même DP avec `active`, un seul bouton suffit), `false` l'arrête ; `max-s` (30) l'arrête de lui-même. Chaque prise est écrite dans `target` (sinon `take-provider`).
 - Prise = SonicMediaRef `{ url, mime, durS, size }` (WebM/Opus, ou MP4 sur Safari) : rejouable par `sonic-sampler` (`{"A": {"ref": "takes.A"}}`), téléchargeable avec `sonic-media-download source="recState.last"`.
 - `max-takes` (8) : prises gardées en mémoire, les plus anciennes sont libérées.
 - État (`<id>State`) : `{ status: idle | waiting-source | ready | recording | error | unsupported, error, recording, elapsedS, last, takes }`.
