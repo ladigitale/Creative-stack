@@ -44,12 +44,16 @@ export class SonicP2p extends LitElement {
   @property({ type: String }) share = "";
   @property({ type: Number }) rate = 20;
   @property({ type: String }) control = "";
+  /** Code d'un salon permanent : y entre, ou le crée s'il n'existe pas ; y revient seul s'il ferme. Vide : le quitte. */
+  @property({ type: String }) room = "";
   @property({ type: String }) store = "";
   @property({ type: String, attribute: "message-action" }) messageAction = "";
   @property({ type: String, attribute: "out-data-provider" }) outDataProvider = "";
   @property({ type: String, attribute: "peers-data-provider" }) peersDataProvider = "";
 
   private client: RoomClient | null = null;
+  private again: ReturnType<typeof setTimeout> | null = null;
+  private tries = 0;
   private offs: (() => void)[] = [];
   private unsubShare: (() => void) | null = null;
   private unsubControl: (() => void) | null = null;
@@ -64,6 +68,8 @@ export class SonicP2p extends LitElement {
 
   connectedCallback(): void {
     super.connectedCallback();
+    globalThis.addEventListener?.("pagehide", this.onHide);
+    globalThis.addEventListener?.("pageshow", this.onShow);
     this.publishState();
     this.publishPeers();
   }
@@ -72,6 +78,10 @@ export class SonicP2p extends LitElement {
     this.unsubShare?.();
     this.unsubControl?.();
     this.unsubShare = this.unsubControl = null;
+    globalThis.removeEventListener?.("pagehide", this.onHide);
+    globalThis.removeEventListener?.("pageshow", this.onShow);
+    if (this.again) clearTimeout(this.again);
+    this.again = null;
     this.offs.forEach((o) => o());
     this.offs = [];
     if (this.sendTimer) clearTimeout(this.sendTimer);
@@ -83,6 +93,11 @@ export class SonicP2p extends LitElement {
 
   protected updated(changed: Map<string | number | symbol, unknown>): void {
     if (changed.has("api") || changed.has("artifact") || changed.has("linkToken")) this.resetClient();
+    if (changed.has("room") || (this.room && (changed.has("api") || changed.has("artifact") || changed.has("linkToken")))) {
+      this.tries = 0;
+      if (this.room) this.reenter(0);
+      else if (changed.get("room")) void this.run({ n: 0, type: "leave" } as Command);
+    }
     if (changed.has("share")) {
       this.unsubShare?.();
       this.unsubShare = this.share ? listenDp(this.share, (v) => this.queueShare(v)) : null;
@@ -101,6 +116,38 @@ export class SonicP2p extends LitElement {
           })
         : null;
     }
+  }
+
+  /** Page quittée : libère la place tout de suite (sinon le salon garde un membre fantôme plusieurs minutes). */
+  private onHide = (): void => {
+    if (this.room) this.client?.leaveNow();
+  };
+  private onShow = (e: PageTransitionEvent): void => {
+    if (this.room && e.persisted) this.reenter(0);
+  };
+
+  private reenter(delay: number): void {
+    if (this.again) clearTimeout(this.again);
+    this.again = setTimeout(() => {
+      this.again = null;
+      void this.enterRoom();
+    }, delay);
+  }
+
+  private async enterRoom(): Promise<void> {
+    const c = this.room && this.isConnected ? this.ensureClient() : null;
+    if (!c) return;
+    const code = this.room;
+    const pseudo = this.pseudo || "invité";
+    await c.join({ pseudo, code });
+    if (c.state.status === "error" && c !== null && code === this.room) await c.create({ name: code, pseudo, code, listed: false, max: 32 }).catch(() => undefined);
+    if (code !== this.room || c !== this.client) return;
+    if (c.state.status === "ready") this.tries = 0;
+    else this.retryRoom();
+  }
+
+  private retryRoom(): void {
+    if (this.room && !this.again) this.reenter(Math.min(30_000, 1000 * 2 ** this.tries++) * (0.75 + Math.random() * 0.5));
   }
 
   getState(): P2pState {
@@ -177,6 +224,7 @@ export class SonicP2p extends LitElement {
       c.onState((s) => {
         if (s.status !== "ready") this.peers = {};
         else this.prunePeers(s);
+        if (s.status === "closed" || s.status === "kicked") this.retryRoom();
         this.publishState();
         this.publishPeers();
       }),
@@ -221,6 +269,7 @@ export class SonicP2p extends LitElement {
   /** Valeur locale à partager : au plus `rate` envois par seconde, la plus récente gagne. */
   private queueShare(v: unknown): void {
     if (this.client?.state.status !== "ready") return;
+    if (this.room && this.client.state.members.length < 2) return; // seul dans un salon permanent : rien à envoyer
     this.pendingShare = { v };
     if (this.sendTimer) return;
     const gap = 1000 / Math.max(1, Math.min(60, this.rate));

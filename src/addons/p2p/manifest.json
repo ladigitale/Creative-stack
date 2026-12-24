@@ -17,6 +17,7 @@
         "artifact": { "type": "string" },
         "link-token": { "type": "string" },
         "pseudo": { "type": "string" },
+        "room": { "type": "string", "description": "Code (3 à 24 lettres ou chiffres) d'un salon permanent : y entre ou le crée, y revient seul après une coupure ; vide = le quitte" },
         "share": { "type": "string" },
         "rate": { "type": "number" },
         "control": { "type": "string" },

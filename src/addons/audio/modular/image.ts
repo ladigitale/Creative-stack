@@ -51,10 +51,10 @@ export const IMAGE_GLSL: Record<string, string> = {
 const HEAD = `#version 300 es
 precision highp float;
 in vec2 u;out vec4 O;
-uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px;
+uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px;uniform float zm;
 const float TAU=6.2831853;
-#define p ((u-.5)*vec2(px.x/px.y,1.))
-vec2 uv(vec2 q){return q*vec2(px.y/px.x,1.)+.5;}
+#define p ((u-.5)*vec2(px.x/px.y,1.)*zm)
+vec2 uv(vec2 q){return q*vec2(px.y/px.x,1.)/zm+.5;}
 vec2 turn(vec2 q,float a){float s=sin(a),d=cos(a);return vec2(d*q.x-s*q.y,s*q.x+d*q.y);}
 vec3 A(vec2 q){return texture(tA,q).rgb;}vec3 B(vec2 q){return texture(tB,q).rgb;}vec3 C(vec2 q){return texture(tC,q).rgb;}
 vec3 self(vec2 q){return texture(tS,q).rgb;}
@@ -79,7 +79,7 @@ vec3 hsv(float h,float s,float v){return v*mix(vec3(1.),clamp(abs(fract(h+vec3(0
 const LIB_HEAD = `#version 300 es
 precision highp float;precision highp int;
 in vec2 u;out vec4 O;
-uniform sampler2D tA,tB,tC,tS;uniform float K_[4],C_[4],H_[4],tm,fr;uniform vec2 px;
+uniform sampler2D tA,tB,tC,tS;uniform float K_[4],C_[4],H_[4],tm,fr;uniform vec2 px;uniform float zm;
 #define P0 K_[0]
 #define P1 K_[1]
 #define P2 K_[2]
@@ -90,7 +90,7 @@ uniform sampler2D tA,tB,tC,tS;uniform float K_[4],C_[4],H_[4],tm,fr;uniform vec2
 #define T3 (H_[3]+C_[1])
 #define N vec3(0.)
 #define TAU 6.2831853
-vec2 to(vec2 p){return p*vec2(px.y/px.x,1.)+.5;}
+vec2 to(vec2 p){return p*vec2(px.y/px.x,1.)/zm+.5;}
 vec3 A(vec2 p){return texture(tA,to(p)).rgb;}
 vec3 B(vec2 p){return texture(tB,to(p)).rgb;}
 vec3 prev(vec2 p){vec2 q=to(p),b=step(vec2(0.),q)*step(q,vec2(1.));return texture(tS,q).rgb*b.x*b.y;}
@@ -135,7 +135,7 @@ export function fragment(type: string): string {
   };
   need(call);
   const body = Object.keys(LIB).filter((n) => used.has(n)).map((n) => LIB[n]).join("\n");
-  return `${LIB_HEAD}${body}\nvoid main(){vec2 p=(u-.5)*vec2(px.x/px.y,1.);float q=C_[0]*.5;O=vec4(clamp(${call},0.,1.),1.);}`;
+  return `${LIB_HEAD}${body}\nvoid main(){vec2 p=(u-.5)*vec2(px.x/px.y,1.)*zm;float q=C_[0]*.5;O=vec4(clamp(${call},0.,1.),1.);}`;
 }
 
 /** Position d'un aiguillage pour une tension donnée ; `last` : la précédente. */
@@ -165,7 +165,7 @@ export type ImageNode = {
 
 type Side = { tex: WebGLTexture; fbo: WebGLFramebuffer };
 /** Image d'un module ; `sides` en a deux s'il relit son image précédente. */
-type Target = { sides: Side[]; at: number };
+type Target = { sides: Side[]; at: number; deep: boolean };
 /** Ce qu'un module garde d'une image à l'autre, même sans être calculé. */
 type State = { type: string; cv: Float32Array; phase: number; turns: Float32Array; at: number };
 type Program = { prog: WebGLProgram; frag: WebGLShader; loc: Record<string, WebGLUniformLocation | null> | null };
@@ -180,6 +180,8 @@ export class ImageRack {
   private readonly deep: boolean;
   private readonly later: { COMPLETION_STATUS_KHR: number } | null;
   private clock = 0;
+  /** Recul du cadre : au-delà de 1, plus de motif visible. */
+  framing = 1;
   private turn = 0;
   private steps = 0;
   private black: WebGLTexture;
@@ -228,9 +230,22 @@ export class ImageRack {
   /** Taille des images ; les textures sont recréées. */
   resize(w: number, h: number): void {
     if (w === this.width && h === this.height) return;
+    const gl = this.gl;
+    const [ow, oh] = [this.width, this.height];
     this.width = w;
     this.height = h;
-    for (const id of [...this.targets.keys()]) this.drop(id);
+    // les images en cours sont reprises à la nouvelle taille : traînées et mémoires ne s'éteignent pas
+    for (const t of this.targets.values())
+      t.sides = t.sides.map((old) => {
+        const side = this.side(t.deep);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, old.fbo);
+        gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, side.fbo);
+        gl.blitFramebuffer(0, 0, ow, oh, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+        gl.deleteTexture(old.tex);
+        gl.deleteFramebuffer(old.fbo);
+        return side;
+      });
+    gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
   private side(deep: boolean): Side {
@@ -247,7 +262,7 @@ export class ImageRack {
     }
     if (!t) {
       const deep = twice && this.deep;
-      t = { sides: Array.from({ length: twice ? 2 : 1 }, () => this.side(deep)), at: 0 };
+      t = { sides: Array.from({ length: twice ? 2 : 1 }, () => this.side(deep)), at: 0, deep };
       this.targets.set(id, t);
     }
     return t;
@@ -287,7 +302,7 @@ export class ImageRack {
       return null;
     }
     p.loc = {};
-    for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
+    for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px", "zm"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
     return p;
   }
 
@@ -365,6 +380,7 @@ export class ImageRack {
       gl.uniform1f(pr.loc.fr, Math.min(6, Math.max(1, dt * 60)));
       gl.uniform1i(pr.loc.mask, n.mask);
       gl.uniform2f(pr.loc.px, this.width, this.height);
+      gl.uniform1f(pr.loc.zm, this.framing);
       gl.bindFramebuffer(gl.FRAMEBUFFER, t.sides[next].fbo);
       gl.viewport(0, 0, this.width, this.height);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
@@ -415,6 +431,7 @@ export class ImageRack {
     gl.useProgram(pr.prog);
     this.bind(pr, "tA", 0, this.image(id));
     gl.uniform2f(pr.loc.px, 8, 8);
+    gl.uniform1f(pr.loc.zm, 1);
     gl.uniform1fv(pr.loc.k, [0.5, 0, 0, 0]);
     gl.uniform1fv(pr.loc.c, [0, 0, 0, 0]);
     gl.drawArrays(gl.TRIANGLES, 0, 3);

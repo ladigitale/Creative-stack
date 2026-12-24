@@ -135,6 +135,15 @@ export class RoomClient {
     this.setState(emptyState());
   }
 
+  /** Départ pendant la fermeture de la page : la requête survit à la page. */
+  leaveNow(): void {
+    const { room, me } = this.state;
+    if (room && me)
+      void this.f(this.url(`/${room.id}/leave`), { method: "POST", keepalive: true, headers: { "Content-Type": "application/json" }, body: JSON.stringify({ memberId: me.id, key: this.key }) }).catch(() => undefined);
+    this.leaveLocal();
+    this.setState(emptyState());
+  }
+
   /** Arrête les connexions locales (sans prévenir le serveur : il purge les inactifs). */
   close(): void {
     this.leaveLocal();

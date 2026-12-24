@@ -1021,7 +1021,15 @@
       "props": {
         "rack": {
           "type": "string",
-          "description": "DP du patch {modules:[{id,type,p:{potard:valeur}}], cables:[{from:\"id.sortie\",to:\"id.entrée\"}], playing, selected} ; une entrée = un câble"
+          "description": "DP du patch {modules:[{id,type,p:{potard:valeur}}], cables:[{from:\"id.sortie\",to:\"id.entrée\"}], playing, selected, macros:[{v,auto,midi,on:[{m,t,k,a,b,s,c}]}]} ; une entrée = un câble ; macros : voir sonic-modular-macros"
+        },
+        "cast": {
+          "type": "string",
+          "description": "DP où publier le circuit d'image et les tensions (~20 fois par seconde), à donner au share d'un sonic-p2p pour un autre écran"
+        },
+        "remote": {
+          "type": "string",
+          "description": "DP <id>Peers d'un sonic-p2p : rejoue les images d'un autre sonic-modular (cast), sans son ; rack ignoré"
         },
         "output": {
           "type": "string",
@@ -1060,6 +1068,28 @@
       }
     },
     {
+      "name": "sonic-modular-macros",
+      "description": "Macros du synthé modulaire : 8 à 16 potards qui règlent chacun jusqu'à 12 potards du rack, avec minimum, maximum et courbe (forme, pente) par réglage ; suivent un contrôle MIDI appris (CC, note, bend, pression). Sans réglage choisi, une macro prend d'elle-même les potards utiles du patch (filtre, espace, couleur…). Envoie macros (liste complète) à un store",
+      "props": {
+        "engine": {
+          "type": "string",
+          "description": "#id du sonic-modular"
+        },
+        "midi": {
+          "type": "string",
+          "description": "#id du sonic-midi (document : capabilities midi) ; absent = pas de MIDI"
+        },
+        "target": {
+          "type": "string",
+          "description": "Store qui reçoit {type: macros, payload: liste} à ranger dans rack.macros"
+        },
+        "notice-provider": {
+          "type": "string",
+          "description": "DP où écrire les messages {text, status, n} (sonic-notify watch)"
+        }
+      }
+    },
+    {
       "name": "sonic-modular-screen",
       "description": "Écran du synthé modulaire : calcule les modules d'image du rack (rayures, nuages, zoom, écho, couleur…), commandés par les mêmes tensions que le son, et affiche le module SCREEN ; à dimensionner en CSS",
       "props": {
@@ -1069,7 +1099,7 @@
         },
         "max-size": {
           "type": "number",
-          "description": "Hauteur maximale de calcul en px (540), baissée seule si l'appareil est lent"
+          "description": "Hauteur maximale de calcul en px (1080) ; la définition baisse et remonte seule selon l'appareil"
         }
       }
     }

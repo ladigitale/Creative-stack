@@ -208,3 +208,31 @@ describe("sonic-p2p", () => {
     expect((get("badState") as P2pState).error).toMatch(/artifact/);
   });
 });
+
+describe("sonic-p2p room", () => {
+  it("salon permanent : absent → créé, fermé → rouvert ; seul, rien n'est diffusé", async () => {
+    let open = false;
+    const join = (code: string) => ({ room: { id: "r9", name: code, access: "open", hasCode: true, members: 1, max: 32, full: false }, member: { id: "m1", pseudo: "p", host: true, key: "k" }, members: [{ id: "m1", pseudo: "p", host: true }], status: "active", mercure: { hubUrl: "http://hub/x", token: "t", expiresIn: 300, topics: { member: "m", data: "d" } } });
+    const { f, calls } = fakeServer({
+      "POST /join": (b) => (open ? { json: join(b.code) } : { status: 404, json: { detail: "inconnu" } }),
+      "POST ": (b) => ((open = true), { json: join(b.code) }),
+      "POST hub": () => ({ json: {} }),
+    });
+    const [of, oe] = [globalThis.fetch, (globalThis as any).EventSource];
+    globalThis.fetch = f;
+    (globalThis as any).EventSource = FakeES;
+    const el = document.createElement("sonic-p2p") as SonicP2p;
+    for (const [k, v] of Object.entries({ id: "perm", artifact: "mon-jeu", api: "http://api", room: "bakodu", share: "permShare" })) el.setAttribute(k, v);
+    document.body.append(el);
+    const wait = async (g: () => boolean) => { for (let i = 0; i < 300 && !g(); i++) await new Promise((r) => setTimeout(r, 10)); expect(g()).toBe(true); };
+    await wait(() => el.getState().status === "ready");
+    expect(calls.map((c) => c.url.split("/rooms")[1])).toEqual(["/join", ""]);
+    FakeES.all.at(-1)!.push({ type: "closed" });
+    await wait(() => el.getState().status !== "ready");
+    await wait(() => el.getState().status === "ready");
+    expect(calls.filter((c) => c.url.startsWith("http://hub"))).toHaveLength(0);
+    el.remove();
+    globalThis.fetch = of;
+    (globalThis as any).EventSource = oe;
+  });
+});
