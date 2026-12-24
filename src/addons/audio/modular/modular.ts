@@ -98,6 +98,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     super.connectedCallback();
     this.bind();
     this.startCast();
+    // sur téléphone, une réserve de son plus grande absorbe les pointes de calcul
+    if (!this.remote && globalThis.matchMedia?.("(pointer: coarse)").matches) AudioEngine.get().latencyHint = "playback";
     this.unsubscribe = AudioEngine.get().onChange(() => this.ensure());
     this.ensure();
   }
@@ -492,20 +494,22 @@ export class SonicModular extends LitElement implements SonicAudioSource {
    * Un processeur en retard sur le temps réel peut ne plus lire ses messages et jouer l'ancien circuit sans fin.
    * Sans accusé de réception après deux secondes de son, il est remplacé par un neuf qui démarre sur le circuit voulu.
    */
-  private expect(): void {
+  private expect(again = false): void {
     if (this.watch) clearTimeout(this.watch);
     const ac = this.node?.context;
     const from = ac?.currentTime ?? 0;
     this.watch = setTimeout(() => {
       this.watch = null;
       if (!this.node || this.heard === this.sent) return;
-      const running = ac?.state === "running" && ac.currentTime > from + 0.5;
+      const running = ac?.state === "running" && ac.currentTime > from + (again ? 0.1 : 0.5);
       if (!running || !this.patch.playing) return this.patch.playing ? this.expect() : undefined;
+      // page figée par un gros travail : la réponse attend peut-être derrière ce minuteur, on lui laisse un tour
+      if (!again) return this.expect(true);
       if (this.restarts >= 5) return;
       this.restarts++;
       this.drop();
       this.ensure();
-    }, 2000);
+    }, again ? 600 : 2000);
   }
 
   private connectOutput(): void {
