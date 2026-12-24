@@ -995,6 +995,17 @@ const MODULAR = {
     o[3] = (m.a >> 3) & 1;
   },
   clock(m, i, q, o, sr) {
+    const L = m.io.link;
+    if (L.on && L.seen) {
+      // horloge MIDI suivie : même position que l'autre machine, arrêtée avec elle
+      const at = L.ph + m.k++ * L.step;
+      if (up(m, 0, i[0])) m.e = at;
+      const x = at - (m.e > at ? (m.e = 0) : m.e);
+      const h = L.run && x >= 0;
+      m.ph = h ? x % 4 : 0;
+      for (let k = 0; k < 4; k++) o[k] = h && (k ? (x * (1 << (k - 1))) % 1 : x % 4) < 0.5 ? 1 : 0;
+      return;
+    }
     if (up(m, 0, i[0])) m.ph = 0;
     const x = m.ph;
     o[0] = x % 4 < 0.5 ? 1 : 0;
@@ -1523,6 +1534,133 @@ const MODULAR = {
     // valeurs mesurées sur l'image, reçues par "sense" et lissées
     for (let k = 0; k < 4; k++) o[k] = q[k];
   },
+  // --- monde extérieur : MIDI et entrées audio (potards lus dans m.p : sans lissage) ---
+  ain(m, i, q, o) {
+    const c = m.io.in;
+    const k = m.k++;
+    const n = Math.round(m.p[1]) * 2;
+    const l = c && c[n];
+    const r = c && (c[n + 1] || (n ? null : l));
+    o[0] = l ? l[k] * q[0] : 0;
+    o[1] = r ? r[k] * q[0] : 0;
+  },
+  nin(m, i, q, o) {
+    // m.a hauteur, m.b porte, m.d vélocité, m.n impulsion : posés par noteIn
+    o[0] = m.a;
+    o[1] = m.b;
+    o[2] = m.d;
+    o[3] = m.n > 0 ? (m.n--, 1) : 0;
+  },
+  cin(m, i, q, o, sr) {
+    m.b += (m.a - m.b) * coef(m, 0, 0.004, sr);
+    o[0] = m.b;
+  },
+  bin(m, i, q, o, sr) {
+    const c = coef(m, 0, 0.004, sr);
+    const l = m.l || (m.l = [0, 0, 0]);
+    for (let k = 0; k < 3; k++) o[k] += (l[k] - o[k]) * c;
+  },
+  kin(m, i, q, o, sr) {
+    const L = m.io.link;
+    const x = L.ph + m.k++ * L.step;
+    const h = L.run && x >= 0;
+    o[0] = h && x % 1 < 0.5 ? 1 : 0;
+    o[1] = h && (x * 4) % 1 < 0.5 ? 1 : 0;
+    o[2] = h ? 1 : 0;
+    if (m.a !== L.starts) {
+      m.a = L.starts;
+      m.n = pulse(sr);
+    }
+    o[3] = m.n > 0 ? (m.n--, 1) : 0;
+  },
+  nout(m, i, q, o, sr) {
+    // m.a note tenue + 1 (0 = aucune), m.n attente avant lecture : la hauteur arrive parfois juste après la porte
+    const gate = hi(m, 0, i[1]);
+    if (gate && !m.b) m.n = (sr * 0.001) | 0;
+    else if (!gate && m.b && m.a) {
+      emit(m, 0, m.e, m.a - 1);
+      m.a = 0;
+    }
+    if (gate || m.b) {
+      const want = clamp(Math.round(m.p[2] + i[0] * 12), 0, 127) + 1;
+      if (gate && m.n > 0) m.n--;
+      else if (gate && want !== m.a) {
+        // porte tenue, hauteur changée : la nouvelle note attend 6 ms de calme (pas de rafale pendant un glissement)
+        if (want !== m.d) {
+          m.d = want;
+          m.k = m.a ? (sr * 0.006) | 0 : 0;
+        }
+        if (m.k > 0) m.k--;
+        else {
+          const ch = Math.round(m.p[1]);
+          emit(m, 1, ch, want - 1, clamp(m.p[3] * (m.c & 4 ? i[2] : 1), 0.008, 1));
+          if (m.a) emit(m, 0, m.e, m.a - 1);
+          m.a = want;
+          m.e = ch;
+        }
+      } else m.d = want;
+    }
+    m.b = gate;
+    o[0] = gate;
+  },
+  cout(m, i, q, o, sr) {
+    // au plus une valeur toutes les 8 ms, et seulement si elle change
+    const x = m.p[7] > 0.5 ? (i[0] + 1) / 2 : i[0];
+    o[0] = i[0];
+    if (m.n > 0) return void m.n--;
+    if (!(m.c & 1) || m.fading) return;
+    const v = m.p[5] + (m.p[6] - m.p[5]) * clamp(x, 0, 1);
+    const nrpn = m.p[2] >= 0;
+    const w = nrpn ? Math.round(v * 128) : Math.round(v);
+    const to = m.p[3] * 65536 + m.p[4] * 256 + m.p[2] + 1;
+    if (m.a === w + 1 && m.b === to) return;
+    m.a = w + 1;
+    m.b = to;
+    m.n = (sr * 0.008) | 0;
+    emit(m, nrpn ? 3 : 2, m.p[3], m.p[4], w, m.p[2]);
+  },
+  bout(m, i, q, o, sr) {
+    o[0] = i[0];
+    if (m.n > 0) return void m.n--;
+    if (m.fading) return;
+    const b = Math.round(clamp(i[0], -1, 1) * 1024);
+    const p = Math.round(clamp(i[1], 0, 1) * 127);
+    if (m.c & 1 && m.a !== b) emit(m, 4, m.p[0], (m.a = b) / 1024);
+    if (m.c & 2 && m.b !== p) emit(m, 5, m.p[0], (m.b = p) / 127);
+    m.n = (sr * 0.008) | 0;
+  },
+  pout(m, i, q, o) {
+    o[0] = i[0];
+    if (up(m, 0, i[0])) emit(m, 6, m.p[0], clamp(Math.round(m.p[1] + i[1] * 16), 0, 127));
+  },
+  kout(m, i, q, o, sr) {
+    // m.d échantillons depuis la dernière impulsion, m.e période, m.a rang de l'impulsion, m.b horloge partie.
+    // Les tops de la période à venir partent d'avance, datés : ils restent réguliers même si l'appareil a du retard.
+    const per = [24, 12, 6][Math.round(m.p[0])];
+    const rst = up(m, 1, i[1]);
+    if (rst) m.a = -1;
+    m.d++;
+    if (up(m, 0, i[0])) {
+      m.a++;
+      m.e = m.w ? m.d : 0;
+      m.d = 0;
+      m.w = 1;
+      if (m.e) {
+        // départ sur un premier temps : l'autre machine commence sa mesure avec la nôtre
+        const bar = (m.a + 1) % (96 / per) === 0;
+        if (!m.b && bar) {
+          m.b = 1;
+          emit(m, 7, m.e - sr * 0.001);
+        }
+        if (m.b) for (let k = 0; k < per; k++) emit(m, 8, m.e * (1 + k / per));
+      }
+    } else if (m.w && m.d > Math.max(m.e * 2.5, sr * 0.1) && (m.e || m.d > sr * 4)) {
+      if (m.b) emit(m, 9, 0);
+      m.w = m.b = m.e = 0;
+      m.a = -1;
+    }
+    o[0] = m.g[0];
+  },
   out(m, i, q, o) {
     const l = i[0] * q[0];
     const r = m.c & 2 ? i[1] * q[0] : l;
@@ -1535,18 +1673,92 @@ const MODULAR = {
   },
 };
 
+/** Modules qui comptent leurs échantillons dans le bloc, ou qui reçoivent du MIDI. */
+const COUNTED = new Set(["ain", "clock", "kin"]);
+/** Message vers l'extérieur : 0 note finie, 1 note, 2 CC, 3 NRPN, 4 bend, 5 pression, 6 programme, 7 départ, 8 top, 9 arrêt. */
+function emit(m, kind, a, b = 0, c = 0, d = 0) {
+  if (m.io.out && m.io.out.length < 512) m.io.out.push([kind, m.id, m.io.at, a, b, c, d]);
+}
+/** Oublie ce qui sonnait : le fil principal relâche lui-même notes et horloge. */
+function quiet(m) {
+  if (m.t === "nout") m.a = m.b = m.g[0] = 0;
+  else if (m.t === "cout" || m.t === "bout") m.a = m.b = m.t === "cout" ? 0 : NaN;
+  else if (m.t === "kout") {
+    m.b = m.w = m.e = 0;
+    m.a = -1;
+  }
+}
+/** Note reçue par NOTE IN : `of` voix jouées à tour de rôle, le module rend la voix `v` ; à une voix, la dernière note tenue gagne. */
+function noteIn(m, on, note, vel) {
+  const of = Math.max(m.p[1], m.p[2]);
+  const V = m.l || (m.l = []);
+  const say = (e, hit) => {
+    m.a = (e.note - 60) / 12;
+    m.d = e.vel;
+    m.b = 1;
+    if (hit) m.n = pulse(sampleRate);
+  };
+  m.w++;
+  if (of <= 1) {
+    const at = V.findIndex((e) => e.note === note);
+    if (at >= 0) V.splice(at, 1);
+    if (on) {
+      V.push({ note, vel });
+      if (V.length > 16) V.shift();
+    }
+    if (V.length) say(V[V.length - 1], on);
+    else m.b = 0;
+    return;
+  }
+  while (V.length < of) V.push({ note: -1, vel: 0, on: false, at: 0 });
+  const voices = V.slice(0, of);
+  if (on) {
+    const free = voices.filter((e) => !e.on);
+    const e = voices.find((x) => x.on && x.note === note) || (free.length ? free : voices).reduce((x, y) => (y.at < x.at ? y : x));
+    Object.assign(e, { note, vel, on: true, at: m.w });
+    if (V.indexOf(e) === m.p[1] - 1) say(e, true);
+  } else {
+    const e = voices.find((x) => x.on && x.note === note);
+    if (!e) return;
+    e.on = false;
+    e.at = m.w;
+    if (V.indexOf(e) === m.p[1] - 1) m.b = 0;
+  }
+}
+/** Message MIDI reçu : `kind` 0 note finie, 1 note, 2 CC, 3 bend, 4 pression, 5 tout arrêter ; valeurs 0..1 (bend -1..1). */
+function midiIn(m, kind, ch, a, b) {
+  if (m.t !== "nin" && m.t !== "cin" && m.t !== "bin") return;
+  if (m.p[0] && m.p[0] !== ch) return;
+  if (m.t === "nin") {
+    if (kind < 2) noteIn(m, kind === 1, a, b);
+    else if (kind === 5) {
+      m.l = null;
+      m.b = 0;
+    }
+  } else if (m.t === "cin") {
+    if (kind === 2 && a === m.p[1]) m.a = b;
+  } else {
+    const l = m.l || (m.l = [0, 0, 0]);
+    if (kind === 3) l[0] = b;
+    else if (kind === 4) l[1] = b;
+    else if (kind === 2 && a === 1) l[2] = b;
+  }
+}
+
 /** Échantillons calculés d'affilée par module ; une boucle de câbles repasse à un par un. */
 const BLOCK = 16;
 
-function newModule(id, t) {
-  return {
-    id, t, f: MODULAR[t], c: 0,
+function newModule(id, t, io) {
+  const m = {
+    id, t, io, f: MODULAR[t], c: 0,
     i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(4), y: new Float64Array(4 * BLOCK), outs: 0, lag: new Uint8Array(8), at: 0, group: 0,
     src: new Array(8).fill(null), so: new Uint8Array(8), sg: new Float64Array(8), nsrc: new Array(8).fill(null), nso: new Uint8Array(8), nin: 0, from: new Array(8).fill(NONE), fading: true, turning: true,
     g: new Uint8Array(4), kx: new Float64Array(4).fill(NaN), ky: new Float64Array(4),
     ph: 0, a: t === "div" || t === "count" || t === "seq" || t === "euclid" || t === "sseq" || t === "slfo" ? -1 : 0, b: 0, d: 0, e: 0, n: 0, k: 0, w: 0, buf: null, l: null,
     v: 0, fast: new Float32Array(SCOPE), slow: new Float32Array(SCOPE), sw: 0, sm: 0, pk: 0, fw: 0, x: 0, last: 0, want: null, dc: 0, isFast: false,
   };
+  quiet(m);
+  return m;
 }
 
 class CsModular extends AudioWorkletProcessor {
@@ -1560,6 +1772,8 @@ class CsModular extends AudioWorkletProcessor {
     this.tick = 0;
     this.seq = 0;
     this.groups = [];
+    this.counted = [];
+    this.io = { in: null, out: [], link: { on: false, seen: false, run: false, starts: 0, beat: 0, at: 0, bpm: 120, ph: 0, step: 0 } };
     this.port.onmessage = (e) => this.receive(e.data);
     const first = options && options.processorOptions && options.processorOptions.graph;
     if (first) this.receive(first);
@@ -1567,7 +1781,13 @@ class CsModular extends AudioWorkletProcessor {
 
   receive(d) {
     if (d === "stop") this.alive = false;
-    else if (d.k === "play") this.play = !!d.v;
+    else if (d.k === "play") {
+      if (this.play !== !!d.v) this.mods.forEach(quiet);
+      this.play = !!d.v;
+      // le son s'éteint en fondu : rien ne part vers l'extérieur pendant ce temps
+      this.io.out = this.play ? this.io.out || [] : null;
+    } else if (d.k === "midi") for (const m of this.mods) midiIn(m, ...d.e);
+    else if (d.k === "link") Object.assign(this.io.link, d.v);
     else if (d.k === "param") {
       const m = this.byId.get(d.id);
       if (m && d.i < 12 && Number.isFinite(d.v)) {
@@ -1590,7 +1810,7 @@ class CsModular extends AudioWorkletProcessor {
       if (!Object.prototype.hasOwnProperty.call(MODULAR, s.t)) continue;
       const old = this.byId.get(s.id);
       const keep = old && old.t === s.t;
-      const m = keep ? old : newModule(s.id, s.t);
+      const m = keep ? old : newModule(s.id, s.t, this.io);
       s.p.forEach((v, k) => {
         m.p[k] = v;
         if (!keep) m.q[k] = v;
@@ -1656,6 +1876,7 @@ class CsModular extends AudioWorkletProcessor {
     for (const m of mods) if (!seen.has(m)) visit(m);
     this.groups = groups;
     this.mods = groups.flat();
+    this.counted = this.mods.filter((m) => COUNTED.has(m.t));
     this.mods.forEach((m, j) => (m.at = j));
     groups.forEach((g, j) => g.forEach((m) => (m.group = j)));
     for (const m of mods) {
@@ -1688,8 +1909,26 @@ class CsModular extends AudioWorkletProcessor {
     }
   }
 
+  /** Horloge reçue : position au début du bloc, rapprochée en douceur de celle annoncée (les messages arrivent avec un peu de gigue). */
+  follow(n) {
+    const k = this.io.link;
+    if (!k.run) return void (k.step = 0);
+    const inc = k.bpm / 60 / sampleRate;
+    k.ph += k.step * n;
+    const want = k.beat + ((currentTime - k.at) * k.bpm) / 60;
+    const gap = want - k.ph;
+    if (k.fresh || Math.abs(gap) > 0.2) {
+      k.ph = want;
+      k.step = inc;
+      k.fresh = false;
+    } else k.step = Math.max(0, inc + gap / (0.15 * sampleRate));
+  }
+
   process(inputs, outputs) {
     const out = outputs[0];
+    this.io.in = inputs[0] && inputs[0].length ? inputs[0] : null;
+    this.follow(out[0].length);
+    for (const m of this.counted) m.k = 0;
     const L = out[0];
     const R = out[1] || out[0];
     const mods = this.mods;
@@ -1703,6 +1942,7 @@ class CsModular extends AudioWorkletProcessor {
     const fade = 1 / (sampleRate * 0.003);
     for (let base = 0; base < n; base += BLOCK) {
       for (let j = 0; j < mods.length; j++) if (mods[j].turning) this.smooth(mods[j]);
+      this.io.at = base;
       for (const g of this.groups) {
         if (g.length === 1) this.run(g[0], 0, BLOCK, fade);
         else for (let s = 0; s < BLOCK; s++) for (let j = 0; j < g.length; j++) this.run(g[j], s, s + 1, fade);
@@ -1713,6 +1953,10 @@ class CsModular extends AudioWorkletProcessor {
         if (R !== L) R[base + s] = master ? master.y[BLOCK + s] * this.level : 0;
       }
       for (let j = 0; j < mods.length; j++) for (let s = 0; s < BLOCK; s += 4) this.scope(mods[j], s);
+    }
+    if (this.io.out && this.io.out.length) {
+      this.port.postMessage({ ids: [], ev: this.io.out, t: currentTime, sr: sampleRate });
+      this.io.out = [];
     }
     if (++this.tick % 5 === 0) this.sendCv();
     if (this.tick >= 15) {

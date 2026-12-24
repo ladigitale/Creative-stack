@@ -5,7 +5,9 @@ import { DEF, MAX_IMAGES, MAX_MODULES, type ModuleDef } from "./defs";
 
 /** `p` réglages entendus, `base` réglages propres (sans macro), `by` macro qui tient chaque potard. */
 export type RackModule = { id: string; def: ModuleDef; p: number[]; base: number[]; by: ({ x: Macro; t: MacroTarget } | undefined)[] };
-export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolean; selected: string; macros: Macro[] };
+/** Horloge MIDI suivie par les modules CLOCK, et appareils choisis (noms, `all` ou `first` ; micro : identifiant). */
+export type RackPorts = { sync: boolean; in: string; out: string; mic: string };
+export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolean; selected: string; macros: Macro[]; ports: RackPorts };
 export type Graph = {
   k: "graph";
   mods: { id: string; t: string; p: number[]; v: number }[];
@@ -48,7 +50,10 @@ export function readRack(v: unknown): Rack {
   }
   const macros = readMacros(r.macros);
   wire(macros, modules);
-  return { modules, macros, cables: [...last.values()], playing: r.playing !== false, selected: String(r.selected ?? "") };
+  const io = (r.ports && typeof r.ports === "object" ? r.ports : {}) as Record<string, unknown>;
+  const text = (x: unknown, or: string) => (typeof x === "string" && x ? x.slice(0, 200) : or);
+  const ports = { sync: io.sync === true, in: text(io.in, "all"), out: text(io.out, "all"), mic: text(io.mic, "") };
+  return { ports, modules, macros, cables: [...last.values()], playing: r.playing !== false, selected: String(r.selected ?? "") };
 }
 
 const part = (jack: string) => jack.slice(nodeOf(jack).length + 1);

@@ -813,6 +813,10 @@
         "gain": {
           "type": "number"
         },
+        "channels": {
+          "type": "number",
+          "description": "Canaux demandés à une carte son (0 = au choix du navigateur, souvent mono)"
+        },
         "device-id": {
           "type": "string"
         },
@@ -1031,6 +1035,14 @@
           "type": "string",
           "description": "DP <id>Peers d'un sonic-p2p : rejoue les images d'un autre sonic-modular (cast), sans son ; rack ignoré"
         },
+        "midi": {
+          "type": "string",
+          "description": "#id d'un sonic-midi : modules NOTE, CC, BEND, CLOCK et PATT (document : capabilities midi)"
+        },
+        "input": {
+          "type": "string",
+          "description": "#id d'un sonic-mic : module AUDIO IN (document : capabilities microphone)"
+        },
         "output": {
           "type": "string",
           "description": "master (défaut), none ou #id d'un sonic-audio-fx"
@@ -1082,6 +1094,32 @@
         "target": {
           "type": "string",
           "description": "Store qui reçoit {type: macros, payload: liste} à ranger dans rack.macros"
+        },
+        "notice-provider": {
+          "type": "string",
+          "description": "DP où écrire les messages {text, status, n} (sonic-notify watch)"
+        }
+      }
+    },
+    {
+      "name": "sonic-modular-ports",
+      "description": "Branchements du module choisi dans un synthé modulaire : appareil MIDI, machine Elektron avec piste et réglage (CC ou NRPN), entrée audio (micro, carte son, machine en USB), horloge MIDI suivie ; vide pour les autres modules. Envoie ports et knobs à un store",
+      "props": {
+        "engine": {
+          "type": "string",
+          "description": "#id du sonic-modular"
+        },
+        "midi": {
+          "type": "string",
+          "description": "#id du sonic-midi ; ses attributs input et output suivent rack.ports"
+        },
+        "mic": {
+          "type": "string",
+          "description": "#id du sonic-mic ; son device-id suit rack.ports.mic"
+        },
+        "target": {
+          "type": "string",
+          "description": "Store qui reçoit {type: ports, payload: {sync, in, out, mic}} à ranger dans rack.ports et {type: knobs, payload: {id, p}} (plusieurs potards d'un module)"
         },
         "notice-provider": {
           "type": "string",
