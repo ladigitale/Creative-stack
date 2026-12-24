@@ -2,8 +2,11 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { arrange, cableLength, readRack, toGraph } from "./core";
-import { DEFS, FAMILIES, formatKnob, fromTurn, toTurn } from "./defs";
+import { IMAGE_GLSL } from "./image";
+import { DEFS as ALL, FAMILIES, formatKnob, fromTurn, toTurn } from "./defs";
 
+/** Modules calculés par le moteur audio ; les autres sont des shaders. */
+const DEFS = ALL.filter((d) => !d.image);
 const SR = 48000;
 type Proc = { receive(d: unknown): void; process(i: unknown[], o: Float32Array[][]): boolean; mods: { id: string; o: Float64Array }[]; port: { postMessage(d: unknown): void } };
 
@@ -48,10 +51,11 @@ const jump = (x: Float32Array) => x.reduce((m, v, i) => (i ? Math.max(m, Math.ab
 
 describe("modular : façades", () => {
   it("chaque type a un traitement, et l'inverse", () => {
-    expect(DEFS.map((d) => d.type).sort()).toEqual([...types].sort());
+    expect([...DEFS.map((d) => d.type), "img", "luma"].sort()).toEqual([...types].sort());
+    expect(ALL.filter((d) => d.image).map((d) => d.type).sort()).toEqual(Object.keys(IMAGE_GLSL).sort());
   });
   it("prises et potards sans doublon, réglages par défaut dans les bornes", () => {
-    for (const d of DEFS) {
+    for (const d of ALL) {
       for (const l of [d.ins, d.outs, d.knobs]) expect(new Set(l.map((x) => x.id)).size, d.type).toBe(l.length);
       expect(d.ins.length <= 8 && d.outs.length <= 4 && d.knobs.length <= 12, d.type).toBe(true);
       expect(FAMILIES[d.family], d.type).toBeTruthy();
@@ -86,6 +90,37 @@ const SETUP: Record<string, Record<string, number>> = {
   lpg: { ofs: 0.8 },
   func: { a: 0.01, d: 0.02 },
 };
+
+describe("modular : image", () => {
+  const patch = {
+    modules: [{ id: "l", type: "lfo", p: { rate: 0.5 } }, { id: "b", type: "ibars" }, { id: "z", type: "izoom" }, { id: "e", type: "luma" }, { id: "s", type: "screen" }],
+    cables: [{ from: "b.oimg", to: "z.img" }, { from: "l.osin", to: "z.cv" }, { from: "z.oimg", to: "s.img" }, { from: "z.oimg", to: "e.img" }, { from: "l.osin", to: "z.img" }, { from: "b.oimg", to: "z.cv" }],
+  };
+  it("une image ne se branche que sur une image", () => {
+    expect(readRack(patch).cables.map((c) => c.to)).toEqual(["z.img", "z.cv", "s.img", "e.img"]);
+  });
+  it("le moteur audio ne reçoit que les tensions, et les rend à la page", () => {
+    const g = toGraph(readRack(patch));
+    expect(g.cab).toEqual([["l", 0, "z", 0]]);
+    const proc = make();
+    const got: number[] = [];
+    proc.port.postMessage = (d) => {
+      const m = d as { ids: string[]; cv?: Float32Array };
+      if (m.cv) got.push(m.cv[m.ids.indexOf("z") * 4]);
+    };
+    proc.receive(g);
+    render(proc, 1);
+    expect(got.length).toBeGreaterThan(50);
+    expect(Math.max(...got)).toBeCloseTo(1, 1);
+  });
+  it("EYE rend en tensions ce que la page mesure", () => {
+    const proc = make();
+    proc.receive(toGraph(readRack(patch)));
+    proc.receive({ k: "sense", id: "e", v: [0.2, 0.4, 0.6, 0.8] });
+    render(proc, 0.2);
+    expect([...proc.mods.find((m) => m.id === "e")!.o].map((v) => Math.round(v * 10) / 10)).toEqual([0.2, 0.4, 0.6, 0.8]);
+  });
+});
 
 describe("modular : son", () => {
   it("VCO : la à 440 Hz (9 demi-tons au-dessus du do)", () => {

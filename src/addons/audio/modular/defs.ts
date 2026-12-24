@@ -4,7 +4,7 @@
  */
 
 /** Nature du signal : couleur du câble qui part d'une sortie. */
-export type SignalKind = "audio" | "cv" | "pitch" | "gate";
+export type SignalKind = "audio" | "cv" | "pitch" | "gate" | "image";
 export type Knob = {
   id: string;
   label: string;
@@ -23,7 +23,10 @@ export type ModuleDef = {
   /** Ce que fait le module, en quelques mots (info-bulle, listes). */
   hint: string;
   family: string;
-  ins: { id: string; label: string }[];
+  /** Module d’image : calculé par `sonic-modular-screen` (voir image.ts). */
+  image?: boolean;
+  /** Une entrée `image` n’accepte que des images, les autres jamais. */
+  ins: { id: string; label: string; kind?: "image" }[];
   knobs: Knob[];
   outs: { id: string; label: string; kind: SignalKind }[];
 };
@@ -49,6 +52,16 @@ function def(family: string, type: string, name: string, hint: string, ins: stri
   };
 }
 
+/**
+ * Module d'image : `images` = libellés des entrées d'image (ids img, img2, img3), `cvs` = entrées de tension,
+ * sortie `oimg` sauf indication. Le shader est dans image.ts, au même nom de type.
+ */
+function img(family: string, type: string, name: string, hint: string, images: string, cvs: string, knobs: Knob[], outs: ModuleDef["outs"] = [{ id: "oimg", label: "IMG", kind: "image" }]): ModuleDef {
+  const ins = images.split(" ").filter(Boolean).map((label, i) => ({ id: i ? `img${i + 1}` : "img", label, kind: "image" as const }));
+  return { type, name, hint, family, image: true, ins: [...ins, ...jacks(cvs)], knobs, outs };
+}
+const SPEED = (def: number) => lin("speed", "SPEED", -2, 2, def);
+
 export const FAMILIES: Record<string, string> = {
   src: "Sources",
   lfo: "LFO",
@@ -61,6 +74,10 @@ export const FAMILIES: Record<string, string> = {
   seq: "Séquences",
   log: "Logique",
   fx: "Effets",
+  isrc: "Images",
+  igeo: "Espace",
+  icol: "Couleur",
+  imix: "Mêler, écran",
 };
 
 export const DEFS: ModuleDef[] = [
@@ -160,7 +177,44 @@ export const DEFS: ModuleDef[] = [
   def("fx", "pitch", "PITCH", "Transposer un son", "IN V/OCT", [lin("semi", "½T", -24, 24, 12, 1), log("win", "GRAIN", 10, 200, 60, 0, "ms")], "OUT:a"),
   def("fx", "fshift", "F SHIFT", "Décaler les fréquences", "IN CV", [lin("hz", "SHIFT", -500, 500, 40, 0.1, "Hz")], "UP:a DN:a"),
   def("fx", "out", "OUT", "Sortie", "L R", [lin("lvl", "LEVEL", 0, 1.5, 0.7)], ""),
+  img("isrc", "ibars", "BARS", "Rayures (oscillateur d’image)", "", "FREQ PHASE", [log("freq", "FREQ", 0.5, 80, 6), SPEED(0.2), lin("sharp", "SHARP", 0, 1, 0)]),
+  img("isrc", "ishape", "SHAPE", "Polygone ou disque", "", "SIZE ROT", [lin("n", "SIDES", 3, 12, 12, 1), lin("size", "SIZE", 0, 1, 0.4), lin("soft", "SOFT", 0, 1, 0.1)]),
+  img("isrc", "icloud", "CLOUD", "Nuages", "", "SCALE MOVE", [log("scale", "SCALE", 0.5, 30, 3), SPEED(0.3)]),
+  img("isrc", "icells", "CELLS", "Cellules", "", "SCALE MOVE", [log("scale", "SCALE", 0.5, 30, 5), SPEED(0.4)]),
+  img("isrc", "iramp", "RAMP", "Dégradé", "", "SHIFT", [lin("a", "ANGLE", -180, 180, 0, 1, "°")]),
+  img("isrc", "iwave", "WAVE", "Dessine le signal reçu", "", "IN", [log("gain", "GAIN", 0.1, 8, 1), lin("fat", "THICK", 0, 1, 0.05)]),
+  img("isrc", "icolor", "COLOR", "Couleur unie", "", "HUE VAL", [lin("h", "HUE", 0, 1, 0.05), lin("s", "SAT", 0, 1, 0.8), lin("v", "VAL", 0, 1, 1)]),
+  img("igeo", "irot", "ROTATE", "Tourner", "IMG", "CV", [lin("a", "ANGLE", -180, 180, 0, 1, "°"), SPEED(0)]),
+  img("igeo", "izoom", "ZOOM", "Agrandir", "IMG", "CV", [log("z", "ZOOM", 0.1, 10, 1)]),
+  img("igeo", "imove", "MOVE", "Déplacer", "IMG", "X Y", [lin("x", "X", -1, 1, 0), lin("y", "Y", -1, 1, 0)]),
+  img("igeo", "itile", "TILE", "Répéter", "IMG", "CV", [lin("x", "X", 1, 12, 3, 1), lin("y", "Y", 1, 12, 3, 1), lin("n", "SCALE", 0.2, 2, 1)]),
+  img("igeo", "ikalei", "KALEIDO", "Miroirs en étoile", "IMG", "ROT", [lin("n", "SIDES", 2, 24, 6, 1), lin("a", "ANGLE", -180, 180, 0, 1, "°")]),
+  img("igeo", "iwarp", "WARP", "Déformer par une autre image", "IMG BY", "CV", [lin("amt", "AMT", -1, 1, 0.2)]),
+  img("igeo", "ipolar", "POLAR", "Enrouler en cercle", "IMG", "ROT", []),
+  img("igeo", "ipixel", "PIXEL", "Gros pixels", "IMG", "CV", [log("n", "ROWS", 2, 300, 32)]),
+  img("igeo", "iblur", "BLUR", "Flou", "IMG", "CV", [lin("amt", "BLUR", 0, 1, 0.2)]),
+  img("icol", "itint", "TINT", "Colorer les gris", "IMG", "HUE", [lin("h", "HUE", 0, 1, 0), lin("w", "SPREAD", 0, 2, 0.5)]),
+  img("icol", "ihue", "HUE", "Tourner les couleurs", "IMG", "CV", [lin("h", "HUE", -0.5, 0.5, 0.1)]),
+  img("icol", "ilevel", "VCA IMG", "Amplificateur d’image", "IMG", "CV", [lin("lvl", "LEVEL", 0, 4, 1)]),
+  img("icol", "ilift", "LIFT", "Éclaircir, assombrir", "IMG", "CV", [lin("v", "LIFT", -1, 1, 0.1)]),
+  img("icol", "icontr", "CONTRAST", "Contraste", "IMG", "CV", [lin("c", "CONTR", -1, 1, 0.25)]),
+  img("icol", "ithres", "THRESH", "Comparateur d’image", "IMG", "CV", [lin("t", "THR", 0, 1, 0.5), lin("soft", "SOFT", 0, 1, 0.05)]),
+  img("icol", "ipost", "POSTER", "Réduire les teintes", "IMG", "", [lin("n", "STEPS", 2, 16, 4, 1)]),
+  img("icol", "iinver", "NEGATIVE", "Négatif", "IMG", "", []),
+  img("icol", "iedge", "EDGE", "Contours", "IMG", "", [log("g", "GAIN", 0.2, 20, 3)]),
+  img("imix", "iadd", "ADD", "Additionner deux images", "A B", "", []),
+  img("imix", "imul", "MULTIPLY", "Multiplier deux images", "A B", "", []),
+  img("imix", "idiff", "DIFF IMG", "Différence de deux images", "A B", "", []),
+  img("imix", "imax", "MAX IMG", "Garder le plus clair", "A B", "", []),
+  img("imix", "ifade", "FADE", "Fondu de A vers B", "A B", "CV", [lin("x", "A–B", 0, 1, 0.5)]),
+  img("imix", "ikey", "KEY", "B à travers un pochoir", "A B KEY", "", []),
+  img("imix", "iecho", "ECHO", "Traînée qui dérive", "IMG", "CV", [lin("fb", "FDBK", 0, 1, 0.92), log("z", "ZOOM", 0.8, 1.25, 1.02), lin("r", "ROT", -20, 20, 1)]),
+  img("imix", "luma", "EYE", "Lumière de l’image vers tensions", "IMG", "", [], [["or", "R"], ["og", "G"], ["ob", "B"], ["olum", "LUM"]].map(([id, label]) => ({ id, label, kind: "cv" as const }))),
+  img("imix", "screen", "SCREEN", "Écran", "IMG", "", [], []),
 ];
+
+/** Modules d'image au plus (une texture pleine taille chacun). */
+export const MAX_IMAGES = 32;
 
 export const DEF = new Map(DEFS.map((d) => [d.type, d]));
 export const MAX_MODULES = 96;

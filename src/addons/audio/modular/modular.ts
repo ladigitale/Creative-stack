@@ -45,6 +45,11 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   private params = "";
   private error: string | null = null;
   private lastState = "";
+  private tensions = new Map<string, Float32Array>();
+  /** Potard tenu, pas encore dans le patch. */
+  private held = new Map<string, number[]>();
+  /** Écrans de façade à remplir par `sonic-modular-screen` (modules d'image visibles). */
+  readonly faces = new Map<string, HTMLCanvasElement>();
   private traces = new Map<string, Float32Array>();
   /** Appelé à chaque relevé des écrans (~25 fois par seconde). */
   readonly onTraces = new Set<() => void>();
@@ -87,6 +92,28 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   turn(id: string, index: number, value: number): void {
     this.node?.port.postMessage({ k: "param", id, i: index, v: value });
     this.params = "";
+    const m = this.patch.modules.find((x) => x.id === id);
+    if (m?.def.image) this.held.set(id, (this.held.get(id) ?? m.p).map((v, i) => (i === index ? value : v)));
+  }
+
+  /** Patch lu (nouvel objet à chaque changement). */
+  getRack(): Rack {
+    return this.patch;
+  }
+
+  /** Réglages d'un module d'image, potard tenu compris. */
+  knobs(id: string): number[] | null {
+    return this.held.get(id) ?? null;
+  }
+
+  /** Tensions reçues par un module d'image. */
+  tension(id: string): ArrayLike<number> {
+    return this.tensions.get(id) ?? [];
+  }
+
+  /** Tensions rendues par le module EYE. */
+  sense(id: string, values: number[]): void {
+    this.node?.port.postMessage({ k: "sense", id, v: values });
   }
 
   getState(): ModularState {
@@ -110,6 +137,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     if (!this.rack.trim()) return;
     this.stop = listenDp(this.rack.trim(), (v) => {
       this.patch = readRack(v);
+      this.held.clear();
       this.push();
     });
   }
@@ -135,7 +163,12 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       this.error = "le processeur audio s'est arrêté";
       this.publish();
     };
-    this.node.port.onmessage = (e: MessageEvent<{ ids: string[]; data: Float32Array }>) => {
+    this.node.port.onmessage = (e: MessageEvent<{ ids: string[]; data: Float32Array; cv?: Float32Array }>) => {
+      const cv = e.data.cv;
+      if (cv) {
+        this.tensions = new Map(e.data.ids.map((id, i) => [id, cv.subarray(i * 4, i * 4 + 4)]));
+        return;
+      }
       this.traces = new Map(e.data.ids.map((id, i) => [id, e.data.data.subarray(i * SCOPE, (i + 1) * SCOPE)]));
       for (const f of this.onTraces) f();
     };

@@ -137,6 +137,20 @@ describe("sonic-cables", () => {
     expect(c.renderRoot.querySelector(".tip.refused")?.textContent).toBe("Ça ferait une boucle");
     expect(sent).toEqual([]);
   });
+  it("deux prises de nature différente ne se relient pas", async () => {
+    const c = document.querySelector<SonicCables>("sonic-cables")!;
+    jack("3.b", "in").signal = "image";
+    button(jack("1", "out")).click();
+    button(jack("3.b", "in")).click();
+    await c.updateComplete;
+    expect(c.renderRoot.querySelector(".tip.refused")?.textContent).toBe("Prises incompatibles");
+    expect(sent).toEqual([]);
+    button(jack("1", "out")).click();
+    jack("1", "out").signal = "image";
+    button(jack("1", "out")).click();
+    button(jack("3.b", "in")).click();
+    expect(payloads()).toEqual([["plug", { from: "1", to: "3.b" }]]);
+  });
   it("prise retirée pendant le geste : rien n'est envoyé", async () => {
     const j = jack("1", "out");
     await drag(j, 0, 310);

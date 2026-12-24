@@ -1,0 +1,160 @@
+import { LitElement, css, html } from "lit";
+import { customElement, property, query, state } from "lit/decorators.js";
+import { resolveAudioElement } from "../../../shared/audio/engine";
+import { nodeOf } from "../../interactive";
+import { ImageRack, type ImageNode } from "./image";
+import { SonicModular } from "./modular";
+import type { Rack } from "./core";
+
+/**
+ * Écran d'un `sonic-modular` : calcule les modules d'image du rack et affiche ce qui arrive au module SCREEN.
+ * Baisse seul la définition quand l'appareil ne suit pas. À dimensionner en CSS.
+ */
+@customElement("sonic-modular-screen")
+export class SonicModularScreen extends LitElement {
+  static styles = css`
+    :host { display: block; position: relative; background: #000; overflow: hidden; }
+    canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+    p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 1em; text-align: center; color: #eee; }
+  `;
+
+  /** `#id` du `sonic-modular`. */
+  @property({ type: String }) engine = "";
+  /** Hauteur maximale de calcul, en pixels. */
+  @property({ type: Number, attribute: "max-size" }) maxSize = 540;
+
+  @state() private error = "";
+  @query("canvas") private canvas!: HTMLCanvasElement | null;
+
+  private images: ImageRack | null = null;
+  private source: SonicModular | null = null;
+  private raf = 0;
+  private last = 0;
+  private count = 0;
+  private slow = 16;
+  private scale = 1;
+  private patch: Rack | null = null;
+  private nodes: ImageNode[] = [];
+  private readonly ownThumbs = new Map<string, number>();
+
+  connectedCallback(): void {
+    super.connectedCallback();
+    this.raf = requestAnimationFrame(this.frame);
+  }
+
+  disconnectedCallback(): void {
+    cancelAnimationFrame(this.raf);
+    this.images?.dispose();
+    this.images = null;
+    this.source = null;
+    super.disconnectedCallback();
+  }
+
+  /** Images par seconde récentes et définition du calcul. */
+  getState(): { fps: number; width: number; height: number; modules: number; error: string } {
+    return { fps: Math.round(1000 / this.slow), width: this.images?.width ?? 0, height: this.images?.height ?? 0, modules: this.nodes.length, error: this.error };
+  }
+
+  private boot(): boolean {
+    if (this.images) return true;
+    if (!this.canvas || this.error) return false;
+    try {
+      this.images = new ImageRack(this.canvas);
+      this.canvas.addEventListener("webglcontextlost", () => {
+        this.images = null;
+        this.error = "L’image s’est arrêtée : recharge la page.";
+      });
+      return true;
+    } catch (e) {
+      this.error = e instanceof Error ? e.message : String(e);
+      return false;
+    }
+  }
+
+  /** Modules d'image du patch, sources d'abord ; recalculé quand le patch change. */
+  private read(engine: SonicModular): void {
+    const rack = engine.getRack();
+    if (rack === this.patch) return;
+    this.patch = rack;
+    const into = new Map(rack.cables.map((c) => [c.to, c.from]));
+    const known = new Map(rack.modules.filter((m) => m.def.image).map((m) => [m.id, m]));
+    const done = new Set<string>();
+    this.nodes = [];
+    const visit = (id: string) => {
+      const m = known.get(id);
+      if (!m || done.has(id)) return;
+      done.add(id);
+      const from = m.def.ins.filter((j) => j.kind === "image").map((j) => into.get(`${id}.${j.id}`) ?? "").map((x) => (x ? nodeOf(x) : null));
+      for (const f of from) if (f) visit(f);
+      const cvs = m.def.ins.filter((j) => j.kind !== "image");
+      this.nodes.push({ id, type: m.def.type, k: m.p, speed: m.def.knobs.findIndex((k) => k.id === "speed"), from, cv: [], mask: cvs.reduce((s, j, i) => s | (into.has(`${id}.${j.id}`) ? 1 << i : 0), 0) });
+    };
+    for (const id of known.keys()) visit(id);
+  }
+
+  private frame = (now: number): void => {
+    this.raf = requestAnimationFrame(this.frame);
+    const el = this.engine ? resolveAudioElement(this, this.engine) : null;
+    const engine = el instanceof SonicModular ? el : null;
+    this.source = engine;
+    const w = this.clientWidth;
+    const h = this.clientHeight;
+    if (!engine || !w || !h || !this.boot()) return;
+    const images = this.images!;
+    const gap = Math.min(200, now - this.last);
+    this.last = now;
+    this.slow += (gap - this.slow) * 0.05;
+    // définition : perd un quart quand on descend sous ~32 images par seconde
+    if (++this.count > 60 && this.slow > 31 && this.scale > 0.35) {
+      this.scale *= 0.75;
+      this.count = 0;
+      this.slow = 16;
+    }
+    const max = Math.min(this.maxSize, h * Math.min(2, devicePixelRatio || 1)) * this.scale;
+    const H = Math.max(90, Math.round(max / 2) * 2);
+    const W = Math.min(1600, Math.round((H * w) / h / 2) * 2);
+    images.resize(W, H);
+    const canvas = images.canvas;
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+    }
+    this.read(engine);
+    for (const n of this.nodes) n.cv = engine.tension(n.id);
+    for (const n of this.nodes) n.k = engine.knobs(n.id) ?? n.k;
+    images.render(this.nodes, this.patch!.playing ? gap / 1000 : 0, (id) => engine.trace(id));
+    if (this.count % 2 === 0) for (const n of this.nodes) if (n.type === "luma") engine.sense(n.id, images.measure(n.id));
+    this.thumbs(engine, images, W, H);
+    images.show(this.nodes.find((n) => n.type === "screen")?.id ?? null, 0, 0, W, H);
+    if (images.error && !this.error) {
+      this.error = images.error;
+      console.error("sonic-modular-screen", images.error);
+    }
+  };
+
+  /** Vignettes des façades visibles, trois par image à tour de rôle. */
+  private thumbs(engine: SonicModular, images: ImageRack, W: number, H: number): void {
+    const due = [...engine.faces].filter(([, c]) => c.isConnected).sort(([a], [b]) => (this.ownThumbs.get(a) ?? 0) - (this.ownThumbs.get(b) ?? 0));
+    for (const [id, c] of due.slice(0, 3)) {
+      this.ownThumbs.set(id, this.last);
+      const g = c.getContext("2d");
+      const h = Math.min(c.height, H);
+      const w = Math.min(W, Math.round((h * W) / H));
+      const cut = Math.min(w, (h * c.width) / Math.max(1, c.height));
+      if (!g || !cut) continue;
+      images.show(id, 0, 0, w, h);
+      // centre de l'image, sans déformation
+      g.drawImage(images.canvas, (w - cut) / 2, H - h, cut, h, 0, 0, c.width, c.height);
+    }
+  }
+
+  render() {
+    return html`<canvas aria-label="Image du synthé"></canvas>${this.error ? html`<p>${this.error}</p>` : ""}`;
+  }
+}
+
+declare global {
+  interface HTMLElementTagNameMap {
+    "sonic-modular-screen": SonicModularScreen;
+  }
+}
