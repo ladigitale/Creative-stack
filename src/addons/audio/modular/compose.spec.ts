@@ -141,4 +141,17 @@ describe("modular : calcul léger", () => {
     b.run(0.3);
     expect(at("a").asleep).toBe(false);
   });
+  it("à la mesure : le changement attend le premier temps", () => {
+    const b = bench([{ id: "c", type: "clock", p: { bpm: 120 } }, { id: "v", type: "vco", p: { freq: 0 } }, { id: "o", type: "out", p: {} }], ["v.osin o.l"]);
+    b.run(0.5);
+    const g = toGraph(readRack({ modules: [{ id: "c", type: "clock", p: { bpm: 120 } }, { id: "w", type: "vco", p: { freq: 0 } }, { id: "o", type: "out", p: {} }], cables: [{ from: "w.osin", to: "o.l" }] }));
+    b.proc.receive({ ...g, bar: true, n: 3 });
+    const at = () => inside(b.proc).mods.some((m) => m.id === "w");
+    b.run(1.3);
+    expect(at()).toBe(false);
+    b.run(0.25);
+    expect(at()).toBe(true);
+    b.proc.receive({ ...toGraph(readRack({ modules: [{ id: "o", type: "out", p: {} }], cables: [] })), n: 4 });
+    expect(inside(b.proc).mods.length).toBe(1);
+  });
 });
