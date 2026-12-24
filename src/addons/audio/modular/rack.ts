@@ -9,6 +9,8 @@ import { formatKnob, fromTurn, toTurn, type Knob, type SignalKind } from "./defs
 import { SonicModular } from "./modular";
 
 const COLORS: Record<SignalKind, string> = { audio: "#ff7a45", cv: "#58c4ff", pitch: "#5fe0a0", gate: "#ffd166" };
+/** Dessin des formes d'onde classiques, sous leur prise. */
+const SHAPES: Record<string, string> = { SIN: "M1 6C4-2 7-2 10 6S16 14 19 6", TRI: "M1 6L5.5 1L14.5 11L19 6", SAW: "M1 11L10 1V11L19 1V11", SQR: "M1 11V1H10V11H19V1" };
 /** Unité de largeur d'une façade (px) : un potard ou une prise. */
 const HP = 40;
 const FACE_H = 262;
@@ -61,6 +63,8 @@ export class SonicModularRack extends LitElement {
     .outs { background: color-mix(in srgb, var(--sc-base-content, #eee) 9%, transparent); }
     sonic-jack { --sonic-jack-width: ${HP - 1}px; --sonic-jack-height: 38px; }
     sonic-jack span { font-size: 9px; }
+    .wave { display: block; width: 18px; height: 10px; margin: 0 auto; }
+    .wave path { fill: none; stroke: var(--sc-base-content, #eee); stroke-width: 1.6; stroke-linejoin: round; }
     sonic-cables { --sonic-cable-width: 3.5px; --sonic-cable-opacity: 0.78; }
   `;
 
@@ -182,7 +186,7 @@ export class SonicModularRack extends LitElement {
     const cables = this.renderRoot.querySelector<SonicCables>("sonic-cables");
     cables?.refresh();
     if (typeof matchMedia !== "function" || matchMedia("(prefers-reduced-motion: reduce)").matches) return;
-    let any = false;
+    const moves: Animation[] = [];
     for (const f of this.faces()) {
       const a = before.get(f.dataset.id!);
       if (!a || typeof f.animate !== "function") continue;
@@ -190,16 +194,20 @@ export class SonicModularRack extends LitElement {
       const dx = a.left - b.left;
       const dy = a.top - b.top;
       if (Math.abs(dx) + Math.abs(dy) < 2) continue;
-      any = true;
-      f.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.7,.2,1)" });
+      moves.push(f.animate([{ transform: `translate(${dx}px,${dy}px)` }, { transform: "none" }], { duration: 320, easing: "cubic-bezier(.2,.7,.2,1)" }));
     }
-    if (!any) return;
-    const end = performance.now() + 380;
+    if (!moves.length) return;
+    let moving = true;
     const follow = () => {
       cables?.refresh();
-      if (performance.now() < end && this.isConnected) requestAnimationFrame(follow);
+      if (moving && this.isConnected) requestAnimationFrame(follow);
     };
     follow();
+    // dernier tracé une fois les façades posées, même si l'appareil a sauté des images
+    void Promise.allSettled(moves.map((m) => m.finished)).then(() => {
+      moving = false;
+      requestAnimationFrame(() => cables?.refresh());
+    });
   }
 
   private attach(): void {
@@ -336,7 +344,7 @@ export class SonicModularRack extends LitElement {
       <canvas aria-hidden="true"></canvas>
       <div class="row knobs">${def.knobs.map((k, i) => this.knob(m, k, i))}</div>
       ${def.ins.length ? html`<div class="row">${def.ins.map((j) => html`<sonic-jack group=${this.group()} kind="in" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)}><span>${j.label}</span></sonic-jack>`)}</div>` : nothing}
-      ${def.outs.length ? html`<div class="row outs">${def.outs.map((j) => html`<sonic-jack group=${this.group()} kind="out" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)} .color=${COLORS[j.kind]}><span>${j.label}</span></sonic-jack>`)}</div>` : nothing}
+      ${def.outs.length ? html`<div class="row outs">${def.outs.map((j) => html`<sonic-jack group=${this.group()} kind="out" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)} .color=${COLORS[j.kind]}>${SHAPES[j.label] ? svg`<svg class="wave" viewBox="0 0 20 12" aria-hidden="true"><path d=${SHAPES[j.label]}></path></svg>` : html`<span>${j.label}</span>`}</sonic-jack>`)}</div>` : nothing}
     </section>`;
   }
 

@@ -89,8 +89,32 @@ const SETUP: Record<string, Record<string, number>> = {
 
 describe("modular : son", () => {
   it("VCO : la à 440 Hz (9 demi-tons au-dessus du do)", () => {
-    const x = play({ modules: [{ id: "v", type: "vco", p: { freq: 9 } }, { id: "o", type: "out" }], cables: [["v.osin", "o.l"]] }, 1);
+    const x = play({ modules: [{ id: "v", type: "vco", p: { freq: 9, drift: 0 } }, { id: "o", type: "out" }], cables: [["v.osin", "o.l"]] }, 1);
     expect(Math.abs(rises(x) - 440)).toBeLessThanOrEqual(2);
+  });
+  it("VCO : quatre formes sans repliement audible, même aiguës et synchronisées", () => {
+    const f = 2093;
+    const p = { freq: 12 * Math.log2(f / 261.6255653), drift: 0 };
+    for (const [k, out] of ["osin", "otri", "osaw", "osqr"].entries()) {
+      const proc = make();
+      proc.receive(toGraph(rackOf({ modules: [{ id: "v", type: "vco", p }, { id: "o", type: "out" }], cables: [[`v.${out}`, "o.l"]] })));
+      render(proc, 0.1);
+      const m = proc.mods.find((q) => q.id === "v")! as unknown as { o: Float64Array; f: (...a: unknown[]) => void };
+      const x: number[] = [];
+      const g = m.f;
+      m.f = (...a) => {
+        g(...a);
+        if (x.length < SR) x.push(m.o[k]);
+      };
+      render(proc, 1.01);
+      const total = x.reduce((s, v) => s + v * v, 0) / SR;
+      let harmonics = 0;
+      for (let h = f; h < SR / 2; h += f) {
+        const [a, b] = x.reduce(([a, b], v, i) => [a + v * Math.cos((2 * Math.PI * h * i) / SR), b + v * Math.sin((2 * Math.PI * h * i) / SR)], [0, 0]);
+        harmonics += (2 * (a * a + b * b)) / SR / SR;
+      }
+      expect(10 * Math.log10(Math.max(1e-9, (total - harmonics) / total)), out).toBeLessThan(-60);
+    }
   });
   it("tous les modules restent finis et bornés, entrées branchées sur du bruit fort et des portes", () => {
     for (const d of DEFS) {
