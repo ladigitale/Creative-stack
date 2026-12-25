@@ -1,4 +1,5 @@
 import { LIB, LIB_KINDS } from "./image-lib";
+import { SHEET, SIGNS, WORDS, drawSheet } from "./signs";
 import { DOT, GRAINS, PARTS, dotShader, stepShader } from "./image-parts";
 
 /**
@@ -16,6 +17,9 @@ export const IMAGE_GLSL: Record<string, string> = {
   icells: "vec2 q=p*k[0]*exp2(c[0]*2.),i=floor(q);float d=9.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=i+vec2(x,y),h=hash2(g);d=min(d,length(g+.5+.45*sin(TAU*(h+ph*.3+c[1]))-q));}o=vec3(1.-clamp(d,0.,1.));",
   iramp: "float a=radians(k[0]);o=vec3(fract(clamp(dot(p,vec2(cos(a),sin(a)))/1.2+.5,0.,.999)+c[0]));",
   iwave: "float y=(texture(W,vec2(u.x,.5)).r*2.-1.)*k[0],e=1.5/px.y,s=abs(dFdx(y))*px.y;o=vec3(smoothstep(k[1]*.2+e*(1.+s*.7),k[1]*.2,abs(p.y-y*.45)));",
+  // k : numéro, mise en page ou répétition, taille, halo
+  iword: "float z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=p/z+.5,b=step(abs(q-.5),vec2(.5));vec2 t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
+  isign: "float n=k[1],z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=n<1.5?p/z+.5:fract(p/z*n+.5);vec2 b=step(abs(q-.5),vec2(.5)),t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
   icolor: "o=hsv(fract(k[0]+c[0]),k[1],clamp(k[2]+c[1],0.,1.));",
   irot: "o=A(uv(turn(p,radians(k[0])+TAU*(ph+c[0]))));",
   izoom: "o=A(uv(p/(k[0]*exp2(c[0]*2.))));",
@@ -146,6 +150,13 @@ export function sources(key: string): [vert: string, frag: string] {
   return pass === "step" ? [VERT, stepShader(HEAD, type)] : pass === "dots" ? [dotShader(HEAD, type), DOT] : [VERT, fragment(type)];
 }
 
+/** Modules qui montrent un mot ou un signe dessiné. */
+const SHEETS: Record<string, number> = { iword: WORDS.length, isign: SIGNS.length };
+/** Mot ou signe montré : huit pas par volt, sans hésiter sur une limite. */
+export function sheetAt(cv: number, last: number): number {
+  const x = cv * 8 + 0.5;
+  return Math.abs(x - last - 0.5) > 0.6 ? Math.floor(x) : last;
+}
 /** Position d'un aiguillage pour une tension donnée ; `last` : la précédente. */
 export function switched(type: string, k: readonly number[], cv: number, last: number): number {
   if (type === "isw") return cv > (last ? 0.2 : 0.5) ? 1 : 0;
@@ -197,6 +208,8 @@ export class ImageRack {
   private steps = 0;
   private black: WebGLTexture;
   private wave: WebGLTexture;
+  private sheets = new Map<string, WebGLTexture>();
+  private pen: CanvasRenderingContext2D | null = null;
   private eye: { tex: WebGLTexture; fbo: WebGLFramebuffer };
   private bytes = new Uint8Array(64);
   private pixels = new Uint8Array(8 * 8 * 4);
@@ -372,6 +385,7 @@ export class ImageRack {
       }
       if (!s) this.states.set(n.id, (s = { type: n.type, cv: new Float32Array(4), phase: 0, turns: new Float32Array(4), at: 0 }));
       const jumpy = SWITCHES.has(n.type) ? 1 : 0.6;
+      if (n.type in SHEETS) s.at = sheetAt(n.cv[0] ?? 0, s.at);
       for (let j = 0; j < 4; j++) {
         s.cv[j] += ((n.cv[j] ?? 0) - s.cv[j]) * jumpy;
         s.turns[j] = (s.turns[j] + (n.k[j] ?? 0) * dt) % 3600;
@@ -404,6 +418,7 @@ export class ImageRack {
         this.bind(pr, "tC", 2, this.image(from[2]));
         this.bind(pr, "tS", 3, memo);
         if (n.type === "iwave") this.scope(pr, trace(n.id));
+        if (n.type in SHEETS) this.bind(pr, "W", 4, this.sheet(n.type, wrap(s.at + Math.round(n.k[0] ?? 0), SHEETS[n.type]), n.type === "iword" ? Math.round(n.k[1] ?? 0) : 0));
         const loc = pr.loc!;
         gl.uniform1fv(loc.k, Float32Array.from({ length: 4 }, (_, j) => n.k[j] ?? 0));
         gl.uniform1fv(loc.c, s.cv);
@@ -458,6 +473,35 @@ export class ImageRack {
     gl.activeTexture(gl.TEXTURE0 + unit);
     gl.bindTexture(gl.TEXTURE_2D, tex);
     gl.uniform1i(pr.loc![name], unit);
+  }
+
+  /** Texture d'un mot ou d'un signe ; les dernières servies sont gardées. */
+  private sheet(type: string, at: number, face: number): WebGLTexture {
+    const gl = this.gl;
+    const key = `${type}:${at}:${face}`;
+    let tex = this.sheets.get(key);
+    if (tex) this.sheets.delete(key);
+    else {
+      if (!this.pen) {
+        const c = document.createElement("canvas");
+        c.width = c.height = SHEET;
+        this.pen = c.getContext("2d");
+      }
+      if (!this.pen) return this.black;
+      drawSheet(this.pen, type, at, face);
+      if (this.sheets.size >= 10) {
+        const [old, t] = this.sheets.entries().next().value!;
+        gl.deleteTexture(t);
+        this.sheets.delete(old);
+      }
+      gl.activeTexture(gl.TEXTURE0 + 4);
+      tex = this.texture(1, 1, new Uint8Array(4));
+      gl.texImage2D(gl.TEXTURE_2D, 0, gl.RG8, gl.RG, gl.UNSIGNED_BYTE, this.pen.canvas);
+      gl.generateMipmap(gl.TEXTURE_2D);
+      gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+    }
+    this.sheets.set(key, tex);
+    return tex;
   }
 
   private scope(pr: Program, trace: ArrayLike<number> | null): void {
