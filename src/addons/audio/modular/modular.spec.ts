@@ -51,6 +51,19 @@ const rms = (x: Float32Array) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.
 const rises = (x: Float32Array) => x.reduce((n, v, i) => n + (i && v > 0 && x[i - 1] <= 0 ? 1 : 0), 0);
 const jump = (x: Float32Array) => x.reduce((m, v, i) => (i ? Math.max(m, Math.abs(v - x[i - 1])) : 0), 0);
 
+type Spied = { o: Float64Array; outs: number; loop: unknown; whole: unknown; f: (...a: unknown[]) => void };
+/** Écoute toutes les sorties d'un module à chaque pas, sans passer par ses raccourcis de calcul. */
+function spy(proc: Proc, id: string, seen: (o: Float64Array) => void) {
+  const m = proc.mods.find((q) => q.id === id)! as unknown as Spied;
+  const f = m.f;
+  m.outs = 15;
+  m.loop = m.whole = null;
+  m.f = (...a) => {
+    f(...a);
+    seen(m.o);
+  };
+}
+
 describe("modular : façades", () => {
   it("chaque type a un traitement, et l'inverse", () => {
     expect([...DEFS.map((d) => d.type), "img", "luma"].sort()).toEqual([...types].sort());
@@ -170,13 +183,8 @@ describe("modular : son", () => {
       const proc = make();
       proc.receive(toGraph(rackOf({ modules: [{ id: "v", type: "vco", p }, { id: "o", type: "out" }], cables: [[`v.${out}`, "o.l"]] })));
       render(proc, 0.1);
-      const m = proc.mods.find((q) => q.id === "v")! as unknown as { o: Float64Array; f: (...a: unknown[]) => void };
       const x: number[] = [];
-      const g = m.f;
-      m.f = (...a) => {
-        g(...a);
-        if (x.length < SR) x.push(m.o[k]);
-      };
+      spy(proc, "v", (o) => x.length < SR && x.push(o[k]));
       render(proc, 1.01);
       const total = x.reduce((s, v) => s + v * v, 0) / SR;
       let harmonics = 0;
@@ -226,21 +234,60 @@ const p = SETUP[d.type];
         modules: [{ id: "v", type: "vco", p: { freq: -12 } }, { id: "w", type: "vco", p: { freq: 7 } }, { id: "k", type: "clock", p: { bpm: 300 } }, { id: "r", type: "vco", p: { freq: -40.3 } }, { id: "m", type: d.type, p }],
         cables,
       })));
-      const m = proc.mods.find((q) => q.id === "m")! as unknown as { o: Float64Array; f: (...a: unknown[]) => void };
       const lo = [9, 9, 9, 9];
       const hi = [-9, -9, -9, -9];
-      const f = m.f;
-      m.f = (...a) => {
-        f(...a);
-        m.o.forEach((v, i) => {
+      spy(proc, "m", (o) =>
+        o.forEach((v, i) => {
           lo[i] = Math.min(lo[i], v);
           hi[i] = Math.max(hi[i], v);
-        });
-      };
+        }),
+      );
       render(proc, 0.8);
       d.outs.forEach((o, i) => hi[i] - lo[i] > 0.01 || silent.push(`${d.type}.${o.id}`));
     }
     expect(silent).toEqual([]);
+  });
+  it("les raccourcis de calcul donnent le même son", () => {
+    const p: Patch = {
+      modules: [
+        { id: "k", type: "clock", p: { bpm: 240 } }, { id: "s", type: "seq", p: { s2: 7, s3: 3, s4: 12 } }, { id: "l", type: "lfo", p: { rate: 0.7 } }, { id: "t", type: "att", p: { amt: 0.4 } },
+        { id: "e", type: "ad", p: { d: 0.2 } }, { id: "v", type: "vco", p: { drift: 0 } }, { id: "f", type: "vcf", p: { freq: 900, res: 0.3 } }, { id: "g", type: "sat", p: { amt: 2 } }, { id: "a", type: "vca" }, { id: "o", type: "out" },
+      ],
+      cables: [["k.o116", "s.clk"], ["s.ocv", "v.voct"], ["k.o116", "e.trig"], ["l.osin", "t.in"], ["t.oout", "f.cv"], ["v.osqr", "f.in"], ["f.olp", "g.in"], ["g.oout", "a.in"], ["e.oout", "a.cv"], ["a.oout", "o.l"]],
+    };
+    const fast = make();
+    const plain = make();
+    for (const proc of [fast, plain]) proc.receive(toGraph(rackOf(p)));
+    for (const m of plain.mods as unknown as (Spied & { steady: boolean })[]) {
+      m.loop = m.whole = null;
+      m.steady = false;
+      m.outs = 15;
+    }
+    const x = render(fast, 2);
+    const y = render(plain, 2);
+    expect(rms(y)).toBeGreaterThan(0.01);
+    expect(jump(x.map((v, i) => v - y[i]))).toBeLessThan(1e-6);
+  });
+  it("nouvelle prise : compteurs et échos repartent de zéro, sinon ils continuent", () => {
+    const p: Patch = {
+      modules: [{ id: "k", type: "clock", p: { bpm: 240 } }, { id: "n", type: "count", p: { n: 64 } }, { id: "v", type: "vco" }, { id: "d", type: "delay", p: { t: 0.4, fb: 0.8 } }, { id: "o", type: "out" }],
+      cables: [["k.o116", "n.clk"], ["v.osin", "d.in"], ["d.owet", "o.l"]],
+    };
+    const quietly: Patch = { ...p, cables: p.cables.filter(([from]) => from !== "v.osin") };
+    const after = (take: string) => {
+      const proc = make();
+      proc.receive({ ...toGraph(rackOf(p)), take: "a" });
+      render(proc, 1);
+      proc.receive({ ...toGraph(rackOf(quietly)), take });
+      const x = render(proc, 0.4).slice(SR * 0.1);
+      return { level: rms(x), step: (proc.mods.find((m) => m.id === "n") as unknown as { a: number }).a };
+    };
+    const same = after("a");
+    const anew = after("b");
+    expect(same.level).toBeGreaterThan(0.05);
+    expect(same.step).toBeGreaterThan(15);
+    expect(anew.level).toBeLessThan(1e-4);
+    expect(anew.step).toBeLessThan(8);
   });
   it("rebrancher ne claque pas et garde la phase", () => {
     const base: Patch = { modules: [{ id: "v", type: "vco", p: { freq: -12 } }, { id: "f", type: "vcf" }, { id: "o", type: "out" }], cables: [["v.osin", "o.l"]] };
