@@ -45,6 +45,9 @@ export class SonicModularScreen extends LitElement {
   /** Définition qui a déjà fait ramer : on n'y remonte pas avant un moment. */
   private limit = { scale: 2, until: 0 };
   private size = 0;
+  /** Prochain essai après une image perdue, et essais ratés de suite. */
+  private retry = 0;
+  private tries = 0;
   private patch: Rack | null = null;
   private nodes: ImageNode[] = [];
   private readonly ownThumbs = new Map<string, number>();
@@ -69,15 +72,26 @@ export class SonicModularScreen extends LitElement {
 
   private boot(): boolean {
     if (this.images) return true;
-    if (!this.canvas || this.error) return false;
+    if (!this.canvas || this.error || performance.now() < this.retry) return false;
     try {
-      this.images = new ImageRack(this.canvas);
-      this.canvas.addEventListener("webglcontextlost", () => {
+      // une toile neuve à chaque départ : celle d'un contexte perdu ou rendu ne dessine plus
+      const canvas = this.canvas.cloneNode() as HTMLCanvasElement;
+      const images = new ImageRack(canvas);
+      this.canvas.replaceWith(canvas);
+      this.images = images;
+      // veille, changement d'application, mémoire : l'image repart d'elle-même
+      canvas.addEventListener("webglcontextlost", () => {
+        if (this.images !== images) return;
         this.images = null;
-        this.error = "L’image s’est arrêtée : recharge la page.";
+        this.retry = performance.now() + 500;
       });
       return true;
     } catch (e) {
+      // la carte graphique n'est pas encore revenue
+      if (this.tries++ < 20) {
+        this.retry = performance.now() + 1000;
+        return false;
+      }
       this.error = e instanceof Error ? e.message : String(e);
       return false;
     }
@@ -147,6 +161,7 @@ export class SonicModularScreen extends LitElement {
     this.read(engine);
     for (const n of this.nodes) n.cv = engine.tension(n.id);
     for (const n of this.nodes) n.k = engine.knobs(n.id) ?? n.k;
+    this.tries = 0;
     images.render(this.nodes, this.patch!.playing ? gap / 1000 : 0, (id) => engine.trace(id));
     if (this.count % 2 === 0) for (const n of this.nodes) if (n.type === "luma") engine.sense(n.id, images.measure(n.id));
     this.thumbs(engine, images, W, H);
