@@ -145,6 +145,24 @@ describe("modular : calcul léger", () => {
     expect(jump).toBeLessThan(0.12);
     expect(inside(b.proc).mods.find((m) => m.id === "nvco0")!.q[0]).toBeGreaterThan(11);
   });
+  it("SWING retarde une double croche sur deux, sans toucher aux temps", () => {
+    const fronts = (swing: number, k: number) => {
+      time.currentTime = 0;
+      const b = bench([{ id: "c", type: "clock", p: { bpm: 60, swing } }, { id: "v", type: "vco" }, { id: "o", type: "out" }], ["v.osin o.l"]);
+      const at: number[] = [];
+      let was = 1;
+      b.run(1.1, (o) => {
+        const v = o("c", k);
+        if (v && !was) at.push(time.currentTime);
+        was = v;
+      });
+      return at;
+    };
+    const [droit, balance] = [fronts(0, 3), fronts(0.4, 3)];
+    expect(droit.length).toBe(4);
+    [0.1, 0, 0.1, 0].forEach((d, i) => expect(balance[i] - droit[i]).toBeCloseTo(d, 2));
+    expect(fronts(0.4, 2)).toEqual(fronts(0, 2));
+  });
   it("horloges et enveloppes au ralenti, sons à pleine vitesse, voix fermée au repos", () => {
     const b = bench(
       [{ id: "c", type: "clock", p: { bpm: 60 } }, { id: "e", type: "ad", p: { d: 0.05 } }, { id: "v", type: "vco" }, { id: "a", type: "vca" }, { id: "o", type: "out" }, { id: "s", type: "sh" }],

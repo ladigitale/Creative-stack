@@ -1015,7 +1015,9 @@ const MODULAR = {
     o[0] = x % 4 < 0.5 ? 1 : 0;
     o[1] = x % 1 < 0.5 ? 1 : 0;
     o[2] = (x * 2) % 1 < 0.5 ? 1 : 0;
-    o[3] = (x * 4) % 1 < 0.5 ? 1 : 0;
+    // SWING : une double croche sur deux arrive en retard
+    const y = (x * 4) % 2;
+    o[3] = y < 0.5 || (y >= 1 + q[1] && y < 1.5 + q[1]) ? 1 : 0;
     // CV : le tempo suit la tension, un volt = deux fois plus vite
     m.ph += (q[0] / 60 / sr) * p2(m, 0, clamp(i[1], -2, 2));
     if (m.ph >= 4) m.ph -= 4;

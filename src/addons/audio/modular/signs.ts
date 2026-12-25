@@ -68,12 +68,15 @@ function word(g: Pen, text: string, face: number): void {
   const heavy = (px: number) => `900 ${px}px ${SANS}`;
   const words = text.split(" ");
   if (face === 3) {
-    // une pile de lignes, la pleine au milieu
-    for (let i = -3; i <= 3; i++) line(g, text, heavy, c, c + i * S * 0.13, wide, S * 0.11, i !== 0);
+    // une pile de lignes qui pâlissent en s'éloignant du milieu
+    for (let i = -3; i <= 3; i++) {
+      g.globalAlpha = 1 - Math.abs(i) * 0.27;
+      line(g, text, heavy, c, c + i * S * 0.13, wide, S * 0.11);
+    }
+    g.globalAlpha = 1;
   } else if (face === 4) {
     const spaced = text.split("").join(" ");
     line(g, spaced, (px) => `500 ${px}px ui-monospace, Menlo, "Roboto Mono", monospace`, c, c, wide, S * 0.2);
-    for (const y of [-0.12, 0.12]) g.fillRect(c - wide / 2, c + y * S, wide, 2);
   } else if (face === 5) {
     // en couronne, répété jusqu'à fermer le cercle
     const r = S * 0.36;
