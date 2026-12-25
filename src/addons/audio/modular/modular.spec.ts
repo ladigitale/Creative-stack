@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { arrange, cableLength, readRack, toGraph } from "./core";
-import { fragment, hasShader, SWITCHES, sources, switched } from "./image";
+import { fragment, hasShader, sheetAt, SWITCHES, sources, switched } from "./image";
+import { SIGNS, WORDS } from "./signs";
 import { PARTS } from "./image-parts";
 import { DEFS as ALL, FAMILIES, formatKnob, fromTurn, toTurn } from "./defs";
 
@@ -136,6 +137,13 @@ describe("modular : image", () => {
       const src = fragment(d.type);
       for (const [, name] of src.matchAll(/\b([fkg]_\w+)\(/g)) expect(src, d.type).toMatch(new RegExp(`(vec2|vec3) ${name}\\(`));
     }
+  });
+  it("mots et signes : huit pas par volt, sans hésiter sur une limite, et tous dessinables", () => {
+    expect([0, 1 / 8, 2 / 8, 7 / 8].map((v) => sheetAt(v, -1))).toEqual([0, 1, 2, 7]);
+    expect(sheetAt(1.51 / 8, 1)).toBe(1);
+    expect(new Set(WORDS).size).toBe(WORDS.length);
+    // seul le signe de la paix est tracé à la main
+    expect(SIGNS.filter(([, d]) => !/^M[\d.]/i.test(d)).map(([n]) => n)).toEqual(["PEACE"]);
   });
   it("aiguillages d'image : la tension choisit, sans hésiter sur une limite", () => {
     expect([0, 0.3, 0.55, 0.8].map((cv) => switched("isel", [4, 0], cv, 0))).toEqual([0, 1, 2, 3]);
