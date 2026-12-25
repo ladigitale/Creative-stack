@@ -1913,6 +1913,7 @@ class CsModular extends AudioWorkletProcessor {
     this.alive = true;
     this.tick = 0;
     this.seq = 0;
+    this.take = "";
     this.groups = [];
     this.counted = [];
     this.naps = [];
@@ -1959,15 +1960,17 @@ class CsModular extends AudioWorkletProcessor {
   /** Petit changement : tout de suite. Grand changement : les modules neufs sont créés peu à peu, puis un fondu bref bascule. */
   stage(d) {
     this.queue = [];
+    // nouvelle prise : rien de l'ancien circuit ne survit, ni échos ni compteurs
+    const anew = this.mods.length > 0 && (d.take || "") !== this.take;
     const todo = d.mods.filter((s) => {
       const old = this.byId.get(s.id);
-      return MODULAR[s.t] && !(old && old.t === s.t);
+      return MODULAR[s.t] && (anew || !(old && old.t === s.t));
     });
     // `bar` : ce qui ajoute ou retire des modules attend la fin de la mesure (six secondes au plus)
     const clock = d.bar && this.play && this.mods.find((m) => m.t === "clock");
     const kept = new Set(d.mods.map((s) => s.id));
     const wait = clock && (todo.length || this.mods.some((m) => !kept.has(m.id))) ? 6 * sampleRate : 0;
-    if (!this.mods.length || (todo.length <= STAGED && !wait)) {
+    if (!this.mods.length || (todo.length <= STAGED && !wait && !anew)) {
       this.next = null;
       this.graph(d);
       return;
@@ -2005,12 +2008,16 @@ class CsModular extends AudioWorkletProcessor {
   }
 
   graph(d, made) {
+    const anew = (d.take || "") !== this.take;
+    this.take = d.take || "";
+    // une note tenue sur une machine externe s'arrête avec l'ancien circuit
+    if (anew) for (const m of this.mods) if (m.t === "nout" && m.a) emit(m, 0, m.e, m.a - 1);
     const byId = new Map();
     const mods = [];
     for (const s of d.mods) {
       if (!Object.prototype.hasOwnProperty.call(MODULAR, s.t)) continue;
       const old = this.byId.get(s.id);
-      const keep = old && old.t === s.t;
+      const keep = !anew && old && old.t === s.t;
       const m = keep ? old : (made && made.get(s.id)) || newModule(s.id, s.t, this.io);
       s.p.forEach((v, k) => {
         m.p[k] = v;

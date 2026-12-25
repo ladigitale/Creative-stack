@@ -7,18 +7,21 @@ import { DEF, MAX_IMAGES, MAX_MODULES, type ModuleDef } from "./defs";
 export type RackModule = { id: string; def: ModuleDef; p: number[]; base: number[]; by: ({ x: Macro; t: MacroTarget } | undefined)[] };
 /** Horloge MIDI suivie par les modules CLOCK, et appareils choisis (noms, `all` ou `first` ; micro : identifiant). */
 export type RackPorts = { sync: boolean; in: string; out: string; mic: string };
-export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolean; selected: string; macros: Macro[]; ports: RackPorts };
+export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolean; selected: string; macros: Macro[]; ports: RackPorts; take: string };
 export type Graph = {
   k: "graph";
   mods: { id: string; t: string; p: number[]; v: number }[];
   /** [module source, sortie, module cible, entrée] */
   cab: [string, number, string, number][];
+  /** Prise : quand elle change, aucun module ne garde sa mémoire. */
+  take: string;
 };
 
 const ID = /^[a-z0-9_-]{1,24}$/i;
 
 /**
  * Patch lu dans un DataProvider : `{modules: [{id, type, p: {potard: valeur}}], cables: [{from: "id.sortie", to: "id.entrée"}], playing, selected}`.
+ * `take` (texte ou nombre) : quand il change, tout repart de zéro (compteurs, échos), même les modules de même identifiant.
  * Types, prises et potards inconnus ignorés ; valeurs bornées ; une entrée ne garde que son dernier câble.
  */
 export function readRack(v: unknown): Rack {
@@ -53,7 +56,7 @@ export function readRack(v: unknown): Rack {
   const io = (r.ports && typeof r.ports === "object" ? r.ports : {}) as Record<string, unknown>;
   const text = (x: unknown, or: string) => (typeof x === "string" && x ? x.slice(0, 200) : or);
   const ports = { sync: io.sync === true, in: text(io.in, "all"), out: text(io.out, "all"), mic: text(io.mic, "") };
-  return { ports, modules, macros, cables: [...last.values()], playing: r.playing !== false, selected: String(r.selected ?? "") };
+  return { ports, modules, macros, cables: [...last.values()], playing: r.playing !== false, selected: String(r.selected ?? ""), take: String(r.take ?? "") };
 }
 
 const part = (jack: string) => jack.slice(nodeOf(jack).length + 1);
@@ -83,6 +86,7 @@ export function toGraph(rack: Rack): Graph {
     });
   return {
     k: "graph",
+    take: rack.take,
     // l'écran de façade montre la première sortie branchée ; un module d'image n'a ici que ses tensions
     mods: sorted.map((m) => ({
       id: m.id, t: m.def.image && m.def.type !== "luma" ? "img" : m.def.type, p: m.def.image ? [] : m.p,

@@ -268,6 +268,27 @@ const p = SETUP[d.type];
     expect(rms(y)).toBeGreaterThan(0.01);
     expect(jump(x.map((v, i) => v - y[i]))).toBeLessThan(1e-6);
   });
+  it("nouvelle prise : compteurs et échos repartent de zéro, sinon ils continuent", () => {
+    const p: Patch = {
+      modules: [{ id: "k", type: "clock", p: { bpm: 240 } }, { id: "n", type: "count", p: { n: 64 } }, { id: "v", type: "vco" }, { id: "d", type: "delay", p: { t: 0.4, fb: 0.8 } }, { id: "o", type: "out" }],
+      cables: [["k.o116", "n.clk"], ["v.osin", "d.in"], ["d.owet", "o.l"]],
+    };
+    const quietly: Patch = { ...p, cables: p.cables.filter(([from]) => from !== "v.osin") };
+    const after = (take: string) => {
+      const proc = make();
+      proc.receive({ ...toGraph(rackOf(p)), take: "a" });
+      render(proc, 1);
+      proc.receive({ ...toGraph(rackOf(quietly)), take });
+      const x = render(proc, 0.4).slice(SR * 0.1);
+      return { level: rms(x), step: (proc.mods.find((m) => m.id === "n") as unknown as { a: number }).a };
+    };
+    const same = after("a");
+    const anew = after("b");
+    expect(same.level).toBeGreaterThan(0.05);
+    expect(same.step).toBeGreaterThan(15);
+    expect(anew.level).toBeLessThan(1e-4);
+    expect(anew.step).toBeLessThan(8);
+  });
   it("rebrancher ne claque pas et garde la phase", () => {
     const base: Patch = { modules: [{ id: "v", type: "vco", p: { freq: -12 } }, { id: "f", type: "vcf" }, { id: "o", type: "out" }], cables: [["v.osin", "o.l"]] };
     const proc = make();

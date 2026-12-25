@@ -525,7 +525,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     const port = this.node?.port;
     if (port) {
       const g = toGraph(this.patch);
-      const wired = JSON.stringify([g.mods.map((m) => [m.id, m.t, m.v]), g.cab]);
+      const wired = JSON.stringify([g.mods.map((m) => [m.id, m.t, m.v]), g.cab, g.take]);
       const params = JSON.stringify(g.mods.map((m) => m.p));
       if (wired !== this.wired || params !== this.params) {
         port.postMessage({ ...g, bar: this.quantize, n: ++this.sent });
