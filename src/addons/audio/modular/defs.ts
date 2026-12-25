@@ -103,6 +103,7 @@ export const FAMILIES: Record<string, string> = {
   itex: "Trames",
   imix: "Mêler",
   imem: "Mémoire",
+  ipar: "Particules",
   isw: "Aiguiller",
   iout: "Écran",
 };
@@ -322,6 +323,10 @@ export const DEFS: ModuleDef[] = [
   lib("imem", "ifond", "MELT", "Coulure", "IMG", false, "FDBK,0,1,0.95|SPEED,0,4,1|DRIPS,0.1,8,2|ANGLE,-180,180,0,1,°"),
   lib("imem", "ireac", "ORGANIC", "Organique", "IMG", false, "SIZE,0.3,5,1|LIFE,0,3,1|SEED,0.005,0.5,0.06|COLOR,0,1,0.6"),
   lib("imem", "imire", "INFINITE", "Miroir infini", "IMG", true, "FDBK,0,1,0.9|SIDES,1,12,3,1|ZOOM,0.5,2,1.1|SPIN,-3,3,0.3"),
+  img("ipar", "igrain", "GRAINS", "L’image en grains : elle ondule, se souffle, se reforme", "IMG", "BLOW", [lin("size", "SIZE", 0, 1, 0.4), lin("drift", "DRIFT", 0, 1, 0.3), lin("back", "BACK", 0, 1, 0.4), SPEED(0.5)]),
+  img("ipar", "iflux", "FLOW", "Grains qui coulent le long des formes", "IMG", "PUSH", [lin("size", "SIZE", 0, 1, 0.35), log("life", "LIFE", 0.3, 20, 4, 0, "s"), lin("edge", "EDGE", 0, 1, 0.5), lin("flow", "FLOW", 0, 2, 0.5)]),
+  img("ipar", "igerb", "SPARKS", "Une gerbe à chaque frappe, teintée par l’image", "IMG", "HIT X Y", [lin("size", "SIZE", 0, 1, 0.35), lin("force", "FORCE", 0, 1, 0.5), lin("fall", "FALL", -1, 1, 0.3), log("life", "LIFE", 0.2, 8, 1.5, 0, "s")]),
+  img("ipar", "irel3", "RELIEF 3D", "L’image en relief de points, à plat ou en boule", "IMG", "HEIGHT TURN", [lin("size", "SIZE", 0, 1, 0.4), lin("height", "HEIGHT", 0, 1, 0.5), lin("ball", "BALL", 0, 1, 0), SPEED(0.3)]),
   img("icol", "iharm", "HARMONY", "Palette accordée", "IMG", "HUE LIGHT", [lin("hue", "HUE", 0, 1, 0.6), lin("mode", "SCHEME", 1, 6, 2, 1), lin("vivid", "VIVID", 0, 1, 0.4), lin("keep", "KEEP", 0, 1, 0)]),
   img("isw", "isel", "SELECT IMG", "Une image sur quatre, selon la tension", "1 2 3 4", "CV", [lin("n", "COUNT", 2, 4, 4, 1), lin("at", "POS", 0, 3, 0, 1)]),
   img("isw", "isw", "SWITCH IMG", "Image A, ou B quand SEL est haut", "A B", "SEL", []),
