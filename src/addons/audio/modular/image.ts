@@ -290,13 +290,13 @@ export class ImageRack {
   }
 
   /** Grains d'un module, gardés d'une image à l'autre. */
-  private cloud(id: string): { sides: Side[]; at: number; fresh: boolean } {
+  private cloud(id: string, width: number): { sides: Side[]; at: number; fresh: boolean } {
     let c = this.clouds.get(id);
     if (!c) {
       const gl = this.gl;
       const side = (): Side => {
         const tex = this.texture(1, 1, null);
-        gl.texImage2D(gl.TEXTURE_2D, 0, this.exact ? gl.RGBA32F : gl.RGBA16F, GRAINS, GRAINS, 0, gl.RGBA, this.exact ? gl.FLOAT : gl.HALF_FLOAT, null);
+        gl.texImage2D(gl.TEXTURE_2D, 0, this.exact ? gl.RGBA32F : gl.RGBA16F, width, GRAINS, 0, gl.RGBA, this.exact ? gl.FLOAT : gl.HALF_FLOAT, null);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
         gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
         return { tex, fbo: this.frame(tex) };
@@ -423,12 +423,13 @@ export class ImageRack {
       const steps = part?.step && this.deep ? this.program(`${n.type}:step`) : null;
       const dots = part ? this.program(`${n.type}:dots`) : null;
       if (part && (!dots?.loc || (part.step && this.deep && !steps?.loc))) return;
-      const cloud = steps ? this.cloud(n.id) : null;
+      const wide = part?.space ? GRAINS * 2 : GRAINS;
+      const cloud = steps ? this.cloud(n.id, wide) : null;
       if (steps && cloud) {
         feed(steps, cloud.sides[cloud.at].tex, cloud.fresh ? 256 : 0);
         cloud.at = 1 - cloud.at;
         cloud.fresh = false;
-        into(cloud.sides[cloud.at], GRAINS, GRAINS);
+        into(cloud.sides[cloud.at], wide, GRAINS);
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
       feed(pr, t.sides.length > 1 ? t.sides[t.at].tex : this.black);
@@ -437,7 +438,8 @@ export class ImageRack {
       if (dots) {
         feed(dots, cloud ? cloud.sides[cloud.at].tex : this.black, cloud ? 512 : 0);
         gl.enable(gl.BLEND);
-        gl.blendEquation(gl.MAX);
+        gl.blendEquation(part!.glow ? gl.FUNC_ADD : gl.MAX);
+        gl.blendFunc(gl.ONE, gl.ONE);
         gl.drawArrays(gl.POINTS, 0, GRAINS * GRAINS);
         gl.disable(gl.BLEND);
       }

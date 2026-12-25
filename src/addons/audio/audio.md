@@ -32,7 +32,7 @@ Le moteur audio est **partagé** : un seul `AudioContext` par page (y compris av
 | `sonic-modular-rack` | Façades du synthé modulaire : écrans, potards, prises et câbles |
 | `sonic-modular-macros` | Macros du synthé modulaire : un potard ou un contrôle MIDI règle plusieurs potards (min, max, courbe) |
 | `sonic-modular-ports` | Branchements du module choisi : appareil MIDI, machine Elektron, entrée audio, horloge suivie |
-| `sonic-modular-screen` | Écran du synthé modulaire : ses modules d'image, commandés par les mêmes tensions que le son. Module SCREEN : palette accordée (PALETTE 1 à 6, 0 = couleurs d'origine). Particules : GRAINS, FLOW, SPARKS, RELIEF 3D, des filtres qui redessinent l’image reçue en grains. Aiguillages d'image : SELECT IMG, SWITCH IMG, MATRIX IMG ; seule la branche choisie est calculée |
+| `sonic-modular-screen` | Écran du synthé modulaire : ses modules d'image, commandés par les mêmes tensions que le son. Module SCREEN : palette accordée (PALETTE 1 à 6, 0 = couleurs d'origine). Particules : GRAINS, FLOW, SWARM (nuée en formes 3D), SPARKS, RELIEF 3D, des filtres qui redessinent l’image reçue en grains. Aiguillages d'image : SELECT IMG, SWITCH IMG, MATRIX IMG ; seule la branche choisie est calculée |
 | `sonic-audio-load` | Charge du moteur audio (Render Capacity) en DataProvider |
 
 ## Le plus court : un preset
