@@ -1,8 +1,11 @@
 /**
  * Sons du dehors pour les modules SAMPLE, GRAINS et SCRATCH : enregistrements du domaine public d'archive.org,
  * cherchés, coupés et préparés à la demande. Une prise = une famille (`kind`) et un numéro (`n`) : le patch ne
- * porte que ces deux nombres, et retrouve le même son partout.
+ * porte que ces deux nombres, et retrouve le même son partout. Jusqu'à 899, la prise vient de la liste vérifiée
+ * (`takes.ts`, un seul téléchargement) ; au-delà, d'une recherche en direct dans toute la collection.
  */
+
+import { TAKEN } from "./takes";
 
 const FIELD = "collection:radio-aporee-maps AND licenseurl:*publicdomain* AND title:";
 /** Familles de sons : nom de façade et recherche. Ajouter à la fin : le rang est enregistré dans les patchs. */
@@ -21,6 +24,8 @@ export const KINDS: [name: string, query: string][] = [
   ["78 tours", "collection:78rpm AND licenseurl:*publicdomain* AND year:[1900 TO 1925]"],
 ];
 export const TAKES = 999;
+/** Premières prises : la liste vérifiée. */
+const LISTED = 900;
 /** Durée gardée, en secondes. */
 export const SECONDS = 12;
 
@@ -43,7 +48,7 @@ async function find(kind: number, n: number): Promise<Found["docs"][number] | nu
     return (await json<{ response: Found }>(`https://archive.org/advancedsearch.php?${q}`)).response;
   };
   const known = totals.get(kind);
-  const first = await page((known ? n % known : n) + 1);
+  const first = await page((known ? n % known : n % 300) + 1);
   totals.set(kind, first.numFound);
   if (first.docs[0] || !first.numFound) return first.docs[0] ?? null;
   return (await page((n % first.numFound) + 1)).docs[0] ?? null;
@@ -152,26 +157,29 @@ export function prepare(channels: Float32Array[], sr: number): { data: Float32Ar
 
 const cache = new Map<number, Promise<Take>>();
 
+async function fetchTake(id: string, file: string, title: string, by: string, ac: BaseAudioContext): Promise<Take> {
+  const b = await ac.decodeAudioData(await head(`https://archive.org/cors/${encodeURIComponent(id)}/${file.split("/").map(encodeURIComponent).join("/")}`, 600_000));
+  return { ...prepare(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), b.sampleRate), title, by, url: `https://archive.org/details/${id}` };
+}
+
 async function load(kind: number, n: number, ac: BaseAudioContext): Promise<Take> {
-  let why: unknown = new Error("aucun son");
-  // un fichier absent ou illisible : le suivant
-  for (let k = 0; k < 3; k++) {
+  const list = TAKEN[kind];
+  if (n >= LISTED) {
     try {
-      const doc = await find(kind, (n + k * 137) % (TAKES + 1));
-      if (!doc) continue;
-      const { files } = await json<{ files: FileInfo[] }>(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`);
+      const doc = await find(kind, n * 137);
+      const { files } = doc ? await json<{ files: FileInfo[] }>(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`) : { files: [] };
       const mp3 = files.filter((f) => /\.mp3$/i.test(f.name)).sort((a, b) => Number(a.size ?? 9e9) - Number(b.size ?? 9e9))[0];
-      if (!mp3) continue;
-      const bytes = await head(`https://archive.org/cors/${encodeURIComponent(doc.identifier)}/${mp3.name.split("/").map(encodeURIComponent).join("/")}`, 600_000);
-      const b = await ac.decodeAudioData(bytes);
-      const made = prepare(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), b.sampleRate);
-      const by = Array.isArray(doc.creator) ? doc.creator.join(", ") : (doc.creator ?? "");
-      return { ...made, title: doc.title ?? doc.identifier, by, url: `https://archive.org/details/${doc.identifier}` };
-    } catch (e) {
-      why = e;
+      if (doc && mp3) return await fetchTake(doc.identifier, mp3.name, doc.title ?? doc.identifier, [doc.creator ?? []].flat().join(", "), ac);
+    } catch {
+      // introuvable ou illisible : la liste prend le relais
     }
   }
-  throw why;
+  const [id, file, title] = list[n % list.length];
+  try {
+    return await fetchTake(id, file, title, "", ac);
+  } catch {
+    return fetchTake(...list[(n + 1) % list.length], "", ac);
+  }
 }
 
 /** Une prise prête à jouer ; gardée en mémoire (les 16 dernières). Un échec n'est pas retenu. */

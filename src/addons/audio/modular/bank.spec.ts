@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { KINDS, loadTake, prepare, takeKey } from "./bank";
+import { TAKEN } from "./takes";
 import { readRack, toGraph } from "./core";
 
 const SR = 48000;
@@ -67,20 +68,31 @@ describe("sons du dehors", () => {
     }
   });
 
-  it("cherche, lit le début du fichier et passe au suivant s'il manque", async () => {
-    const asked: string[] = [];
+  it("prend la liste vérifiée d'un seul téléchargement, sinon cherche, et retombe sur la liste", async () => {
+    let asked: string[] = [];
+    let files = [{ name: "gros.mp3", size: "900" }, { name: "d/pe tit.mp3", size: "20" }];
     vi.stubGlobal("fetch", async (u: string) => {
       asked.push(String(u));
-      if (u.includes("advancedsearch")) return Response.json({ response: { numFound: 5, docs: [{ identifier: `x${asked.length}`, title: "T", creator: "Q" }] } });
-      if (u.includes("/metadata/")) return Response.json({ files: asked.length < 4 ? [{ name: "a.jpg" }] : [{ name: "gros.mp3", size: "900" }, { name: "d/pe tit.mp3", size: "20" }] });
+      if (u.includes("advancedsearch")) return Response.json({ response: { numFound: 500, docs: [{ identifier: "x", title: "T", creator: "Q" }] } });
+      if (u.includes("/metadata/")) return Response.json({ files });
       return new Response(new Uint8Array(2000));
     });
     const ac = { decodeAudioData: async () => ({ numberOfChannels: 1, sampleRate: SR, getChannelData: () => clicks }) } as unknown as BaseAudioContext;
     const t = await loadTake(1, 3, ac);
-    expect(t).toMatchObject({ title: "T", by: "Q" });
-    expect(asked.at(-1)).toMatch(/^https:\/\/archive\.org\/cors\/x3\/d\/pe%20tit\.mp3$/);
+    expect(t.title).toBe(TAKEN[1][3][2]);
+    expect(asked).toHaveLength(1);
     expect(await loadTake(1, 3, ac)).toBe(t);
+    asked = [];
+    expect(await loadTake(1, 950, ac)).toMatchObject({ title: "T", by: "Q" });
+    expect(asked.at(-1)).toBe("https://archive.org/cors/x/d/pe%20tit.mp3");
+    files = [];
+    expect((await loadTake(1, 951, ac)).title).toBe(TAKEN[1][951 % TAKEN[1].length][2]);
     vi.unstubAllGlobals();
+  });
+
+  it("chaque famille a sa liste", () => {
+    expect(TAKEN).toHaveLength(KINDS.length);
+    for (const l of TAKEN) expect(l.length).toBeGreaterThan(12);
   });
 
   it("les recherches ne visent que le domaine public", () => {
