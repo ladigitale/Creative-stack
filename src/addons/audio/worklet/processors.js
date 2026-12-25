@@ -1243,12 +1243,23 @@ const MODULAR = {
     const b = t.data;
     const n = b.length;
     const len = clamp(q[3] * sr, 64, n);
-    if (up(m, 0, i[0]) || (!(m.c & 1) && (m.ph >= len || !m.b))) {
+    const loop = !(m.c & 1);
+    if (up(m, 0, i[0]) || (loop && (m.ph >= len || !m.b))) {
+      // boucle de moins de 50 ms : un oscillateur, juste (le reste de phase est gardé) et à niveau égal
+      const osc = loop && len < sr * 0.05;
       const at = clamp(q[2] + i[2], 0, 1) * n;
       let k = 0;
       while (k + 1 < t.cuts.length && Math.abs(t.cuts[k + 1] - at) <= Math.abs(t.cuts[k] - at)) k++;
-      m.k = Math.min(t.cuts[k] || 0, Math.max(0, n - len));
-      m.ph = 0;
+      const was = m.k;
+      // 70 ms après l'attaque : la voyelle plutôt que la consonne
+      m.k = Math.min((t.cuts[k] || 0) + (osc ? (sr * 0.07) | 0 : 0), Math.max(0, n - len));
+      if (!osc) m.a = 1;
+      else if (!m.b || was !== m.k) {
+        let top = 0.02;
+        for (let j = m.k | 0; j < m.k + len && j < n; j++) top = Math.max(top, Math.abs(b[j]));
+        m.a = 0.6 / top;
+      }
+      m.ph = osc && m.ph >= len ? (m.ph - len) % len : 0;
       m.b = 1;
       // la fin du coup précédent s'éteint en 3 ms
       m.d = m.e;
@@ -1259,7 +1270,7 @@ const MODULAR = {
       const x = m.k + (v < 0 ? len - 1 - m.ph : m.ph);
       const j = x | 0;
       const f = Math.min(sr * 0.003, len * 0.25);
-      if (j >= 0 && j + 1 < n) y = (b[j] + (b[j + 1] - b[j]) * (x - j)) * Math.min(1, m.ph / f, (len - m.ph) / f);
+      if (j >= 0 && j + 1 < n) y = (b[j] + (b[j + 1] - b[j]) * (x - j)) * Math.min(1, m.ph / f, (len - m.ph) / f) * m.a;
       m.ph += Math.abs(v);
     }
     m.d *= 1 - 330 / sr;

@@ -118,7 +118,7 @@ export const DEFS: ModuleDef[] = [
   def("src", "sub", "SUB", "Une et deux octaves en dessous", "IN", [], "−1:a −2:a"),
   def("src", "op", "OP", "Sinus pour la FM", "V/OCT PM", [lin("ratio", "RATIO", 0.5, 16, 1, 0.5), lin("idx", "INDEX", 0, 2, 0.4), lin("fb", "FDBK", 0, 1, 0)], "OUT:a"),
   def("src", "harm", "HARMO", "Somme de huit harmoniques", "V/OCT", [1, 0.5, 0.33, 0.25, 0, 0, 0, 0].map((v, i) => lin(`h${i + 1}`, String(i + 1), 0, 1, v)), "OUT:a"),
-  def("smp", "smp", "SAMPLE", "Un son du dehors, coupé sur ses attaques", "TRIG V/OCT POS SPEED", [...TAKE, lin("pos", "START", 0, 1, 0), log("len", "LEN", 0.02, 12, 1, 0, "s"), lin("speed", "SPEED", -2, 2, 1), lin("lvl", "LEVEL", 0, 1.5, 0.8)], "OUT:a POS:c"),
+  def("smp", "smp", "SAMPLE", "Un son du dehors, coupé sur ses attaques", "TRIG V/OCT POS SPEED", [...TAKE, lin("pos", "START", 0, 1, 0), log("len", "LEN", 0.002, 12, 1, 0, "s"), lin("speed", "SPEED", -2, 2, 1), lin("lvl", "LEVEL", 0, 1.5, 0.8)], "OUT:a POS:c"),
   def("smp", "cloud", "GRAINS SON", "Un son du dehors en nuage de grains", "POS V/OCT DENS", [...TAKE, lin("pos", "POS", 0, 1, 0.3), log("size", "SIZE", 0.01, 0.6, 0.12, 0, "s"), log("dens", "DENS", 0.5, 80, 12, 0, "Hz"), lin("spray", "SPRAY", 0, 1, 0.15), lin("semi", "½T", -24, 24, 0, 1)], "L:a R:a"),
   def("smp", "scrat", "SCRATCH", "Un son du dehors sous la main", "MOVE CUT", [...TAKE, lin("pos", "START", 0, 1, 0.2), log("wide", "WIDTH", 0.02, 3, 0.4, 0, "s"), log("heft", "WEIGHT", 0.002, 0.4, 0.02, 0, "s")], "OUT:a"),
   def("lfo", "lfo", "LFO", "Oscillateur lent", "FM RST", [log("rate", "RATE", 0.01, 60, 1, 0, "Hz"), lin("pw", "PW", 0.03, 0.97, 0.5)], "SIN:c TRI:c SAW:c SQR:g"),

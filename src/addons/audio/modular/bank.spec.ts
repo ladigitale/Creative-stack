@@ -53,6 +53,38 @@ describe("sons du dehors", () => {
     }
   });
 
+  it("LEN très court sans TRIG : un oscillateur juste et à niveau égal", () => {
+    // un cycle de 200 Hz répété : la boucle de 4 ms (250 Hz) impose sa propre hauteur
+    const data = Float32Array.from({ length: SR * 2 }, (_, i) => 0.05 * Math.sin((i * 200 * 2 * Math.PI) / SR));
+    const g = toGraph(
+      readRack({
+        modules: [{ id: "1", type: "ofs", p: { v: 7 / 12 } }, { id: "2", type: "smp", p: { kind: 0, n: 0, len: 0.004 } }, { id: "3", type: "out", p: { lvl: 1 } }],
+        cables: [{ from: "1.oout", to: "2.voct" }, { from: "2.oout", to: "3.l" }],
+        playing: true,
+      }),
+    );
+    const p = new (boot())();
+    p.receive(g);
+    p.receive({ k: "bank", key: 0, data, cuts: Float32Array.from([0]) });
+    const y: number[] = [];
+    for (let b = 0; b < 250; b++) {
+      const L = [new Float32Array(128), new Float32Array(128)];
+      p.process([], [L]);
+      if (b >= 100) y.push(...L[0]);
+    }
+    const T = SR / (250 * 2 ** (7 / 12));
+    let same = 0;
+    let all = 0;
+    for (let i = 0; i < 4000; i++) {
+      const x = i + T * 16;
+      const j = x | 0;
+      same += y[i] * (y[j] + (y[j + 1] - y[j]) * (x - j));
+      all += y[i] * y[i];
+    }
+    expect(same / all).toBeGreaterThan(0.95);
+    expect(Math.sqrt(all / 4000)).toBeGreaterThan(0.08);
+  });
+
   it("les trois modules jouent la prise reçue, et se taisent sans elle", () => {
     const P = boot();
     const kinds: [string, string][] = [["smp", "trig"], ["cloud", "pos"], ["scrat", "move"]];
