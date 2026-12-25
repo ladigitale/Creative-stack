@@ -1,8 +1,10 @@
 /**
  * Enregistrements du domaine public d'archive.org vérifiés un par un (lisibles, courts, vivants), par famille de `KINDS` :
  * identifiant, fichier, titre. L'ordre compte : le numéro de prise y renvoie. Ajouter à la fin d'une famille change les prises.
+ * Discours : octet de départ et taille du passage choisi en plus.
  */
-export const TAKEN: [id: string, file: string, title: string][][] = [
+export type Listed = [id: string, file: string, title: string, from?: number, size?: number];
+export const TAKEN: Listed[][] = [
   [
     ["aporee_52856_60389", "CentralPark.mp3", "Voices and Entertainers in Central Park, New York, USA - Voices and Street Entertainers"],
     ["aporee_53001_60569", "BIRDS6mLokovec.mp3", "Lokovec 106, 5253 Čepovan, Slovenia_EXCITING BIRDS DISCUSSION - EXCITING BIRDS DISCUSSION"],
@@ -332,5 +334,40 @@ export const TAKEN: [id: string, file: string, title: string][][] = [
     ["loc-jukebox-132409-parisienne", "jukebox-132409_parisienne.mp3", "Parisienne"],
     ["loc-jukebox-132408-massa-s-in-de-cold-cold-ground", "jukebox-132408_massa-s-in-de-cold-cold-ground.mp3", "Massa's in de cold, cold ground"],
     ["loc-jukebox-132410-o-lord-most-holy", "jukebox-132410_o-lord-most-holy.mp3", "O Lord, most holy"],
+  ],
+  [
+    ["american_negro_poetry_1811_librivox", "american_negro_poetry_20_various_64kb.mp3", "Claude McKay – If We Must Die (1919)", 723144, 100800],
+    ["trial_susan_b_anthony_mk_1407_librivox", "trialofsusanbanthony_16_anonymous_64kb.mp3", "Susan B. Anthony – Address on the right to vote (1873)", 222289, 100800],
+    ["The_Mrs_Eleanor_Roosevelt_Program", "Mrs.EleanorRooseveltShow-400509YouthAndYouthOrganizations.mp3", "Eleanor Roosevelt – Youth (1940), sa voix", 797600, 100800],
+    ["cry_indianwife_1202_librivox", "cryfromanindianwife_johnson_fs_64kb.mp3", "E. Pauline Johnson – A Cry From an Indian Wife", 735864, 100800],
+    ["whattotheslaveisthefourthofjuly_2608_librivox", "fourthofjuly_02_douglass_64kb.mp3", "Frederick Douglass – Must I undertake to prove… (1852)", 432210, 100800],
+    ["trial_susan_b_anthony_mk_1407_librivox", "trialofsusanbanthony_19_anonymous_64kb.mp3", "Matilda Joslyn Gage – The United States on Trial (1873)", 665690, 100800],
+    ["masterpieces_of_negro_eloquence_2010_librivox", "negroeloquence_11_dunbarnelson_64kb.mp3", "Frances Ellen Watkins Harper – The Great Problem to Be Solved (1875)", 735647, 100800],
+    ["la_commune_1312_librivox", "commune_20_michel_64kb.mp3", "Louise Michel – Proclamation de la Commune", 282998, 100800],
+    ["american_negro_poetry_1811_librivox", "american_negro_poetry_08_various_64kb.mp3", "W. E. B. Du Bois – A Litany of Atlanta (1906)", 345110, 100800],
+    ["suffrage_songs_and_verses_1808_librivox", "suffrage_23_gilman_64kb.mp3", "Charlotte Perkins Gilman – Song for Equal Suffrage (1911)", 191682, 100800],
+    ["world_i_live_in_0905_librivox", "worldilivein_01_keller_64kb.mp3", "Helen Keller – The World I Live In (1908)", 681841, 100800],
+    ["la_commune_1312_librivox", "commune_15_michel_64kb.mp3", "Louise Michel – Empêcher le printemps de venir", 520501, 100800],
+    ["vindication_woman_librivox", "vindication_00b_wollstonecraft_64kb.mp3", "Mary Wollstonecraft – A Vindication of the Rights of Woman (1792)", 422372, 100800],
+    ["la_commune_1312_librivox", "commune_00_michel_64kb.mp3", "Louise Michel – Nous reviendrons, foule sans nombre", 456038, 100800],
+    ["anarchism_otheressays_0908_librivox", "anarchismotheressays_10_goldman_64kb.mp3", "Emma Goldman – The Tragedy of Woman's Emancipation", 755153, 100800],
+    ["MarcusGarveySpeech1921", "marcus_garvey_speech_1921_64kb.mp3", "Marcus Garvey – Africa for the Africans (1921), sa voix", 549520, 100800],
+    ["snf107_2510_librivox", "snf107_chiefjoseph_meany_mtl_64kb.mp3", "Chief Joseph – I Will Fight No More Forever (1877)", 258028, 100800],
+    ["masterpieces_of_negro_eloquence_2010_librivox", "negroeloquence_19_dunbarnelson_64kb.mp3", "Booker T. Washington – Atlanta Exposition Address (1895)", 947652, 100800],
+    ["ClaraZetkin30-08-1932", "1932-08-30DrfClaraZetkinKdp-DieAltersprsidentinErffnetDenReichstag.mp3", "Clara Zetkin – Eröffnung des Reichstags (1932), sa voix", 295252, 50400],
+    ["my_own_story_1411_librivox", "myownstory_05_pankhurst_64kb.mp3", "Emmeline Pankhurst – My Own Story: Rise Up Women", 503339, 100800],
+    ["amelia-earhart-women-flying", "Amelia Earhart - Women Flying.mp3", "Amelia Earhart – Women Flying (1935), sa voix", 186815, 111889],
+    ["americanindianstories_2304_librivox", "americanindianstories_04_zitkalasa_64kb.mp3", "Zitkala-Sa – The Great Spirit", 202333, 100800],
+    ["southern_horrors_1307_librivox", "southernhorrors_6_wells_64kb.mp3", "Ida B. Wells – Southern Horrors: Self-Help (1892)", 249485, 100800],
+    ["my_own_story_1411_librivox", "myownstory_00_pankhurst_64kb.mp3", "Emmeline Pankhurst – My Own Story (1914)", 572800, 100800],
+    ["la_commune_1312_librivox", "commune_16_michel_64kb.mp3", "Louise Michel – Les femmes de 70", 508094, 100800],
+    ["nonfiction017_librivox", "snf017_declarationofsentiments_stanton_mab_64kb.mp3", "Elizabeth Cady Stanton – Declaration of Sentiments (1848)", 316333, 100800],
+    ["trial_susan_b_anthony_mk_1407_librivox", "trialofsusanbanthony_09_anonymous_64kb.mp3", "Susan B. Anthony – to Judge Hunt (1873)", 198932, 100800],
+    ["women_of_achievement_1703_librivox", "womenofachievement_01_brawley_64kb.mp3", "Benjamin Brawley – Harriet Tubman (1919)", 210094, 100800],
+    ["masterpieces_of_negro_eloquence_2010_librivox", "negroeloquence_04_dunbarnelson_64kb.mp3", "Frederick Douglass – What to the Slave Is the Fourth of July? (1852)", 455971, 100800],
+    ["anarchism_otheressays_0908_librivox", "anarchismotheressays_01_goldman_64kb.mp3", "Emma Goldman – Anarchism", 585448, 100800],
+    ["nonfiction022_librivox", "snf022_solitudeofself_stanton_jms_64kb.mp3", "Elizabeth Cady Stanton – Solitude of Self (1892)", 353926, 100800],
+    ["american_negro_poetry_1811_librivox", "american_negro_poetry_19_various_64kb.mp3", "Georgia Douglas Johnson – The Heart of a Woman (1918)", 323919, 100800],
+    ["masterpieces_of_negro_eloquence_2010_librivox", "negroeloquence_27_dunbarnelson_64kb.mp3", "Fanny Jackson Coppin – A Plea for Industrial Opportunity", 353022, 100800],
   ],
 ];
