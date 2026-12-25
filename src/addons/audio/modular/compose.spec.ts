@@ -89,6 +89,26 @@ describe("modular : harmonie et forme", () => {
     b.run(8.2, (o) => { const v = [0, 1, 2, 3].map((k) => o("s", k)).join(""); if (seen.at(-1) !== v) seen.push(v); });
     expect(seen).toEqual(["0000", "0100", "1111", "0000", "0100", "1111"].slice(seen[0] === "0000" ? 0 : 1));
   });
+  it("HORLOGE : le tempo suit la tension reçue, et reste exact sans rien de branché", () => {
+    const count = (v: number | null) => {
+      const b = bench([{ id: "c", type: "clock", p: { bpm: 120 } }, { id: "d", type: "dc", p: { v: v ?? 0 } }], v === null ? [] : ["d.oout c.cv"]);
+      let n = 0, was = 0;
+      b.run(7.9, (o) => { const g = o("c", 1); if (g > 0.5 && was <= 0.5) n++; was = g; });
+      return n;
+    };
+    expect(count(null)).toBe(16);
+    expect(count(0)).toBe(16);
+    expect(count(1)).toBe(32);
+    expect(count(-1)).toBe(8);
+  });
+  it("HORLOGE : un tempo commandé par ce qu'elle entraîne ne ralentit pas le calcul", () => {
+    const b = bench([{ id: "c", type: "clock", p: { bpm: 240 } }, { id: "l", type: "slfo", p: { n: 4 } }, { id: "a", type: "att", p: { amt: 0.5 } }, { id: "v", type: "vco", p: { freq: 0 } }], ["c.obar l.clk", "l.otri a.in", "a.oout c.cv"]);
+    let lo = 9, hi = 0, last = 0, was = 0, t = 0;
+    b.run(8, (o) => { t++; const g = o("c", 1); if (g > 0.5 && was <= 0.5) { if (last) { lo = Math.min(lo, t - last); hi = Math.max(hi, t - last); } last = t; } was = g; });
+    const { mods } = b.proc as unknown as { mods: { id: string; hop: number }[] };
+    for (const m of mods) if (m.id !== "v") expect(m.hop, m.id).toBe(16);
+    expect(hi / lo).toBeGreaterThan(1.5);
+  });
 });
 
 describe("modular : calcul léger", () => {

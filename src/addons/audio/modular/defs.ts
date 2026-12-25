@@ -175,7 +175,7 @@ export const DEFS: ModuleDef[] = [
   def("dig", "adc", "ADC", "Tension vers 4 bits", "IN", [], "1:g 2:g 4:g 8:g"),
   def("dig", "dac", "DAC", "4 bits vers tension", "1 2 4 8", [], "OUT:c"),
   def("dig", "comp", "COMP", "Comparer à un seuil", "IN CV", [lin("thr", "THR", -1, 1, 0), lin("hys", "HYST", 0, 0.5, 0.02)], "HI:g LO:g"),
-  def("clk", "clock", "CLOCK", "Horloge", "RST", [lin("bpm", "BPM", 20, 300, 110, 1)], "BAR:g 1/4:g 1/8:g 1/16:g"),
+  def("clk", "clock", "CLOCK", "Horloge", "RST CV", [lin("bpm", "BPM", 20, 300, 110, 1)], "BAR:g 1/4:g 1/8:g 1/16:g"),
   def("clk", "div", "DIV", "Diviser l’horloge", "CLK RST", [], "/2:g /3:g /4:g /8:g"),
   def("clk", "mult", "MULT", "Multiplier l’horloge", "CLK", [lin("n", "×", 2, 16, 3, 1)], "OUT:g"),
   def("clk", "gate", "GATE", "Durée de porte", "TRIG", [ENVT("len", "LEN", 0.1, 4)], "OUT:g"),
