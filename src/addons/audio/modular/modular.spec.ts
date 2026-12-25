@@ -216,6 +216,8 @@ describe("modular : son", () => {
   it("les modules de son et de rythme produisent quelque chose", () => {
     const silent: string[] = [];
     for (const d of DEFS) {
+      // sans son reçu, ils se taisent : voir bank.spec.ts
+      if (d.family === "smp") continue;
       // MIDI et entrée audio : rien sans appareil (voir io.spec.ts)
       if (d.type === "out" || d.type === "dc" || d.family === "io") continue;
       const free = ["sync", "pm", "fm", "pwm", "voct", "cv"];
