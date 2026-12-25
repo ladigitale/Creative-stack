@@ -2,7 +2,8 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
 import { arrange, cableLength, readRack, toGraph } from "./core";
-import { fragment, hasShader, SWITCHES, switched } from "./image";
+import { fragment, hasShader, SWITCHES, sources, switched } from "./image";
+import { PARTS } from "./image-parts";
 import { DEFS as ALL, FAMILIES, formatKnob, fromTurn, toTurn } from "./defs";
 
 /** Modules calculés par le moteur audio ; les autres sont des shaders. */
@@ -342,5 +343,23 @@ describe("modular : rangement", () => {
     expect(out.at(-1)).toBe("m4");
     expect(cableLength(out, w, links, 390, 236)).toBeLessThan(cableLength(ids, w, links, 390, 236) * 0.8);
     expect(arrange(out, w, links, 390, 236, "m4")).toEqual(out);
+  });
+});
+
+describe("modular : particules", () => {
+  it("chaque module de grains a son fond, son dessin et, s'il bouge, son pas de calcul", () => {
+    expect(ALL.filter((d) => d.family === "ipar").map((d) => d.type).sort()).toEqual(Object.keys(PARTS).sort());
+    for (const t of Object.keys(PARTS)) {
+      const def = ALL.find((d) => d.type === t)!;
+      const code = Object.values(PARTS[t]).join("");
+      // potards et tensions lus par le shader : tous déclarés sur la façade
+      for (const [, k] of code.matchAll(/\bk\[(\d)\]/g)) expect(def.knobs[Number(k)], `${t} k${k}`).toBeTruthy();
+      const cvs = def.ins.filter((j) => j.kind !== "image");
+      for (const [, k] of code.matchAll(/\bc\[(\d)\]/g)) expect(cvs[Number(k)], `${t} c${k}`).toBeTruthy();
+      const [vert, frag] = sources(`${t}:dots`);
+      expect(vert).toContain("gl_PointSize");
+      expect(frag).toContain("gl_PointCoord");
+      if (PARTS[t].step) expect(sources(`${t}:step`)[1]).toContain("texelFetch");
+    }
   });
 });

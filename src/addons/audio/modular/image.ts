@@ -1,4 +1,5 @@
 import { LIB, LIB_KINDS } from "./image-lib";
+import { DOT, GRAINS, PARTS, dotShader, stepShader } from "./image-parts";
 
 /**
  * Modules d'image du rack : une texture par module, un shader d'une seule fonction chacun.
@@ -116,11 +117,12 @@ const ORDERS = [[0, 1, 2], [0, 2, 1], [1, 0, 2], [1, 2, 0], [2, 0, 1], [2, 1, 0]
 const wrap = (x: number, n: number) => ((Math.floor(x) % n) + n) % n;
 
 /** Un shader existe pour ce type. */
-export const hasShader = (type: string): boolean => type in IMAGE_GLSL || SWITCHES.has(type) || KIND_OF.has(type.slice(1));
+export const hasShader = (type: string): boolean => type in IMAGE_GLSL || type in PARTS || SWITCHES.has(type) || KIND_OF.has(type.slice(1));
 
 /** Source complète du shader d'un module. */
 export function fragment(type: string): string {
-  if (IMAGE_GLSL[type]) return `${HEAD}void main(){vec3 o;${IMAGE_GLSL[type]}O=vec4(clamp(o,0.,1.),1.);}`;
+  const own = IMAGE_GLSL[type] ?? PARTS[type]?.base;
+  if (own) return `${HEAD}void main(){vec3 o;${own}O=vec4(clamp(o,0.,1.),1.);}`;
   const name = type.slice(1);
   const kind = KIND_OF.get(name)!;
   const call = LIB_CALL[kind].replace(/\bf\(/, `f_${name}(`).replace("k_(", `k_${name}(`).replaceAll("g(p", `g_${name}(p`);
@@ -136,6 +138,12 @@ export function fragment(type: string): string {
   need(call);
   const body = Object.keys(LIB).filter((n) => used.has(n)).map((n) => LIB[n]).join("\n");
   return `${LIB_HEAD}${body}\nvoid main(){vec2 p=(u-.5)*vec2(px.x/px.y,1.)*zm;float q=C_[0]*.5;O=vec4(clamp(${call},0.,1.),1.);}`;
+}
+
+/** Sommets et couleurs d'un programme : un type de module, ou pour des grains `type:step` et `type:dots`. */
+export function sources(key: string): [vert: string, frag: string] {
+  const [type, pass] = key.split(":");
+  return pass === "step" ? [VERT, stepShader(HEAD, type)] : pass === "dots" ? [dotShader(HEAD, type), DOT] : [VERT, fragment(type)];
 }
 
 /** Position d'un aiguillage pour une tension donnée ; `last` : la précédente. */
@@ -168,7 +176,7 @@ type Side = { tex: WebGLTexture; fbo: WebGLFramebuffer };
 type Target = { sides: Side[]; at: number; deep: boolean };
 /** Ce qu'un module garde d'une image à l'autre, même sans être calculé. */
 type State = { type: string; cv: Float32Array; phase: number; turns: Float32Array; at: number };
-type Program = { prog: WebGLProgram; frag: WebGLShader; loc: Record<string, WebGLUniformLocation | null> | null };
+type Program = { prog: WebGLProgram; vert: WebGLShader; frag: WebGLShader; loc: Record<string, WebGLUniformLocation | null> | null };
 
 /** Rendu WebGL2 des modules d'image. */
 export class ImageRack {
@@ -176,8 +184,11 @@ export class ImageRack {
   private programs = new Map<string, Program | null>();
   private targets = new Map<string, Target>();
   private states = new Map<string, State>();
+  /** Position et vitesse des grains d'un module. */
+  private clouds = new Map<string, { sides: Side[]; at: number; fresh: boolean }>();
   private nodes = new Map<string, ImageNode>();
   private readonly deep: boolean;
+  private readonly exact: boolean;
   private readonly later: { COMPLETION_STATUS_KHR: number } | null;
   private clock = 0;
   /** Recul du cadre : au-delà de 1, plus de motif visible. */
@@ -197,7 +208,8 @@ export class ImageRack {
     const gl = canvas.getContext("webgl2", { alpha: false, antialias: false, powerPreference: "high-performance" });
     if (!gl) throw new Error("WebGL2 indisponible");
     this.gl = gl;
-    this.deep = !!gl.getExtension("EXT_color_buffer_float") || !!gl.getExtension("EXT_color_buffer_half_float");
+    this.exact = !!gl.getExtension("EXT_color_buffer_float");
+    this.deep = this.exact || !!gl.getExtension("EXT_color_buffer_half_float");
     this.later = gl.getExtension("KHR_parallel_shader_compile");
     gl.bindVertexArray(gl.createVertexArray());
     gl.pixelStorei(gl.UNPACK_ALIGNMENT, 1);
@@ -269,11 +281,29 @@ export class ImageRack {
   }
 
   private drop(id: string): void {
-    for (const x of this.targets.get(id)?.sides ?? []) {
+    for (const x of [...(this.targets.get(id)?.sides ?? []), ...(this.clouds.get(id)?.sides ?? [])]) {
       this.gl.deleteTexture(x.tex);
       this.gl.deleteFramebuffer(x.fbo);
     }
     this.targets.delete(id);
+    this.clouds.delete(id);
+  }
+
+  /** Grains d'un module, gardés d'une image à l'autre. */
+  private cloud(id: string): { sides: Side[]; at: number; fresh: boolean } {
+    let c = this.clouds.get(id);
+    if (!c) {
+      const gl = this.gl;
+      const side = (): Side => {
+        const tex = this.texture(1, 1, null);
+        gl.texImage2D(gl.TEXTURE_2D, 0, this.exact ? gl.RGBA32F : gl.RGBA16F, GRAINS, GRAINS, 0, gl.RGBA, this.exact ? gl.FLOAT : gl.HALF_FLOAT, null);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.NEAREST);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MAG_FILTER, gl.NEAREST);
+        return { tex, fbo: this.frame(tex) };
+      };
+      this.clouds.set(id, (c = { sides: [side(), side()], at: 0, fresh: true }));
+    }
+    return c;
   }
 
   /** Programme prêt, ou null (en préparation sans bloquer la page, ou en erreur). */
@@ -289,15 +319,16 @@ export class ImageRack {
         gl.attachShader(prog, s);
         return s;
       };
-      add(gl.VERTEX_SHADER, VERT);
-      p = { prog, frag: add(gl.FRAGMENT_SHADER, fragment(type)), loc: null };
+      const [vert, frag] = sources(type);
+      const v = add(gl.VERTEX_SHADER, vert);
+      p = { prog, vert: v, frag: add(gl.FRAGMENT_SHADER, frag), loc: null };
       gl.linkProgram(prog);
       this.programs.set(type, p);
     }
     if (!p || p.loc) return p;
     if (this.later && !gl.getProgramParameter(p.prog, this.later.COMPLETION_STATUS_KHR)) return null;
     if (!gl.getProgramParameter(p.prog, gl.LINK_STATUS)) {
-      if (!gl.isContextLost()) this.error = `${type} : ${gl.getShaderInfoLog(p.frag) || gl.getProgramInfoLog(p.prog)}`;
+      if (!gl.isContextLost()) this.error = `${type} : ${gl.getShaderInfoLog(p.vert) || gl.getShaderInfoLog(p.frag) || gl.getProgramInfoLog(p.prog)}`;
       this.programs.set(type, null);
       return null;
     }
@@ -359,31 +390,57 @@ export class ImageRack {
     nodes.forEach((n, i) => {
       if (SWITCHES.has(n.type) || (!wanted.has(n.id) && i % 8 !== this.turn)) return;
       const from = n.from.map((f) => this.source(f));
-      const memory = MEMORY.has(n.type);
+      const memory = MEMORY.has(n.type) || n.type in PARTS;
       const t = this.target(n.id, memory || from.includes(n.id));
       if (memory && !step) return;
       const pr = this.program(n.type);
       if (!pr?.loc) return;
       const s = this.states.get(n.id)!;
       const next = t.sides.length > 1 ? 1 - t.at : 0;
-      gl.useProgram(pr.prog);
-      this.bind(pr, "tA", 0, this.image(from[0]));
-      this.bind(pr, "tB", 1, this.image(from[1]));
-      this.bind(pr, "tC", 2, this.image(from[2]));
-      this.bind(pr, "tS", 3, t.sides.length > 1 ? t.sides[t.at].tex : this.black);
-      if (n.type === "iwave") this.scope(pr, trace(n.id));
-      gl.uniform1fv(pr.loc.k, Float32Array.from({ length: 4 }, (_, j) => n.k[j] ?? 0));
-      gl.uniform1fv(pr.loc.c, s.cv);
-      gl.uniform1fv(pr.loc.h, s.turns);
-      gl.uniform1f(pr.loc.tm, this.clock);
-      gl.uniform1f(pr.loc.ph, s.phase);
-      gl.uniform1f(pr.loc.fr, Math.min(6, Math.max(1, dt * 60)));
-      gl.uniform1i(pr.loc.mask, n.mask);
-      gl.uniform2f(pr.loc.px, this.width, this.height);
-      gl.uniform1f(pr.loc.zm, this.framing);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, t.sides[next].fbo);
-      gl.viewport(0, 0, this.width, this.height);
+      const feed = (pr: Program, memo: WebGLTexture, more = 0) => {
+        gl.useProgram(pr.prog);
+        this.bind(pr, "tA", 0, this.image(from[0]));
+        this.bind(pr, "tB", 1, this.image(from[1]));
+        this.bind(pr, "tC", 2, this.image(from[2]));
+        this.bind(pr, "tS", 3, memo);
+        if (n.type === "iwave") this.scope(pr, trace(n.id));
+        const loc = pr.loc!;
+        gl.uniform1fv(loc.k, Float32Array.from({ length: 4 }, (_, j) => n.k[j] ?? 0));
+        gl.uniform1fv(loc.c, s.cv);
+        gl.uniform1fv(loc.h, s.turns);
+        gl.uniform1f(loc.tm, this.clock);
+        gl.uniform1f(loc.ph, s.phase);
+        gl.uniform1f(loc.fr, Math.min(6, Math.max(1, dt * 60)));
+        gl.uniform1i(loc.mask, n.mask | more);
+        gl.uniform2f(loc.px, this.width, this.height);
+        gl.uniform1f(loc.zm, this.framing);
+      };
+      const into = (side: Side, w: number, h: number) => {
+        gl.bindFramebuffer(gl.FRAMEBUFFER, side.fbo);
+        gl.viewport(0, 0, w, h);
+      };
+      const part = PARTS[n.type];
+      const steps = part?.step && this.deep ? this.program(`${n.type}:step`) : null;
+      const dots = part ? this.program(`${n.type}:dots`) : null;
+      if (part && (!dots?.loc || (part.step && this.deep && !steps?.loc))) return;
+      const cloud = steps ? this.cloud(n.id) : null;
+      if (steps && cloud) {
+        feed(steps, cloud.sides[cloud.at].tex, cloud.fresh ? 256 : 0);
+        cloud.at = 1 - cloud.at;
+        cloud.fresh = false;
+        into(cloud.sides[cloud.at], GRAINS, GRAINS);
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+      }
+      feed(pr, t.sides.length > 1 ? t.sides[t.at].tex : this.black);
+      into(t.sides[next], this.width, this.height);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
+      if (dots) {
+        feed(dots, cloud ? cloud.sides[cloud.at].tex : this.black, cloud ? 512 : 0);
+        gl.enable(gl.BLEND);
+        gl.blendEquation(gl.MAX);
+        gl.drawArrays(gl.POINTS, 0, GRAINS * GRAINS);
+        gl.disable(gl.BLEND);
+      }
       t.at = next;
     });
   }
