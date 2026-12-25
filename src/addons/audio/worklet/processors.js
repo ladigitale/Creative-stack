@@ -654,6 +654,8 @@ const HILB_B = [0.4021921162426, 0.856171088242, 0.9722909545651, 0.995288479127
 const MODULAR = {
   vco(m, i, q, o, sr) {
     const w = m.l || (m.l = new Wave(4));
+    // seules les formes écoutées sont calculées
+    const use = m.outs;
     const f = C4 * p2(m, 0, i[0] + (q[0] + w.wander(q[3], sr)) / 12 + i[1] * q[1] * 4);
     const dt = Math.min(0.45, f / sr);
     const pw = clamp(q[2] + i[2] * 0.45, 0.03, 0.97);
@@ -661,12 +663,12 @@ const MODULAR = {
     if (ph >= 1) {
       ph -= 1;
       const d = ph / dt;
-      if (m.b) w.step(3, -2, Math.min(1, d + (1 - pw) / dt));
+      if (m.b && use & 8) w.step(3, -2, Math.min(1, d + (1 - pw) / dt));
       m.b = 1;
-      w.bend(1, 8 * dt, d);
-      w.step(2, -2, d);
-      w.step(3, 2, d);
-    } else if (m.ph < 0.5 && ph >= 0.5) w.bend(1, -8 * dt, (ph - 0.5) / dt);
+      if (use & 2) w.bend(1, 8 * dt, d);
+      if (use & 4) w.step(2, -2, d);
+      if (use & 8) w.step(3, 2, d);
+    } else if (use & 2 && m.ph < 0.5 && ph >= 0.5) w.bend(1, -8 * dt, (ph - 0.5) / dt);
     if (m.c & 8) {
       // synchro dure : la phase repart à l'instant exact du front, entre deux échantillons
       const v = i[3];
@@ -685,11 +687,11 @@ const MODULAR = {
     }
     const high = ph < pw ? 1 : 0;
     if (high !== m.b) {
-      w.step(3, high ? 2 : -2, high ? 0 : clamp((ph - pw) / dt, 0, 1));
+      if (use & 8) w.step(3, high ? 2 : -2, high ? 0 : clamp((ph - pw) / dt, 0, 1));
       m.b = high;
     }
     m.ph = ph;
-    o[0] = w.out(0, Math.sin(TAU * ph));
+    o[0] = w.out(0, use & 1 ? Math.sin(TAU * ph) : 0);
     o[1] = w.out(1, tri(ph));
     o[2] = w.out(2, 2 * ph - 1);
     o[3] = w.out(3, high ? 1 : -1);
@@ -832,7 +834,7 @@ const MODULAR = {
   },
   vcf(m, i, q, o, sr) {
     const x = i[1] * q[2] * 6 + i[2];
-    if (m.kx[0] !== x || m.kx[1] !== q[0]) {
+    if ((!m.calm || !(++m.beat & 3)) && (m.kx[0] !== x || m.kx[1] !== q[0])) {
       m.kx[0] = x;
       m.kx[1] = q[0];
       m.ky[0] = Math.tan(Math.PI * clamp((q[0] * exp2(x)) / sr, 0.0002, 0.45));
@@ -1417,11 +1419,16 @@ const MODULAR = {
     const x = Math.abs(m.c & 2 ? i[1] : i[0]);
     m.e += (x - m.e) * (x > m.e ? coef(m, 0, 0.004, sr) : coef(m, 1, q[1], sr));
     const t = q[0];
-    o[0] = i[0] * (m.e > t ? Math.pow(t / m.e, 0.85) : 1) * q[2];
+    if (!(++m.beat & 3)) m.d = m.e > t ? Math.pow(t / m.e, 0.85) : 1;
+    o[0] = i[0] * m.d * q[2];
   },
   ladder(m, i, q, o, sr) {
-    const g = 1 - exp2(1.4426950408889634 * (-TAU * clamp(q[0] * p2(m, 0, i[1] * q[2] * 6 + i[2]), 10, sr * 0.3)) / sr);
-    if (!m.l) m.l = new Float64Array(4);
+    if (!m.l) {
+      m.l = new Float64Array(4);
+      m.beat = 3;
+    }
+    if (!m.calm || !(++m.beat & 3)) m.ky[1] = 1 - exp2((1.4426950408889634 * (-TAU * clamp(q[0] * p2(m, 0, i[1] * q[2] * 6 + i[2]), 10, sr * 0.3))) / sr);
+    const g = m.ky[1];
     const l = m.l;
     let x = softClip(i[0] * (1 + q[1]) - q[1] * 4.3 * l[3]);
     for (let k = 0; k < 4; k++) {
@@ -1823,6 +1830,8 @@ const SLOW = new Set("lfo quad slfo rnd dc adsr ad ar ahd slew att ofs inv sum m
 const SAMPLED = { sh: 1, asr: 1, img: 255 };
 /** Modules sans mémoire longue : au repos tant que rien d'audible ne les écoute. */
 const DROWSY = new Set("vco saws sub op harm noise ring mix vca lpg xfade vcf ladder acid sallen pole vowel fold tfold wrap cheby curve sat diode clip rect rate bits xmod dcb".split(" "));
+/** Mêmes entrées, même sortie : rien à refaire tant que rien ne bouge. */
+const STEADY = new Set("dc att ofs inv sum mix vca xfade curve rect logic not comp chord form".split(" "));
 /** Modules à grande mémoire, réservée avant de les brancher. */
 const HEAVY = new Set("delay ping taps freeze verb comb apf flang vco saws phaser".split(" "));
 /** Au-delà, un nouveau circuit se prépare pendant que l'ancien joue. */
@@ -1852,9 +1861,38 @@ const WHOLE = {
   },
 };
 
+/** Sature d'une traite. */
+WHOLE.sat = (m, x, q, y) => {
+  const a = x[0];
+  const i = m.so[0] * BLOCK;
+  const g = q[0];
+  for (let s = 0; s < BLOCK; s++) y[s] = softClip(a[i + s] * g);
+};
+
+/**
+ * Boucle de calcul d'un type de module. Une fermeture par type : le navigateur optimise chacune pour sa seule
+ * fonction, au lieu d'un appel qui change de cible à chaque module.
+ */
+const looper = (f) => (r, m, s, end) => {
+  const { i: x, q, o, y, from, so, lag, nin, outs } = m;
+  const sr = sampleRate;
+  const last = BLOCK - 1;
+  for (; s < end; s++) {
+    for (let k = 0; k < nin; k++) x[k] = from[k][so[k] * BLOCK + ((s - lag[k]) & last)];
+    f(m, x, q, o, sr);
+    // borne chaque sortie ; une valeur non finie remet le module à zéro, jamais muet pour toujours
+    if (!(Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) + Math.abs(o[3]) < 8)) r.tame(m);
+    if (outs & 1) y[s] = o[0];
+    if (outs & 2) y[BLOCK + s] = o[1];
+    if (outs & 4) y[2 * BLOCK + s] = o[2];
+    if (outs & 8) y[3 * BLOCK + s] = o[3];
+  }
+};
+const LOOPS = Object.fromEntries(Object.keys(MODULAR).map((t) => [t, looper(MODULAR[t])]));
+
 function newModule(id, t, io) {
   const m = {
-    id, t, io, f: MODULAR[t], c: 0, hop: 1, to: [], ti: [], need: true, shut: false, asleep: false,
+    id, t, io, f: MODULAR[t], loop: LOOPS[t], steady: STEADY.has(t), whole: WHOLE[t] || null, calm: false, beat: 3, still: false, c: 0, hop: 1, to: [], ti: [], need: true, shut: false, asleep: false,
     i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(4), y: new Float64Array(4 * BLOCK), outs: 0, lag: new Uint8Array(8), at: 0, group: 0,
     src: new Array(8).fill(null), so: new Uint8Array(8), sg: new Float64Array(8), nsrc: new Array(8).fill(null), nso: new Uint8Array(8), nin: 0, from: new Array(8).fill(NONE), fading: true, turning: true,
     g: new Uint8Array(4), kx: new Float64Array(4).fill(NaN), ky: new Float64Array(4),
@@ -2082,6 +2120,11 @@ class CsModular extends AudioWorkletProcessor {
         m.hop = h;
       }
     }
+    for (const m of mods) {
+      m.still = false;
+      m.calm = true;
+      for (const k of [1, 2]) for (const a of [m.nsrc[k], m.src[k]]) if (a && a.hop === 1) m.calm = false;
+    }
     this.naps = mods.filter((m) => m.hop === 1 && DROWSY.has(m.t) && this.groups[m.group].length === 1).reverse();
     for (const m of mods) {
       m.need = true;
@@ -2119,11 +2162,12 @@ class CsModular extends AudioWorkletProcessor {
   run(m, s, end, fade) {
     if (m.asleep) return;
     if (m.hop > 1) return this.runSlow(m, fade);
-    if (WHOLE[m.t] && !m.fading && end - s === BLOCK) return WHOLE[m.t](m, m.from, m.q, m.y);
-    const { i: x, q, o, y, f, from, so, lag, nin, outs } = m;
+    if (m.whole && !m.fading && end - s === BLOCK) return m.whole(m, m.from, m.q, m.y);
+    if (!m.fading && m.loop) return m.loop(this, m, s, end);
+    const { i: x, q, o, y, f, outs } = m;
     for (; s < end; s++) {
       if (m.fading) this.cross(m, fade, s);
-      else for (let k = 0; k < nin; k++) x[k] = from[k][so[k] * BLOCK + ((s - lag[k]) & (BLOCK - 1))];
+      else for (let k = 0; k < m.nin; k++) x[k] = m.from[k][m.so[k] * BLOCK + ((s - m.lag[k]) & (BLOCK - 1))];
       f(m, x, q, o, sampleRate);
       // borne chaque sortie ; une valeur non finie remet le module à zéro, jamais muet pour toujours
       if (!(Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) + Math.abs(o[3]) < 8)) this.tame(m);
@@ -2139,7 +2183,18 @@ class CsModular extends AudioWorkletProcessor {
     const { i: x, o, y, from, so, nin, outs } = m;
     const last = BLOCK - 1;
     if (m.fading) this.cross(m, fade * BLOCK, last);
-    else for (let k = 0; k < nin; k++) x[k] = from[k][so[k] * BLOCK + last];
+    else {
+      let same = m.still && !m.turning;
+      for (let k = 0; k < nin; k++) {
+        const v = from[k][so[k] * BLOCK + last];
+        if (v !== x[k]) {
+          x[k] = v;
+          same = false;
+        }
+      }
+      if (same) return;
+    }
+    let moved = m.fading || m.turning;
     m.f(m, x, m.q, o, sampleRate / BLOCK);
     if (!(Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) + Math.abs(o[3]) < 8)) this.tame(m);
     for (let k = 0; k < 4; k++) {
@@ -2148,13 +2203,18 @@ class CsModular extends AudioWorkletProcessor {
       const v = o[k];
       const from0 = y[at + last];
       if (from0 === v) {
-        if (y[at] !== v) y.fill(v, at, at + BLOCK);
+        if (y[at] !== v) {
+          y.fill(v, at, at + BLOCK);
+          moved = true;
+        }
       } else {
+        moved = true;
         const d = (v - from0) / BLOCK;
         for (let s = 0; s < last; s++) y[at + s] = from0 + d * (s + 1);
         y[at + last] = v;
       }
     }
+    m.still = m.steady && !moved;
   }
 
   /** Horloge reçue : position au début du bloc, rapprochée en douceur de celle annoncée (les messages arrivent avec un peu de gigue). */
@@ -2208,8 +2268,12 @@ class CsModular extends AudioWorkletProcessor {
       }
       for (let j = 0; j < mods.length; j++) {
         const m = mods[j];
-        if (m.hop > 1 || m.asleep) this.scope(m, BLOCK - 1, 4);
-        else for (let s = 0; s < BLOCK; s += 4) this.scope(m, s, 1);
+        if (m.hop > 1 || m.asleep) {
+          // tension lente : un relevé tous les quatre blocs suffit, chacun son tour
+          if ((((base / BLOCK) | 0) & 3) === (j & 3)) this.scope(m, BLOCK - 1, 16);
+        }
+        // courbe d'un son déjà complète pour cet envoi : plus rien à relever
+        else if (m.fw < SCOPE || !m.isFast || m.x < 2) for (let s = 0; s < BLOCK; s += 4) this.scope(m, s, 1);
       }
     }
     if (this.io.out && this.io.out.length) {
