@@ -1016,7 +1016,8 @@ const MODULAR = {
     o[1] = x % 1 < 0.5 ? 1 : 0;
     o[2] = (x * 2) % 1 < 0.5 ? 1 : 0;
     o[3] = (x * 4) % 1 < 0.5 ? 1 : 0;
-    m.ph += q[0] / 60 / sr;
+    // CV : le tempo suit la tension, un volt = deux fois plus vite
+    m.ph += (q[0] / 60 / sr) * p2(m, 0, clamp(i[1], -2, 2));
     if (m.ph >= 4) m.ph -= 4;
   },
   div(m, i, q, o) {
@@ -1832,6 +1833,8 @@ const SAMPLED = { sh: 1, asr: 1, img: 255 };
 const DROWSY = new Set("vco saws sub op harm noise ring mix vca lpg xfade vcf ladder acid sallen pole vowel fold tfold wrap cheby curve sat diode clip rect rate bits xmod dcb".split(" "));
 /** Mêmes entrées, même sortie : rien à refaire tant que rien ne bouge. */
 const STEADY = new Set("dc att ofs inv sum mix vca xfade curve rect logic not comp chord form".split(" "));
+/** Commande de tempo : lue avec un bloc de retard, sinon l'horloge et tout ce qu'elle entraîne formeraient une seule boucle. */
+const late = (m, k) => m.t === "clock" && k === 1;
 /** Modules à grande mémoire, réservée avant de les brancher. */
 const HEAVY = new Set("delay ping taps freeze verb comb apf flang vco saws phaser".split(" "));
 /** Au-delà, un nouveau circuit se prépare pendant que l'ancien joue. */
@@ -2063,8 +2066,9 @@ class CsModular extends AudioWorkletProcessor {
       const me = { low: count, n: count++, on: true };
       seen.set(m, me);
       open.push(m);
-      for (const src of m.nsrc) {
-        if (!src) continue;
+      for (let k = 0; k < 8; k++) {
+        const src = m.nsrc[k];
+        if (!src || late(m, k)) continue;
         const it = seen.get(src);
         if (!it) me.low = Math.min(me.low, visit(src).low);
         else if (it.on) me.low = Math.min(me.low, it.n);
@@ -2112,7 +2116,7 @@ class CsModular extends AudioWorkletProcessor {
     for (const m of mods) {
       let slow = SLOW.has(m.t) && this.groups[m.group].length === 1;
       if (slow) each(m, (a, k) => {
-        if ((hop.get(a) || a.hop) === 1 && !(a.t === "noise" ? SAMPLED[m.t] : (SAMPLED[m.t] || 0) & (1 << k))) slow = false;
+        if (!late(m, k) && (hop.get(a) || a.hop) === 1 && !(a.t === "noise" ? SAMPLED[m.t] : (SAMPLED[m.t] || 0) & (1 << k))) slow = false;
       });
       hop.set(m, slow ? BLOCK : 1);
     }
