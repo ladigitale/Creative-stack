@@ -17,9 +17,9 @@ export const IMAGE_GLSL: Record<string, string> = {
   icells: "vec2 q=p*k[0]*exp2(c[0]*2.),i=floor(q);float d=9.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=i+vec2(x,y),h=hash2(g);d=min(d,length(g+.5+.45*sin(TAU*(h+ph*.3+c[1]))-q));}o=vec3(1.-clamp(d,0.,1.));",
   iramp: "float a=radians(k[0]);o=vec3(fract(clamp(dot(p,vec2(cos(a),sin(a)))/1.2+.5,0.,.999)+c[0]));",
   iwave: "float y=(texture(W,vec2(u.x,.5)).r*2.-1.)*k[0],e=1.5/px.y,s=abs(dFdx(y))*px.y;o=vec3(smoothstep(k[1]*.2+e*(1.+s*.7),k[1]*.2,abs(p.y-y*.45)));",
-  // k : numéro, mise en page ou répétition, taille, halo
-  iword: "float z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=p/z+.5,b=step(abs(q-.5),vec2(.5));vec2 t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
-  isign: "float n=k[1],z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=n<1.5?p/z+.5:fract(p/z*n+.5);vec2 b=step(abs(q-.5),vec2(.5)),t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
+  // `ph` : rang du dessin, qui décide de sa place dans le cadre ; k : numéro, mise en page ou répétition, taille, halo
+  iword: "float z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=(p-spot(z))/z+.5,b=step(abs(q-.5),vec2(.5));vec2 t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
+  isign: "float n=k[1],z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=n<1.5?(p-spot(z))/z+.5:fract(p/z*n+.5);vec2 b=step(abs(q-.5),vec2(.5)),t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
   icolor: "o=hsv(fract(k[0]+c[0]),k[1],clamp(k[2]+c[1],0.,1.));",
   irot: "o=A(uv(turn(p,radians(k[0])+TAU*(ph+c[0]))));",
   izoom: "o=A(uv(p/(k[0]*exp2(c[0]*2.))));",
@@ -75,6 +75,8 @@ vec2 q=mix(mix(vec2(cos(a),sin(a)),vec2(cos(a+w),sin(a+w)),smoothstep(.45,.68,s)
 float t=clamp(mix(l,mx,.35),0.,1.),L=mix(.1,.955,pow(t,.85));q*=(.015+.17*clamp(viv,0.,1.))*pow(sin(3.1416*clamp(.06+t*.84,0.,1.)),.7)*(1.-.72*smoothstep(.72,1.,t));
 return mix(lab(L,q.x,q.y),x,keep);}
 vec2 hash2(vec2 q){return fract(sin(vec2(dot(q,vec2(127.1,311.7)),dot(q,vec2(269.5,183.3))))*43758.5453);}
+// place d'un dessin de côté z : n'importe où dans le cadre, à peine coupé par le bord
+vec2 spot(float z){return (hash2(vec2(ph,3.7))-.5)*(max(vec2(0.),vec2(px.x/px.y,1.)*zm-z)+.2*z);}
 float hash3(vec3 q){q=fract(q*.1031);q+=dot(q,q.zyx+31.32);return fract((q.x+q.y)*q.z);}
 float noise(vec3 q){vec3 i=floor(q),f=fract(q);f=f*f*(3.-2.*f);vec2 e=vec2(0,1);
 return mix(mix(mix(hash3(i),hash3(i+e.yxx),f.x),mix(hash3(i+e.xyx),hash3(i+e.yyx),f.x),f.y),mix(mix(hash3(i+e.xxy),hash3(i+e.yxy),f.x),mix(hash3(i+e.xyy),hash3(i+e.yyy),f.x),f.y),f.z);}
@@ -424,7 +426,7 @@ export class ImageRack {
         gl.uniform1fv(loc.c, s.cv);
         gl.uniform1fv(loc.h, s.turns);
         gl.uniform1f(loc.tm, this.clock);
-        gl.uniform1f(loc.ph, s.phase);
+        gl.uniform1f(loc.ph, n.type in SHEETS ? wrap(s.at + Math.round(n.k[0] ?? 0), SHEETS[n.type]) : s.phase);
         gl.uniform1f(loc.fr, Math.min(6, Math.max(1, dt * 60)));
         gl.uniform1i(loc.mask, n.mask | more);
         gl.uniform2f(loc.px, this.width, this.height);
