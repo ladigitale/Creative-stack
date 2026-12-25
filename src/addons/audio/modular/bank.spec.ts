@@ -40,6 +40,19 @@ describe("sons du dehors", () => {
     expect(prepare([], SR).data.length).toBe(0);
   });
 
+  it("un passage choisi est pris depuis son début, sans recherche", () => {
+    const late = new Float32Array(SR * 20);
+    late.set(clicks.subarray(SR * 14), SR * 14);
+    expect(prepare([late], SR, true).cuts.every((c) => c / SR < 12)).toBe(true);
+    expect(prepare([late], SR, true).data.length / SR).toBeCloseTo(12, 0);
+    // chaque discours a son octet de départ et sa taille
+    for (const [, , , from, size] of TAKEN[12]) {
+      expect(from).toBeGreaterThan(0);
+      expect(size).toBeGreaterThan(40_000);
+      expect(from! + size!).toBeLessThan(1_200_000);
+    }
+  });
+
   it("les trois modules jouent la prise reçue, et se taisent sans elle", () => {
     const P = boot();
     const kinds: [string, string][] = [["smp", "trig"], ["cloud", "pos"], ["scrat", "move"]];

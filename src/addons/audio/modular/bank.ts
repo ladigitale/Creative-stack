@@ -5,7 +5,7 @@
  * (`takes.ts`, un seul téléchargement) ; au-delà, d'une recherche en direct dans toute la collection.
  */
 
-import { TAKEN } from "./takes";
+import { TAKEN, type Listed } from "./takes";
 
 const FIELD = "collection:radio-aporee-maps AND licenseurl:*publicdomain* AND title:";
 /** Familles de sons : nom de façade et recherche. Ajouter à la fin : le rang est enregistré dans les patchs. */
@@ -22,6 +22,7 @@ export const KINDS: [name: string, query: string][] = [
   ["Bêtes", `${FIELD}(crickets OR frogs OR cicadas OR frog OR bees)`],
   ["Eau", `${FIELD}(fountain OR dripping OR drops OR boat OR harbour OR stream)`],
   ["78 tours", "collection:78rpm AND licenseurl:*publicdomain* AND year:[1900 TO 1925]"],
+  ["Discours", "collection:librivoxaudio AND licenseurl:*publicdomain* AND title:(speeches OR orations OR eloquence OR suffrage)"],
 ];
 export const TAKES = 999;
 /** Premières prises : la liste vérifiée. */
@@ -54,8 +55,11 @@ async function find(kind: number, n: number): Promise<Found["docs"][number] | nu
   return (await page((n % first.numFound) + 1)).docs[0] ?? null;
 }
 
-/** Le début du fichier suffit : on arrête de lire dès qu'on en a assez (l'image d'en-tête ne compte pas). */
-async function head(url: string, enough: number): Promise<ArrayBuffer> {
+/**
+ * On arrête de lire dès qu'on en a assez (l'image d'en-tête ne compte pas). `from` : premier octet gardé, pour
+ * un passage choisi (archive.org ne sert pas de morceau : le début est lu puis jeté).
+ */
+async function read(url: string, enough: number, from = 0): Promise<ArrayBuffer> {
   const stop = new AbortController();
   // réseau lent : on renonce, le son suivant est tenté
   const late = setTimeout(() => stop.abort(), 15000);
@@ -64,11 +68,11 @@ async function head(url: string, enough: number): Promise<ArrayBuffer> {
   const reader = r.body.getReader();
   const parts: Uint8Array[] = [];
   let size = 0;
-  let need = enough;
+  let need = from + enough;
   for (;;) {
     const { done, value } = await reader.read();
     if (done) break;
-    if (!size && value.length > 10 && value[0] === 0x49 && value[1] === 0x44 && value[2] === 0x33)
+    if (!from && !size && value.length > 10 && value[0] === 0x49 && value[1] === 0x44 && value[2] === 0x33)
       need += (value[6] << 21) | (value[7] << 14) | (value[8] << 7) | value[9];
     parts.push(value);
     size += value.length;
@@ -84,14 +88,15 @@ async function head(url: string, enough: number): Promise<ArrayBuffer> {
     all.set(p, at);
     at += p.length;
   }
-  return all.buffer;
+  return all.slice(from).buffer;
 }
 
 /**
  * Prépare un son : une voix, graves inutiles ôtés, le passage le plus vivant, niveau égal d'un son à l'autre,
- * bords adoucis, et les attaques (`cuts`, en échantillons) où SAMPLE se cale.
+ * bords adoucis, et les attaques (`cuts`, en échantillons) où SAMPLE se cale. `asIs` : passage déjà choisi, pris
+ * depuis son début.
  */
-export function prepare(channels: Float32Array[], sr: number): { data: Float32Array; cuts: Float32Array } {
+export function prepare(channels: Float32Array[], sr: number, asIs = false): { data: Float32Array; cuts: Float32Array } {
   const len = channels[0]?.length ?? 0;
   const mono = new Float32Array(len);
   const k = 1 - Math.exp((-2 * Math.PI * 110) / sr);
@@ -118,7 +123,7 @@ export function prepare(channels: Float32Array[], sr: number): { data: Float32Ar
   const span = Math.min(frames, Math.round(SECONDS * 50));
   let from = 0;
   let best = -1;
-  for (let f = Math.min(25, frames - span); f + span <= frames; f += 25) {
+  for (let f = Math.min(25, frames - span); !asIs && f + span <= frames; f += 25) {
     let up = 0;
     let sum = 0;
     for (let j = f + 1; j < f + span; j++) {
@@ -157,9 +162,9 @@ export function prepare(channels: Float32Array[], sr: number): { data: Float32Ar
 
 const cache = new Map<number, Promise<Take>>();
 
-async function fetchTake(id: string, file: string, title: string, by: string, ac: BaseAudioContext): Promise<Take> {
-  const b = await ac.decodeAudioData(await head(`https://archive.org/cors/${encodeURIComponent(id)}/${file.split("/").map(encodeURIComponent).join("/")}`, 600_000));
-  return { ...prepare(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), b.sampleRate), title, by, url: `https://archive.org/details/${id}` };
+async function fetchTake([id, file, title, from, size]: Listed, by: string, ac: BaseAudioContext): Promise<Take> {
+  const b = await ac.decodeAudioData(await read(`https://archive.org/cors/${encodeURIComponent(id)}/${file.split("/").map(encodeURIComponent).join("/")}`, size ?? 600_000, from));
+  return { ...prepare(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), b.sampleRate, from !== undefined), title, by, url: `https://archive.org/details/${id}` };
 }
 
 async function load(kind: number, n: number, ac: BaseAudioContext): Promise<Take> {
@@ -169,16 +174,15 @@ async function load(kind: number, n: number, ac: BaseAudioContext): Promise<Take
       const doc = await find(kind, n * 137);
       const { files } = doc ? await json<{ files: FileInfo[] }>(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`) : { files: [] };
       const mp3 = files.filter((f) => /\.mp3$/i.test(f.name)).sort((a, b) => Number(a.size ?? 9e9) - Number(b.size ?? 9e9))[0];
-      if (doc && mp3) return await fetchTake(doc.identifier, mp3.name, doc.title ?? doc.identifier, [doc.creator ?? []].flat().join(", "), ac);
+      if (doc && mp3) return await fetchTake([doc.identifier, mp3.name, doc.title ?? doc.identifier], [doc.creator ?? []].flat().join(", "), ac);
     } catch {
       // introuvable ou illisible : la liste prend le relais
     }
   }
-  const [id, file, title] = list[n % list.length];
   try {
-    return await fetchTake(id, file, title, "", ac);
+    return await fetchTake(list[n % list.length], "", ac);
   } catch {
-    return fetchTake(...list[(n + 1) % list.length], "", ac);
+    return fetchTake(list[(n + 1) % list.length], "", ac);
   }
 }
 
