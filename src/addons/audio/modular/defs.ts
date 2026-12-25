@@ -127,7 +127,7 @@ export const DEFS: ModuleDef[] = [
   def("env", "ar", "AR", "Montée, descente", "GATE", [ENVT("a", "A", 0.05), ENVT("r", "R", 0.4)], "ENV:c"),
   def("env", "ahd", "AHD", "Montée, palier, descente", "TRIG", [ENVT("a", "A", 0.005), ENVT("h", "H", 0.1), ENVT("d", "D", 0.3)], "ENV:c"),
   def("env", "func", "FUNCTION", "Montée et descente, en boucle", "TRIG CV", [log("a", "RISE", 0.0005, 20, 0.1, 0, "s"), log("d", "FALL", 0.0005, 20, 0.4, 0, "s"), { ...lin("loop", "LOOP", 0, 1, 0, 1), names: ["1 fois", "Boucle"] }, lin("cv", "CURVE", 0, 1, 0)], "ENV:c EOC:g"),
-  def("env", "slew", "SLEW", "Glissement", "IN", [ENVT("up", "UP", 0.1), ENVT("dn", "DOWN", 0.1)], "OUT:c"),
+  def("env", "slew", "SLEW", "Glissement", "IN", [ENVT("up", "UP", 0.1, 60), ENVT("dn", "DOWN", 0.1, 60)], "OUT:c"),
   def("env", "foll", "FOLLOW", "Suiveur d’enveloppe", "IN", [ENVT("rel", "REL", 0.1, 2)], "ENV:c"),
   def("mix", "vca", "VCA", "Amplificateur commandé", "IN CV", [lin("lvl", "LEVEL", 0, 2, 1)], "OUT:a"),
   def("mix", "vcae", "VCA EXP", "Amplificateur exponentiel", "IN CV", [lin("lvl", "LEVEL", 0, 1, 0)], "OUT:a"),
