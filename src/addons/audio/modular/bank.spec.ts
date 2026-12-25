@@ -1,0 +1,89 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { KINDS, loadTake, prepare, takeKey } from "./bank";
+import { readRack, toGraph } from "./core";
+
+const SR = 48000;
+/** Clics toutes les 0,5 s sur un fond faible, 20 s, avec un grave constant. */
+const clicks = Float32Array.from({ length: SR * 20 }, (_, i) => {
+  const t = (i % (SR / 2)) / SR;
+  return 0.3 + 0.002 * Math.sin(i) + 0.1 * Math.exp(-t * 40) * Math.sin(2 * Math.PI * 900 * t);
+});
+
+type Mod = { y: Float64Array };
+type Proc = { receive(d: unknown): void; process(i: unknown[], o: Float32Array[][]): boolean; byId: Map<string, Mod> };
+function boot(): new () => Proc {
+  const reg: Record<string, unknown> = {};
+  const src = readFileSync(resolve(process.cwd(), "src/addons/audio/worklet/processors.js"), "utf8");
+  new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", "currentTime", src)(
+    class { port = { postMessage() {}, onmessage: null }; }, (n: string, c: unknown) => (reg[n] = c), SR, 0);
+  return reg["cs-modular"] as new () => Proc;
+}
+
+describe("sons du dehors", () => {
+  it("garde douze secondes, sans grave, à niveau égal, et trouve les attaques", () => {
+    const { data, cuts } = prepare([clicks], SR);
+    expect(data.length / SR).toBeCloseTo(12, 0);
+    expect(data.reduce((s, v) => s + v, 0) / data.length).toBeLessThan(0.01);
+    const top = data.reduce((m, v) => Math.max(m, Math.abs(v)), 0);
+    expect(top).toBeGreaterThan(0.15);
+    expect(top).toBeLessThan(3);
+    expect(cuts.length).toBeGreaterThan(18);
+    for (let i = 2; i < cuts.length; i++) expect((cuts[i] - cuts[i - 1]) / SR).toBeCloseTo(0.5, 1);
+  });
+
+  it("supporte un silence et un son très court", () => {
+    expect(prepare([new Float32Array(SR)], SR).data.every((v) => v === 0)).toBe(true);
+    expect(prepare([new Float32Array(100)], SR).data.length).toBe(0);
+    expect(prepare([], SR).data.length).toBe(0);
+  });
+
+  it("les trois modules jouent la prise reçue, et se taisent sans elle", () => {
+    const P = boot();
+    const kinds: [string, string][] = [["smp", "trig"], ["cloud", "pos"], ["scrat", "move"]];
+    for (const [type, jack] of kinds) {
+      const run = (send: boolean): number => {
+        const p = new P();
+        p.receive(toGraph(readRack({
+          playing: true,
+          modules: [{ id: "1", type: "lfo", p: { rate: 3 } }, { id: "2", type, p: { kind: 2, n: 7 } }, { id: "3", type: "out", p: {} }],
+          cables: [{ from: type === "smp" ? "1.osqr" : "1.osin", to: `2.${jack}` }, { from: `2.${type === "cloud" ? "ol" : "oout"}`, to: "3.l" }],
+        })));
+        if (send) p.receive({ k: "bank", key: takeKey(2, 7), ...prepare([clicks], SR) });
+        let e = 0;
+        for (let b = 0; b < 375; b++) {
+          const o = [new Float32Array(128), new Float32Array(128)];
+          p.process([], [o]);
+          for (const v of o[0]) {
+            expect(Number.isFinite(v)).toBe(true);
+            e = Math.max(e, Math.abs(v));
+          }
+        }
+        return e;
+      };
+      expect(run(false), type).toBe(0);
+      expect(run(true), type).toBeGreaterThan(0.02);
+    }
+  });
+
+  it("cherche, lit le début du fichier et passe au suivant s'il manque", async () => {
+    const asked: string[] = [];
+    vi.stubGlobal("fetch", async (u: string) => {
+      asked.push(String(u));
+      if (u.includes("advancedsearch")) return Response.json({ response: { numFound: 5, docs: [{ identifier: `x${asked.length}`, title: "T", creator: "Q" }] } });
+      if (u.includes("/metadata/")) return Response.json({ files: asked.length < 4 ? [{ name: "a.jpg" }] : [{ name: "gros.mp3", size: "900" }, { name: "d/pe tit.mp3", size: "20" }] });
+      return new Response(new Uint8Array(2000));
+    });
+    const ac = { decodeAudioData: async () => ({ numberOfChannels: 1, sampleRate: SR, getChannelData: () => clicks }) } as unknown as BaseAudioContext;
+    const t = await loadTake(1, 3, ac);
+    expect(t).toMatchObject({ title: "T", by: "Q" });
+    expect(asked.at(-1)).toMatch(/^https:\/\/archive\.org\/cors\/x3\/d\/pe%20tit\.mp3$/);
+    expect(await loadTake(1, 3, ac)).toBe(t);
+    vi.unstubAllGlobals();
+  });
+
+  it("les recherches ne visent que le domaine public", () => {
+    for (const [name, q] of KINDS) expect(q, name).toContain("licenseurl:*publicdomain*");
+  });
+});

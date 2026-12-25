@@ -2,6 +2,7 @@
  * Modules du rack (`sonic-modular`) : façade de chaque type. L'ordre des entrées, potards et sorties
  * est celui du traitement (`worklet/processors.js`, table MODULAR). Une fonction par module.
  */
+import { KINDS, TAKES } from "./bank";
 
 /** Nature du signal : couleur du câble qui part d'une sortie. */
 export type SignalKind = "audio" | "cv" | "pitch" | "gate" | "image";
@@ -73,6 +74,8 @@ function lib(family: string, type: string, name: string, hint: string, images: s
   });
   return img(family, type, name, hint, images, moves ? "CV MOVE" : "CV", made);
 }
+/** Prise d'archive.org (voir bank.ts) : famille et numéro. */
+const TAKE: Knob[] = [{ ...lin("kind", "SOUND", 0, KINDS.length - 1, 0, 1), names: KINDS.map((k) => k[0]) }, lin("n", "TAKE", 0, TAKES, 0, 1)];
 /** Modules MIDI et audio du monde extérieur (attributs `midi` et `input` du moteur). */
 const CH = lin("ch", "CH", 1, 16, 1, 1);
 const CH_IN: Knob = { ...lin("ch", "CH", 0, 16, 0, 1), names: ["Tous", ...Array.from({ length: 16 }, (_, i) => String(i + 1))] };
@@ -84,6 +87,7 @@ const SPEED = (def: number) => lin("speed", "SPEED", -2, 2, def);
 
 export const FAMILIES: Record<string, string> = {
   src: "Sources",
+  smp: "Samples",
   lfo: "LFO",
   env: "Enveloppes",
   mix: "VCA, mix",
@@ -114,6 +118,9 @@ export const DEFS: ModuleDef[] = [
   def("src", "sub", "SUB", "Une et deux octaves en dessous", "IN", [], "−1:a −2:a"),
   def("src", "op", "OP", "Sinus pour la FM", "V/OCT PM", [lin("ratio", "RATIO", 0.5, 16, 1, 0.5), lin("idx", "INDEX", 0, 2, 0.4), lin("fb", "FDBK", 0, 1, 0)], "OUT:a"),
   def("src", "harm", "HARMO", "Somme de huit harmoniques", "V/OCT", [1, 0.5, 0.33, 0.25, 0, 0, 0, 0].map((v, i) => lin(`h${i + 1}`, String(i + 1), 0, 1, v)), "OUT:a"),
+  def("smp", "smp", "SAMPLE", "Un son du dehors, coupé sur ses attaques", "TRIG V/OCT POS SPEED", [...TAKE, lin("pos", "START", 0, 1, 0), log("len", "LEN", 0.02, 12, 1, 0, "s"), lin("speed", "SPEED", -2, 2, 1), lin("lvl", "LEVEL", 0, 1.5, 0.8)], "OUT:a POS:c"),
+  def("smp", "cloud", "GRAINS SON", "Un son du dehors en nuage de grains", "POS V/OCT DENS", [...TAKE, lin("pos", "POS", 0, 1, 0.3), log("size", "SIZE", 0.01, 0.6, 0.12, 0, "s"), log("dens", "DENS", 0.5, 80, 12, 0, "Hz"), lin("spray", "SPRAY", 0, 1, 0.15), lin("semi", "½T", -24, 24, 0, 1)], "L:a R:a"),
+  def("smp", "scrat", "SCRATCH", "Un son du dehors sous la main", "MOVE CUT", [...TAKE, lin("pos", "START", 0, 1, 0.2), log("wide", "WIDTH", 0.02, 3, 0.4, 0, "s"), log("heft", "WEIGHT", 0.002, 0.4, 0.02, 0, "s")], "OUT:a"),
   def("lfo", "lfo", "LFO", "Oscillateur lent", "FM RST", [log("rate", "RATE", 0.01, 60, 1, 0, "Hz"), lin("pw", "PW", 0.03, 0.97, 0.5)], "SIN:c TRI:c SAW:c SQR:g"),
   def("lfo", "quad", "LFO QUAD", "Quatre phases", "FM RST", [log("rate", "RATE", 0.01, 60, 0.5, 0, "Hz")], "0°:c 90°:c 180°:c 270°:c"),
   def("lfo", "slfo", "LFO SYNC", "Calé sur l’horloge", "CLK RST", [lin("n", "TOPS", 1, 64, 4, 1)], "SIN:c TRI:c SAW:c SQR:g"),

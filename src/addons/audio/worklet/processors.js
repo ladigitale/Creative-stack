@@ -1236,6 +1236,89 @@ const MODULAR = {
     if (++m.w >= 4096) m.w = 0;
     o[0] = (i[0] + y) * 0.65;
   },
+  smp(m, i, q, o, sr) {
+    // sans câble sur TRIG, le passage tourne en boucle
+    const t = m.io.bank.get(q[0] * 1000 + q[1]);
+    if (!t) return (o[0] = o[1] = 0);
+    const b = t.data;
+    const n = b.length;
+    const len = clamp(q[3] * sr, 64, n);
+    if (up(m, 0, i[0]) || (!(m.c & 1) && (m.ph >= len || !m.b))) {
+      const at = clamp(q[2] + i[2], 0, 1) * n;
+      let k = 0;
+      while (k + 1 < t.cuts.length && Math.abs(t.cuts[k + 1] - at) <= Math.abs(t.cuts[k] - at)) k++;
+      m.k = Math.min(t.cuts[k] || 0, Math.max(0, n - len));
+      m.ph = 0;
+      m.b = 1;
+      // la fin du coup précédent s'éteint en 3 ms
+      m.d = m.e;
+    }
+    let y = 0;
+    const v = (q[4] + i[3]) * p2(m, 0, i[1]);
+    if (m.b && m.ph < len) {
+      const x = m.k + (v < 0 ? len - 1 - m.ph : m.ph);
+      const j = x | 0;
+      const f = Math.min(sr * 0.003, len * 0.25);
+      if (j >= 0 && j + 1 < n) y = (b[j] + (b[j + 1] - b[j]) * (x - j)) * Math.min(1, m.ph / f, (len - m.ph) / f);
+      m.ph += Math.abs(v);
+    }
+    m.d *= 1 - 330 / sr;
+    m.e = (y + m.d) * 1;
+    o[0] = m.e * q[5];
+    o[1] = (m.k + Math.min(m.ph, len)) / n;
+  },
+  cloud(m, i, q, o, sr) {
+    const t = m.io.bank.get(q[0] * 1000 + q[1]);
+    o[0] = o[1] = 0;
+    if (!t) return;
+    const b = t.data;
+    const n = b.length;
+    // huit grains au plus : place, avancée, pas, durée, côté
+    const g = m.l || (m.l = Array.from({ length: 8 }, () => ({ at: 0, ph: 1, step: 1, dt: 0, side: 0.5 })));
+    const rate = clamp(q[4] * p2(m, 0, i[2] * 3), 0.2, 200);
+    const size = clamp(q[3], 0.005, 1);
+    if (--m.n <= 0) {
+      m.n = (sr / rate) * (0.6 + Math.random() * 0.8);
+      const f = g[m.k];
+      if (f.ph >= 1) {
+        f.step = exp2(i[1] + q[6] / 12);
+        f.dt = 1 / (size * (0.7 + Math.random() * 0.6) * sr);
+        f.at = wrap(clamp(q[2] + i[0], 0, 1) + (Math.random() - 0.5) * q[5], 1) * Math.max(1, n - (f.step / f.dt) - 2);
+        f.ph = 0;
+        f.side = 0.15 + Math.random() * 0.7;
+      }
+      m.k = (m.k + 1) & 7;
+    }
+    const loud = 2.6 / Math.sqrt(Math.max(1, Math.min(8, rate * size)));
+    for (let k = 0; k < 8; k++) {
+      const f = g[k];
+      if (f.ph >= 1) continue;
+      const j = f.at | 0;
+      if (j >= 0 && j + 1 < n) {
+        const w = 4 * f.ph * (1 - f.ph);
+        const y = (b[j] + (b[j + 1] - b[j]) * (f.at - j)) * w * w * loud;
+        o[0] += y * (1 - f.side);
+        o[1] += y * f.side;
+      }
+      f.at += f.step;
+      f.ph += f.dt;
+    }
+  },
+  scrat(m, i, q, o, sr) {
+    // la tension tient le disque : le son avance et recule avec elle, et se tait quand elle s'arrête
+    const t = m.io.bank.get(q[0] * 1000 + q[1]);
+    if (!t) return (o[0] = 0);
+    const b = t.data;
+    const k = coef(m, 0, q[4], sr);
+    m.a += (i[0] * q[3] * sr - m.a) * k;
+    const was = m.d;
+    m.d += (m.a - m.d) * k;
+    const x = wrap(q[2] * b.length + m.d, b.length - 1);
+    const j = x | 0;
+    const open = m.c & 2 ? hi(m, 1, i[1]) : 1;
+    m.e += (open * Math.min(1, Math.abs(m.d - was) * 5) - m.e) * coef(m, 1, 0.002, sr);
+    o[0] = (b[j] + (b[j + 1] - b[j]) * (x - j)) * m.e;
+  },
   freeze(m, i, q, o, sr) {
     // porte haute : la dernière tranche tourne en boucle, bords adoucis
     const b = buf(m, 131072);
@@ -1923,7 +2006,7 @@ class CsModular extends AudioWorkletProcessor {
     this.next = null;
     this.queue = [];
     this.dip = 1;
-    this.io = { in: null, out: [], link: { on: false, seen: false, run: false, starts: 0, beat: 0, at: 0, bpm: 120, ph: 0, step: 0 } };
+    this.io = { bank: new Map(), in: null, out: [], link: { on: false, seen: false, run: false, starts: 0, beat: 0, at: 0, bpm: 120, ph: 0, step: 0 } };
     this.port.onmessage = (e) => this.receive(e.data);
     const first = options && options.processorOptions && options.processorOptions.graph;
     if (first) this.receive(first);
@@ -1931,6 +2014,11 @@ class CsModular extends AudioWorkletProcessor {
 
   receive(d, again = false) {
     if (d === "stop") this.alive = false;
+    // son prêt (`data`) ou plus demandé par le circuit
+    else if (d.k === "bank") {
+      if (d.data) this.io.bank.set(d.key, d);
+      else this.io.bank.delete(d.key);
+    }
     else if (d.k === "play") {
       if (this.play !== !!d.v) this.mods.forEach(quiet);
       this.play = !!d.v;

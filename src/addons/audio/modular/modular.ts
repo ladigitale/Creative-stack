@@ -8,6 +8,7 @@ import { nodeOf } from "../../interactive";
 import { SonicMidi } from "../midi";
 import { encode, type MidiMessage } from "../midi/core";
 import { readRack, toGraph, type Rack } from "./core";
+import { loadTake, takeKey, type Take } from "./bank";
 import { macroValue, type Macro } from "./macro";
 import "../patch";
 
@@ -17,6 +18,10 @@ export type ModularState = {
   modules: number;
   cables: number;
   playing: boolean;
+  /** Sons chargés pour ce patch (modules SAMPLE, GRAINS SON, SCRATCH) : à citer. */
+  samples: { title: string; by: string; url: string }[];
+  /** Sons encore en route. */
+  loading: number;
 };
 
 const SCOPE = 64;
@@ -76,6 +81,9 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   private watch: ReturnType<typeof setTimeout> | null = null;
   private restarts = 0;
   private lastState = "";
+  /** Sons envoyés au processeur, et ceux qui arrivent, par prise. */
+  private bank = new Map<number, Take | null>();
+  private asking: ReturnType<typeof setTimeout> | null = null;
   private tensions = new Map<string, Float32Array>();
   /** Potard tenu, pas encore dans le patch. */
   private held = new Map<string, number[]>();
@@ -144,6 +152,10 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.node?.port.postMessage({ k: "param", id, i: index, v: value });
     this.params = "";
     const m = this.patch.modules.find((x) => x.id === id);
+    if (m?.def.family === "smp" && index < 2) {
+      m.p[index] = value;
+      this.fetchBank(350);
+    }
     if (m?.def.image) this.held.set(id, (this.held.get(id) ?? m.p).map((v, i) => (i === index ? value : v)));
   }
 
@@ -212,6 +224,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       modules: this.patch.modules.length,
       cables: this.patch.cables.length,
       playing: this.patch.playing,
+      samples: [...this.bank.values()].filter((t) => t !== null).map(({ title, by, url }) => ({ title, by, url })),
+      loading: [...this.bank.values()].filter((t) => t === null).length,
     };
   }
 
@@ -488,6 +502,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.unfeed();
     this.node.disconnect();
     this.node = null;
+    this.bank.clear();
   }
 
   /**
@@ -520,6 +535,40 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.route.to(ref === "none" ? null : ((isAudioSink(el) ? el.getAudioInput() : null) ?? master));
   }
 
+  /** Demande les sons du patch, oublie les autres. Attend un instant : un potard qui tourne traverse beaucoup de prises. */
+  private fetchBank(wait = 0): void {
+    if (this.asking) clearTimeout(this.asking);
+    this.asking = setTimeout(() => {
+      this.asking = null;
+      const node = this.node;
+      const want = new Map(this.patch.modules.filter((m) => m.def.family === "smp").map((m) => [takeKey(m.p[0], m.p[1]), m.p]));
+      if (!node) return;
+      for (const key of this.bank.keys())
+        if (!want.has(key)) {
+          this.bank.delete(key);
+          node.port.postMessage({ k: "bank", key });
+        }
+      for (const [key, p] of want) {
+        if (this.bank.has(key)) continue;
+        this.bank.set(key, null);
+        loadTake(p[0], p[1], node.context).then(
+          (t) => {
+            if (this.node !== node || !this.bank.has(key)) return;
+            this.bank.set(key, t);
+            node.port.postMessage({ k: "bank", key, data: t.data, cuts: t.cuts });
+            this.publish();
+          },
+          () => {
+            // pas de réseau, son illisible : le module reste muet, le prochain changement de patch réessaie
+            if (this.node === node) this.bank.delete(key);
+            this.publish();
+          },
+        );
+      }
+      this.publish();
+    }, wait);
+  }
+
   /** Envoie au processeur ce qui a changé : seulement les potards, ou tout le graphe. */
   private push(): void {
     const port = this.node?.port;
@@ -531,6 +580,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
         port.postMessage({ ...g, bar: this.quantize, n: ++this.sent });
         this.expect();
       }
+      this.fetchBank();
       port.postMessage({ k: "play", v: this.patch.playing });
       this.release(this.patch.playing ? new Set(this.patch.modules.filter((m) => m.def.family === "io").map((m) => m.id)) : new Set());
       this.reach();

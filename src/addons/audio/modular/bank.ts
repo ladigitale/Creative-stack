@@ -1,0 +1,191 @@
+/**
+ * Sons du dehors pour les modules SAMPLE, GRAINS et SCRATCH : enregistrements du domaine public d'archive.org,
+ * cherchés, coupés et préparés à la demande. Une prise = une famille (`kind`) et un numéro (`n`) : le patch ne
+ * porte que ces deux nombres, et retrouve le même son partout.
+ */
+
+const FIELD = "collection:radio-aporee-maps AND licenseurl:*publicdomain* AND title:";
+/** Familles de sons : nom de façade et recherche. Ajouter à la fin : le rang est enregistré dans les patchs. */
+export const KINDS: [name: string, query: string][] = [
+  ["Voix", `${FIELD}(voices OR voice OR voix OR speaking OR singing OR choir OR prayer OR speech)`],
+  ["Cloches", `${FIELD}(bells OR bell OR cloches OR glocken OR carillon OR chimes)`],
+  ["Oiseaux", `${FIELD}(birds OR bird OR blackbird OR nightingale OR owl OR crows OR geese)`],
+  ["Trains", `${FIELD}(train OR metro OR subway OR tram OR railway OR trains)`],
+  ["Marché", `${FIELD}(market OR cafe OR bar OR restaurant OR crowd)`],
+  ["Machines", `${FIELD}(machine OR factory OR engine OR workshop OR escalator OR construction OR elevator)`],
+  ["Rue", `${FIELD}(accordion OR musicians OR busker OR orchestra OR band OR piano OR violin OR guitar OR music OR drums)`],
+  ["Jeux", `${FIELD}(playground OR children OR school OR football)`],
+  ["Matières", `${FIELD}(metal OR gate OR door OR fence OR footsteps OR steps OR ice OR glass)`],
+  ["Bêtes", `${FIELD}(crickets OR frogs OR cicadas OR frog OR bees)`],
+  ["Eau", `${FIELD}(fountain OR dripping OR drops OR boat OR harbour OR stream)`],
+  ["78 tours", "collection:78rpm AND licenseurl:*publicdomain* AND year:[1900 TO 1925]"],
+];
+export const TAKES = 999;
+/** Durée gardée, en secondes. */
+export const SECONDS = 12;
+
+export type Take = { data: Float32Array; cuts: Float32Array; title: string; by: string; url: string };
+export const takeKey = (kind: number, n: number): number => Math.round(kind) * 1000 + Math.round(n);
+
+type Found = { numFound: number; docs: { identifier: string; title?: string; creator?: string | string[] }[] };
+type FileInfo = { name: string; format?: string; size?: string };
+
+async function json<T>(url: string): Promise<T> {
+  const r = await fetch(url, { signal: AbortSignal.timeout(15000) });
+  if (!r.ok) throw new Error(`HTTP ${r.status}`);
+  return (await r.json()) as T;
+}
+
+const totals = new Map<number, number>();
+async function find(kind: number, n: number): Promise<Found["docs"][number] | null> {
+  const page = async (p: number): Promise<Found> => {
+    const q = new URLSearchParams([["q", KINDS[kind][1]], ["fl[]", "identifier"], ["fl[]", "title"], ["fl[]", "creator"], ["sort[]", "identifier asc"], ["rows", "1"], ["page", String(p)], ["output", "json"]]);
+    return (await json<{ response: Found }>(`https://archive.org/advancedsearch.php?${q}`)).response;
+  };
+  const known = totals.get(kind);
+  const first = await page((known ? n % known : n) + 1);
+  totals.set(kind, first.numFound);
+  if (first.docs[0] || !first.numFound) return first.docs[0] ?? null;
+  return (await page((n % first.numFound) + 1)).docs[0] ?? null;
+}
+
+/** Le début du fichier suffit : on arrête de lire dès qu'on en a assez (l'image d'en-tête ne compte pas). */
+async function head(url: string, enough: number): Promise<ArrayBuffer> {
+  const stop = new AbortController();
+  // réseau lent : on renonce, le son suivant est tenté
+  const late = setTimeout(() => stop.abort(), 15000);
+  const r = await fetch(url, { signal: stop.signal });
+  if (!r.ok || !r.body) throw new Error(`HTTP ${r.status}`);
+  const reader = r.body.getReader();
+  const parts: Uint8Array[] = [];
+  let size = 0;
+  let need = enough;
+  for (;;) {
+    const { done, value } = await reader.read();
+    if (done) break;
+    if (!size && value.length > 10 && value[0] === 0x49 && value[1] === 0x44 && value[2] === 0x33)
+      need += (value[6] << 21) | (value[7] << 14) | (value[8] << 7) | value[9];
+    parts.push(value);
+    size += value.length;
+    if (size >= need) break;
+    if (need > 4e6) break;
+  }
+  clearTimeout(late);
+  stop.abort();
+  if (need > 4e6) throw new Error("en-tête trop lourd");
+  const all = new Uint8Array(size);
+  let at = 0;
+  for (const p of parts) {
+    all.set(p, at);
+    at += p.length;
+  }
+  return all.buffer;
+}
+
+/**
+ * Prépare un son : une voix, graves inutiles ôtés, le passage le plus vivant, niveau égal d'un son à l'autre,
+ * bords adoucis, et les attaques (`cuts`, en échantillons) où SAMPLE se cale.
+ */
+export function prepare(channels: Float32Array[], sr: number): { data: Float32Array; cuts: Float32Array } {
+  const len = channels[0]?.length ?? 0;
+  const mono = new Float32Array(len);
+  const k = 1 - Math.exp((-2 * Math.PI * 110) / sr);
+  let low = 0;
+  let low2 = 0;
+  for (let i = 0; i < len; i++) {
+    let v = 0;
+    for (const c of channels) v += c[i];
+    v = Number.isFinite(v) ? v / channels.length : 0;
+    low += (v - low) * k;
+    low2 += (v - low - low2) * k;
+    mono[i] = v - low - low2;
+  }
+  // force par tranches de 20 ms
+  const step = Math.max(1, Math.round(sr * 0.02));
+  const frames = Math.floor(len / step);
+  const e = new Float32Array(frames);
+  for (let f = 0; f < frames; f++) {
+    let s = 0;
+    for (let i = f * step; i < (f + 1) * step; i++) s += mono[i] * mono[i];
+    e[f] = Math.sqrt(s / step);
+  }
+  // le passage le plus vivant : là où la force monte et descend le plus, sans le début (manipulation du micro)
+  const span = Math.min(frames, Math.round(SECONDS * 50));
+  let from = 0;
+  let best = -1;
+  for (let f = Math.min(25, frames - span); f + span <= frames; f += 25) {
+    let up = 0;
+    let sum = 0;
+    for (let j = f + 1; j < f + span; j++) {
+      up += Math.max(0, e[j] - e[j - 1]);
+      sum += e[j];
+    }
+    const life = up / (sum + 1e-6) + Math.min(0.2, sum / span);
+    if (life > best) {
+      best = life;
+      from = f;
+    }
+  }
+  const data = mono.slice(from * step, (from + span) * step);
+  const part = Array.from(e.subarray(from, from + span)).sort((a, b) => a - b);
+  const loud = part[Math.floor(part.length * 0.92)] || 0;
+  const gain = loud > 1e-5 ? Math.min(60, 0.22 / loud) : 0;
+  const fade = Math.min(Math.round(sr * 0.01), data.length >> 1);
+  for (let i = 0; i < data.length; i++) {
+    const v = data[i] * gain;
+    data[i] = (v / (1 + Math.abs(v) * 0.35)) * Math.min(1, i / fade, (data.length - 1 - i) / fade);
+  }
+  const cuts: number[] = [];
+  let last = -99;
+  for (let j = 2; j < span; j++) {
+    const a = e[from + j];
+    const before = (e[from + j - 1] + e[from + j - 2]) / 2;
+    if (a > before * 1.5 && a > loud * 0.35 && j - last >= 7) {
+      cuts.push(Math.max(0, (j - 1) * step));
+      last = j;
+    }
+  }
+  // un son sans attaque se découpe à parts égales
+  if (cuts.length < 4) for (let j = 0; j < 12; j++) cuts.push(Math.floor((j * data.length) / 12));
+  return { data, cuts: Float32Array.from(cuts.sort((a, b) => a - b).slice(0, 64)) };
+}
+
+const cache = new Map<number, Promise<Take>>();
+
+async function load(kind: number, n: number, ac: BaseAudioContext): Promise<Take> {
+  let why: unknown = new Error("aucun son");
+  // un fichier absent ou illisible : le suivant
+  for (let k = 0; k < 3; k++) {
+    try {
+      const doc = await find(kind, (n + k * 137) % (TAKES + 1));
+      if (!doc) continue;
+      const { files } = await json<{ files: FileInfo[] }>(`https://archive.org/metadata/${encodeURIComponent(doc.identifier)}`);
+      const mp3 = files.filter((f) => /\.mp3$/i.test(f.name)).sort((a, b) => Number(a.size ?? 9e9) - Number(b.size ?? 9e9))[0];
+      if (!mp3) continue;
+      const bytes = await head(`https://archive.org/cors/${encodeURIComponent(doc.identifier)}/${mp3.name.split("/").map(encodeURIComponent).join("/")}`, 600_000);
+      const b = await ac.decodeAudioData(bytes);
+      const made = prepare(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), b.sampleRate);
+      const by = Array.isArray(doc.creator) ? doc.creator.join(", ") : (doc.creator ?? "");
+      return { ...made, title: doc.title ?? doc.identifier, by, url: `https://archive.org/details/${doc.identifier}` };
+    } catch (e) {
+      why = e;
+    }
+  }
+  throw why;
+}
+
+/** Une prise prête à jouer ; gardée en mémoire (les 16 dernières). Un échec n'est pas retenu. */
+export function loadTake(kind: number, n: number, ac: BaseAudioContext): Promise<Take> {
+  const key = takeKey(kind, n);
+  const old = cache.get(key);
+  if (old) {
+    cache.delete(key);
+    cache.set(key, old);
+    return old;
+  }
+  const p = load(Math.min(KINDS.length - 1, Math.max(0, Math.round(kind))), Math.round(n), ac);
+  cache.set(key, p);
+  p.catch(() => cache.delete(key));
+  if (cache.size > 16) cache.delete(cache.keys().next().value!);
+  return p;
+}
