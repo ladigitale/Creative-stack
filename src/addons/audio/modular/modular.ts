@@ -7,7 +7,7 @@ import { listenDp } from "../../../shared/audio/dp";
 import { nodeOf } from "../../interactive";
 import { SonicMidi } from "../midi";
 import { encode, type MidiMessage } from "../midi/core";
-import { readRack, toGraph, type Rack } from "./core";
+import { readRack, toGraph, type Rack, steadyOptions } from "./core";
 import { loadTake, takeKey, type Take } from "./bank";
 import { macroValue, type Macro } from "./macro";
 import "../patch";
@@ -46,6 +46,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   @property({ type: Number }) gain = 0.8;
   /** Un circuit qui gagne ou perd des modules attend la fin de la mesure (premier module CLOCK). */
   @property({ type: Boolean }) quantize = false;
+  /** Le son passe avant la réactivité : plus de réserve contre les craquements, et calcul allégé sur écran tactile. */
+  @property({ type: Boolean }) steady = false;
   /** DataProvider où publier l'image à distance (`share` d'un `sonic-p2p`) : circuit d'image et tensions, ~20 fois par seconde. */
   @property({ type: String }) cast = "";
   /** Images reçues d'un autre `sonic-modular` (`<id>Peers` d'un `sonic-p2p`) : pas de son, `rack` ignoré. */
@@ -108,6 +110,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
 
   connectedCallback(): void {
     super.connectedCallback();
+    if (this.steady) AudioEngine.prefer(steadyOptions());
     this.bind();
     this.startCast();
     this.unsubscribe = AudioEngine.get().onChange(() => this.ensure());

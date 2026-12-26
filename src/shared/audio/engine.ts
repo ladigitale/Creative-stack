@@ -37,8 +37,24 @@ function nativeCtor(): (new (options?: AudioContextOptions) => AudioContext) | n
   return w.AudioContext ?? w.webkitAudioContext ?? null;
 }
 
+function native(wish: AudioContextOptions): AudioContext {
+  const Ctor = nativeCtor()!;
+  try {
+    return new Ctor(wish);
+  } catch {
+    // fréquence refusée par l'appareil
+    return new Ctor({ latencyHint: wish.latencyHint });
+  }
+}
+
 export class AudioEngine {
   private static factory: ContextFactory | null = null;
+  private static wish: AudioContextOptions = { latencyHint: "interactive" };
+
+  /** Réglages du contexte, à donner avant le premier geste ; sans effet une fois le son lancé. */
+  static prefer(options: AudioContextOptions): void {
+    AudioEngine.wish = { ...AudioEngine.wish, ...options };
+  }
 
   /** Moteur de la page (créé au premier appel). */
   static get(): AudioEngine {
@@ -110,7 +126,7 @@ export class AudioEngine {
   /** Crée et reprend le contexte. À appeler depuis un geste utilisateur. */
   unlock(): Promise<void> {
     if (!this.ac) {
-      const make = AudioEngine.factory ?? (() => new (nativeCtor()!)({ latencyHint: "interactive" }));
+      const make = AudioEngine.factory ?? (() => native(AudioEngine.wish));
       if (!AudioEngine.factory && !nativeCtor()) return Promise.resolve();
       this.ac = make();
       this.buildMaster();

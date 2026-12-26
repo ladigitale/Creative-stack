@@ -496,6 +496,26 @@ function coef(m, k, s, sr) {
   }
   return m.ky[k];
 }
+/** Quatre points, courbe lisse ; hors du son, silence. */
+function cubic(b, x) {
+  const j = Math.floor(x);
+  if (j < 1 || j + 2 >= b.length) return 0;
+  const f = x - j;
+  const c = (b[j + 1] - b[j - 1]) * 0.5;
+  const v = b[j] - b[j + 1];
+  const w = c + v;
+  const a = w + v + (b[j + 2] - b[j]) * 0.5;
+  return ((a * f - w - a) * f + c) * f + b[j];
+}
+/** Son sous la main à la vitesse `v` : moyenné quand il file, adouci quand il traîne, pour ne grésiller ni dans l'un ni dans l'autre. */
+function grain(m, b, x, v) {
+  let y = cubic(b, x);
+  if (v > 1.2) y = (y * 2 + cubic(b, x - v * 0.5) + cubic(b, x + v * 0.5)) * 0.25;
+  const k = Math.min(1, 0.06 + v * 1.1);
+  m.ph += (y - m.ph) * k;
+  m.b2 = (m.b2 || 0) + (m.ph - (m.b2 || 0)) * k;
+  return m.b2;
+}
 const buf = (m, n) => m.buf || (m.buf = new Float32Array(n));
 function readAt(b, w, d) {
   const n = b.length;
@@ -1391,11 +1411,13 @@ const MODULAR = {
     m.a += (i[0] * q[3] * sr - m.a) * k;
     const was = m.d;
     m.d += (m.a - m.d) * k;
-    const x = wrap(q[2] * b.length + m.d, b.length - 1);
-    const j = x | 0;
+    const n = b.length;
+    const v = Math.abs(m.d - was);
+    const x = q[2] * n + m.d;
     const open = m.c & 2 ? hi(m, 1, i[1]) : 1;
-    m.e += (open * Math.min(1, Math.abs(m.d - was) * 5) - m.e) * coef(m, 1, 0.002, sr);
-    o[0] = (b[j] + (b[j + 1] - b[j]) * (x - j)) * m.e;
+    m.e += (open * Math.min(1, v * 5) - m.e) * coef(m, 1, 0.002, sr);
+    // au bout du son, le disque glisse dans le silence au lieu de sauter à l'autre bout
+    o[0] = grain(m, b, x, v) * m.e * clamp(Math.min(x, n - x) / 240, 0, 1);
   },
   platin(m, i, q, o, sr) {
     // le son qui entre se grave en continu ; MAIN haute, la main tient le disque et MOVE le fait avancer et reculer
@@ -1431,9 +1453,9 @@ const MODULAR = {
     const open = held && (m.c & 8 ? hi(m, 1, i[3]) : true) ? 1 : 0;
     m.e += (open * Math.min(1, Math.abs(m.d - was) * 4) - m.e) * coef(m, 1, 0.002, sr);
     if (m.e < 1e-5) return void (o[0] = 0);
-    const x = wrap(m.n + m.d, N);
-    const j = x | 0;
-    o[0] = (b[j] + (b[j + 1 < N ? j + 1 : 0] - b[j]) * (x - j)) * m.e;
+    // jamais par-dessus la tête d'écriture : le plus ancien et le plus récent s'y touchent
+    const back = wrap(m.w - m.n, N);
+    o[0] = grain(m, b, wrap(m.n + m.d, N), Math.abs(m.d - was)) * m.e * clamp(Math.min(back - m.d, m.k - back + m.d) / 240, 0, 1);
   },
   grano(m, i, q, o, sr) {
     // le son qui entre s'écrit sur cinq secondes de bande ; jusqu'à vingt grains le relisent. GEL arrête l'écriture
@@ -1520,8 +1542,8 @@ const MODULAR = {
     }
     o[0] = i[0] * (1 - m.e) + y * m.e;
   },
-  verb(m, i, q, o) {
-    if (!m.l) m.l = [1687, 1931, 2053, 2251, 3109, 3547, 3911, 4219].map((n) => ({ b: new Float32Array(n), w: 0, a: 0 }));
+  verb(m, i, q, o, sr) {
+    if (!m.l) m.l = [1687, 1931, 2053, 2251, 3109, 3547, 3911, 4219].map((n) => ({ b: new Float32Array(sr < 40000 ? Math.round((n * sr) / 48000) : n), w: 0, a: 0 }));
     const g = 0.7 + 0.285 * q[0];
     const dp = 1 - q[1] * 0.85;
     const l = m.l;
@@ -2132,6 +2154,96 @@ WHOLE.sat = (m, x, q, y) => {
   for (let s = 0; s < BLOCK; s++) y[s] = softClip(a[i + s] * g);
 };
 
+/** Entrées d'un module hors boucle, à l'échantillon `s`. */
+function feed(m, s) {
+  const { i: x, from, so, nin } = m;
+  for (let k = 0; k < nin; k++) x[k] = from[k][so[k] * BLOCK + s];
+}
+/** Sorties écoutées, bornées ; une valeur non finie remet le module à zéro, jamais muet pour toujours. */
+function put(r, m, s) {
+  const { o, y, outs } = m;
+  if (!(Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) + Math.abs(o[3]) < 8)) r.tame(m);
+  if (outs & 1) y[s] = o[0];
+  if (outs & 2) y[BLOCK + s] = o[1];
+  if (outs & 4) y[2 * BLOCK + s] = o[2];
+  if (outs & 8) y[3 * BLOCK + s] = o[3];
+}
+/**
+ * Modules rapides les plus courants, un bloc à la fois. Une boucle écrite par type, et non une fabrique : le
+ * navigateur n'optimise ensemble une boucle et son calcul que si la boucle n'en connaît qu'un.
+ */
+const BLOCKS = {
+  vcf(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.vcf(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  ladder(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.ladder(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  vco(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.vco(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  lev(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.lev(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  touch(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.touch(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  pole(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.pole(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  pan(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.pan(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  delay(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.delay(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  xfade(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.xfade(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  pitch(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.pitch(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  comb(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.comb(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  smp(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.smp(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  verb(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.verb(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  acid(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.acid(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  sallen(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.sallen(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  fold(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.fold(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  grano(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.grano(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  cloud(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.cloud(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  ping(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.ping(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  noise(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.noise(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  saws(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.saws(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  sub(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.sub(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  op(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.op(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+};
+
 /**
  * Boucle de calcul d'un type de module. Une fermeture par type : le navigateur optimise chacune pour sa seule
  * fonction, au lieu d'un appel qui change de cible à chaque module.
@@ -2155,7 +2267,7 @@ const LOOPS = Object.fromEntries(Object.keys(MODULAR).map((t) => [t, looper(MODU
 
 function newModule(id, t, io) {
   const m = {
-    id, t, io, f: MODULAR[t], loop: LOOPS[t], steady: STEADY.has(t), whole: WHOLE[t] || null, calm: false, beat: 3, still: false, c: 0, hop: 1, to: [], ti: [], need: true, shut: false, asleep: false,
+    id, t, io, f: MODULAR[t], loop: LOOPS[t], steady: STEADY.has(t), whole: WHOLE[t] || null, block: BLOCKS[t] || null, calm: false, beat: 3, still: false, c: 0, hop: 1, to: [], ti: [], need: true, shut: false, asleep: false,
     i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(4), y: new Float64Array(4 * BLOCK), outs: 0, lag: new Uint8Array(8), at: 0, group: 0,
     src: new Array(8).fill(null), so: new Uint8Array(8), sg: new Float64Array(8), nsrc: new Array(8).fill(null), nso: new Uint8Array(8), nin: 0, from: new Array(8).fill(NONE), fading: true, turning: true,
     g: new Uint8Array(4), kx: new Float64Array(4).fill(NaN), ky: new Float64Array(4),
@@ -2175,6 +2287,7 @@ class CsModular extends AudioWorkletProcessor {
     this.level = 0;
     this.alive = true;
     this.tick = 0;
+    this.turn = 0;
     this.seq = 0;
     this.take = "";
     this.groups = [];
@@ -2439,6 +2552,7 @@ class CsModular extends AudioWorkletProcessor {
     if (m.asleep) return;
     if (m.hop > 1) return this.runSlow(m, fade);
     if (m.whole && !m.fading && end - s === BLOCK) return m.whole(m, m.from, m.q, m.y);
+    if (m.block && !m.fading && end - s === BLOCK) return m.block(this, m);
     if (!m.fading && m.loop) return m.loop(this, m, s, end);
     const { i: x, q, o, y, f, outs } = m;
     for (; s < end; s++) {
@@ -2549,7 +2663,8 @@ class CsModular extends AudioWorkletProcessor {
           if ((((base / BLOCK) | 0) & 3) === (j & 3)) this.scope(m, BLOCK - 1, 16);
         }
         // courbe d'un son déjà complète pour cet envoi : plus rien à relever
-        else if (m.fw < SCOPE || !m.isFast || m.x < 2) for (let s = 0; s < BLOCK; s += 4) this.scope(m, s, 1);
+        // et les sons se relaient : un envoi sur trois chacun
+        else if (m.isFast ? (j + this.turn) % 3 === 0 && (m.fw < SCOPE || m.x < 2) : true) for (let s = 0; s < BLOCK; s += 4) this.scope(m, s, 1);
       }
     }
     if (this.io.out && this.io.out.length) {
@@ -2653,12 +2768,15 @@ class CsModular extends AudioWorkletProcessor {
     const ids = [];
     this.mods.forEach((m, j) => {
       // plus de 2 passages par envoi (~37 ms) : signal audio
-      m.isFast = m.isFast ? m.x > 0 : m.x > 1;
-      m.x = 0;
+      if (!m.isFast || (j + this.turn) % 3 === 0) {
+        m.isFast = m.isFast ? m.x > 0 : m.x > 1;
+        m.x = 0;
+      }
       ids.push(m.id);
       if (m.isFast) data.set(m.fast, j * SCOPE);
       else for (let k = 0; k < SCOPE; k++) data[j * SCOPE + k] = m.slow[(m.sw + k) % SCOPE];
     });
+    this.turn++;
     this.port.postMessage({ ids, data, n: this.next ? this.next.d.n : this.seq }, [data.buffer]);
   }
 }
