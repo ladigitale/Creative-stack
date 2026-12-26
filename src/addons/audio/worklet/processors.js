@@ -1047,6 +1047,44 @@ const MODULAR = {
     o[0] = Math.max(0, m.a) / n;
     o[1] = m.n > 0 ? (m.n--, 1) : 0;
   },
+  // force de jeu : une ligne d'intensité de 5 à 11 notes, un peu d'imprécision, quelques notes effleurées ;
+  // la force règle ensemble le volume, la vitesse d'attaque, la brillance et la chute
+  touch(m, i, q, o, sr) {
+    if (!m.l) {
+      m.l = new Float64Array(8).fill(1);
+      m.n = 0;
+      m.a = m.b = 0;
+    }
+    const l = m.l; // 0 force, 1 volume, 2 pas du volume, 3 ouverture, 4 chute du volume, 5 chute de l'ouverture, 6 longueur de phrase, 7 sommet
+    if (up(m, 0, i[1])) {
+      if (m.n-- <= 0) {
+        m.n = l[6] = 4 + Math.floor(Math.random() * 7);
+        l[7] = Math.random();
+      }
+      const x = 1 - m.n / l[6];
+      const arc = x < l[7] ? x / l[7] : (1 - x) / (1 - l[7] + 1e-6);
+      const soft = Math.random() < 0.14 ? 0.4 : 0;
+      const v = clamp(0.3 + 0.6 * arc + (Math.random() - 0.5) * 0.35 - soft, 0.05, 1);
+      l[0] = 1 - q[0] * (1 - v);
+      l[2] = 1 - Math.exp(-1 / (sr * (0.0004 + 0.006 * (1 - l[0]))));
+      l[3] = 1.25;
+      l[4] = Math.exp((-q[2] * (0.4 + 3.6 * Math.random() * (1.3 - l[0]))) / sr);
+      l[5] = Math.exp(-(1 + 7 * Math.random()) / sr);
+      m.w = 1;
+    }
+    m.w = (m.w || 1) * l[4];
+    l[1] += (l[0] * m.w - l[1]) * l[2];
+    l[3] = 0.8 + (l[3] - 0.8) * l[5];
+    let y = i[0];
+    if (q[1] > 0) {
+      if (!(++m.beat & 7) || !m.ky[0]) m.ky[0] = 1 - Math.exp((-TAU * clamp(250 * exp2(6.2 * (1 - q[1] * (1 - l[0] * l[3]))), 60, sr * 0.3)) / sr);
+      m.a += (y - m.a) * m.ky[0];
+      m.b += (m.a - m.b) * m.ky[0];
+      y = m.b;
+    }
+    o[0] = y * l[1] * (1 + 0.45 * q[0]);
+    o[1] = l[0];
+  },
   gate(m, i, q, o, sr) {
     if (up(m, 0, i[0])) m.n = Math.max(1, (q[0] * sr) | 0);
     o[0] = m.n > 0 ? (m.n--, 1) : 0;

@@ -141,6 +141,7 @@ export const DEFS: ModuleDef[] = [
   def("mix", "vcae", "VCA EXP", "Amplificateur exponentiel", "IN CV", [lin("lvl", "LEVEL", 0, 1, 0)], "OUT:a"),
   def("mix", "tube", "VCA TUBE", "Amplificateur qui sature", "IN CV", [log("lvl", "DRIVE", 0.1, 20, 1.5), lin("bias", "BIAS", -1, 1, 0.3)], "OUT:a"),
   def("mix", "lpg", "LPG", "Porte passe-bas", "IN CV", [lin("ofs", "OPEN", 0, 1, 0), log("dec", "DECAY", 0.01, 2, 0.15, 0, "s")], "OUT:a"),
+  def("mix", "touch", "TOUCH", "Force de jeu : chaque note a la sienne", "IN TRIG", [lin("amt", "VAR", 0, 1, 0.6), lin("tone", "TONE", 0, 1, 0.5), lin("fall", "FALL", 0, 1, 0.3)], "OUT:a FORCE:c"),
   def("mix", "lev", "COMPR", "Compresseur", "IN KEY", [log("thr", "THR", 0.01, 1, 0.3), log("rel", "REL", 0.01, 2, 0.12, 0, "s"), lin("gain", "GAIN", 0, 4, 1.5)], "OUT:a"),
   def("mix", "mix", "MIX", "Mélangeur", "1 2 3 4", ["1", "2", "3", "4"].map((n) => lin(`l${n}`, n, 0, 1.5, 0.7)), "OUT:a"),
   def("mix", "sum", "SUM", "Addition", "A B C", [], "OUT:c"),
@@ -348,7 +349,7 @@ export const DEFS: ModuleDef[] = [
 export const MAX_IMAGES = 40;
 
 export const DEF = new Map(DEFS.map((d) => [d.type, d]));
-export const MAX_MODULES = 192;
+export const MAX_MODULES = 256;
 
 const num = (v: number, d: number) => v.toFixed(d).replace(".", ",").replace("-", "−");
 
