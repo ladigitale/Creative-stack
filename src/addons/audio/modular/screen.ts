@@ -113,7 +113,7 @@ export class SonicModularScreen extends LitElement {
       const from = m.def.ins.filter((j) => j.kind === "image").map((j) => into.get(`${id}.${j.id}`) ?? null);
       for (const f of from) if (f) visit(nodeOf(f));
       const cvs = m.def.ins.filter((j) => j.kind !== "image");
-      this.nodes.push({ id, type: m.def.type, k: m.p, speed: m.def.knobs.findIndex((k) => k.id === "speed"), from, cv: [], mask: cvs.reduce((s, j, i) => s | (into.has(`${id}.${j.id}`) ? 1 << i : 0), 0) });
+      this.nodes.push({ id, type: m.def.type, k: m.p, speed: m.def.knobs.findIndex((k) => k.id === "speed"), center: m.def.knobs.findIndex((k) => k.id === "cx"), from, cv: [], mask: cvs.reduce((s, j, i) => s | (into.has(`${id}.${j.id}`) ? 1 << i : 0), 0) });
     };
     for (const id of known.keys()) visit(id);
   }

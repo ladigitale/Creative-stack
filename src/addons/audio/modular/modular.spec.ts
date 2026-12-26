@@ -180,6 +180,17 @@ describe("modular : image", () => {
   });
 });
 
+describe("modular : centre des images", () => {
+  const by = (t: string) => ALL.find((d) => d.type === t)!;
+  it("se déplace pour les images construites autour d’un point", () => {
+    for (const t of ["ikalei", "itunl", "imiro", "ispir", "iecho", "imire"]) {
+      expect(by(t).knobs.slice(-2).map((k) => [k.id, k.def]), t).toEqual([["cx", 0], ["cy", 0]]);
+      expect(fragment(t), t).toMatch(/p-ct/);
+    }
+    expect(by("ivagu").knobs.some((k) => k.id === "cx")).toBe(false);
+  });
+});
+
 describe("modular : son", () => {
   it("VCO : la à 440 Hz (9 demi-tons au-dessus du do)", () => {
     const x = play({ modules: [{ id: "v", type: "vco", p: { freq: 9, drift: 0 } }, { id: "o", type: "out" }], cables: [["v.osin", "o.l"]] }, 1);

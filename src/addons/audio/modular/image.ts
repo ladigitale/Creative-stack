@@ -12,7 +12,7 @@ import { DOT, GRAINS, PARTS, dotShader, stepShader } from "./image-parts";
  */
 export const IMAGE_GLSL: Record<string, string> = {
   ibars: "float s=sin(TAU*(p.x*k[0]*exp2(c[0]*2.)+ph+c[1]));o=vec3(.5+.5*clamp(s*exp2(k[2]*7.),-1.,1.));",
-  ishape: "float a=atan(p.x,p.y)+TAU*c[1],n=k[0],r=TAU/n,d=n>11.5?length(p):cos(floor(.5+a/r)*r-a)*length(p),z=k[1]*.7*max(0.,1.+c[0]);o=vec3(1.-smoothstep(z,z+.004+k[2]*k[2],d));",
+  ishape: "vec2 w=p-ct;float a=atan(w.x,w.y)+TAU*c[1],n=k[0],r=TAU/n,d=n>11.5?length(w):cos(floor(.5+a/r)*r-a)*length(w),z=k[1]*.7*max(0.,1.+c[0]);o=vec3(1.-smoothstep(z,z+.004+k[2]*k[2],d));",
   icloud: "vec2 q=p*k[0]*exp2(c[0]*2.);float v=0.,g=.5;for(int j=0;j<5;j++){v+=g*noise(vec3(q,ph*.5+c[1]*2.+float(j)*7.));q=q*2.03+3.1;g*=.5;}o=vec3(smoothstep(.2,.8,v));",
   icells: "vec2 q=p*k[0]*exp2(c[0]*2.),i=floor(q);float d=9.;for(int y=-1;y<2;y++)for(int x=-1;x<2;x++){vec2 g=i+vec2(x,y),h=hash2(g);d=min(d,length(g+.5+.45*sin(TAU*(h+ph*.3+c[1]))-q));}o=vec3(1.-clamp(d,0.,1.));",
   iramp: "float a=radians(k[0]);o=vec3(fract(clamp(dot(p,vec2(cos(a),sin(a)))/1.2+.5,0.,.999)+c[0]));",
@@ -21,14 +21,14 @@ export const IMAGE_GLSL: Record<string, string> = {
   iword: "float z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=(p-spot(z))/z+.5,b=step(abs(q-.5),vec2(.5));vec2 t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
   isign: "float n=k[1],z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=n<1.5?(p-spot(z))/z+.5:fract(p/z*n+.5);vec2 b=step(abs(q-.5),vec2(.5)),t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
   icolor: "o=hsv(fract(k[0]+c[0]),k[1],clamp(k[2]+c[1],0.,1.));",
-  irot: "o=A(uv(turn(p,radians(k[0])+TAU*(ph+c[0]))));",
-  izoom: "o=A(uv(p/(k[0]*exp2(c[0]*2.))));",
+  irot: "o=A(uv(turn(p-ct,radians(k[0])+TAU*(ph+c[0]))+ct));",
+  izoom: "o=A(uv((p-ct)/(k[0]*exp2(c[0]*2.))+ct));",
   imove: "o=A(u-vec2(k[0]+c[0],k[1]+c[1]));",
   itile: "vec2 n=k[2]*max(vec2(.2),vec2(k[0],k[1]))*exp2(c[0]);o=A(fract((u-.5)*n+.5));",
-  ikalei: "float n=k[0],r=TAU/n,a=atan(p.y,p.x)+radians(k[1])+TAU*c[0];a=abs(mod(a,r)-r*.5);o=A(uv(length(p)*vec2(cos(a),sin(a))));",
+  ikalei: "vec2 w=p-ct;float n=k[0],r=TAU/n,a=atan(w.y,w.x)+radians(k[1])+TAU*c[0];a=abs(mod(a,r)-r*.5);o=A(uv(length(w)*vec2(cos(a),sin(a))+ct));",
   iwarp: "vec3 b=B(u);o=A(u+(vec2(lum(b),b.g*.5+b.b*.5)-.5)*(k[0]+c[0]*.5));",
   ipixel: "vec2 n=vec2(px.x/px.y,1.)*k[0]*exp2(c[0]*2.);o=A((floor(u*n)+.5)/n);",
-  ipolar: "o=A(vec2(atan(p.x,p.y)/TAU+.5+c[0],length(p)*1.4));",
+  ipolar: "vec2 w=p-ct;o=A(vec2(atan(w.x,w.y)/TAU+.5+c[0],length(w)*1.4));",
   ihue: "vec3 x=A(u);float a=TAU*(k[0]+c[0]);o=clamp(mix(vec3(dot(vec3(.57735),x)*.57735),x,cos(a))+cross(vec3(.57735),x)*sin(a),0.,1.);",
   iharm: `o=accord(A(u),k[1],k[0]+c[0],k[2]+c[1]*.5,k[3]);`,
   itint: "float l=lum(A(u));o=l*(.55+.45*cos(TAU*(k[0]+c[0]+k[1]*l+vec3(0.,.33,.67))))*1.4;",
@@ -44,7 +44,7 @@ export const IMAGE_GLSL: Record<string, string> = {
   imax: "o=max(A(u),B(u));",
   ifade: "o=mix(A(u),B(u),clamp(k[0]+c[0],0.,1.));",
   ikey: "o=mix(A(u),B(u),lum(C(u)));",
-  iecho: "o=max(A(u),self(uv(turn(p,radians(k[2])*fr)/pow(k[1],fr)))*pow(clamp(k[0]+c[0],0.,.995),fr)-.002*fr);",
+  iecho: "o=max(A(u),self(uv(turn(p-ct,radians(k[2])*fr)/pow(k[1],fr)+ct))*pow(clamp(k[0]+c[0],0.,.995),fr)-.002*fr);",
   iblur: "vec3 s=vec3(0.);float z=(k[0]+max(0.,c[0]))*.12;for(int j=0;j<20;j++){float r=sqrt((float(j)+.5)/20.),a=float(j)*2.39996;s+=A(u+z*r*vec2(cos(a)*px.y/px.x,sin(a)));}o=s/20.;",
   iedge: "vec2 e=1.5/px;vec3 x=A(u+vec2(e.x,0.))-A(u-vec2(e.x,0.)),y=A(u+vec2(0.,e.y))-A(u-vec2(0.,e.y));o=sqrt(x*x+y*y)*k[0];",
   screen: "o=k[0]<.5?A(u):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
@@ -56,7 +56,7 @@ export const IMAGE_GLSL: Record<string, string> = {
 const HEAD = `#version 300 es
 precision highp float;
 in vec2 u;out vec4 O;
-uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px;uniform float zm;
+uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px,ct;uniform float zm;
 const float TAU=6.2831853;
 #define p ((u-.5)*vec2(px.x/px.y,1.)*zm)
 vec2 uv(vec2 q){return q*vec2(px.y/px.x,1.)/zm+.5;}
@@ -86,7 +86,7 @@ vec3 hsv(float h,float s,float v){return v*mix(vec3(1.),clamp(abs(fract(h+vec3(0
 const LIB_HEAD = `#version 300 es
 precision highp float;precision highp int;
 in vec2 u;out vec4 O;
-uniform sampler2D tA,tB,tC,tS;uniform float K_[4],C_[4],H_[4],tm,fr;uniform vec2 px;uniform float zm;
+uniform sampler2D tA,tB,tC,tS;uniform float K_[4],C_[4],H_[4],tm,fr;uniform vec2 px,ct;uniform float zm;
 #define P0 K_[0]
 #define P1 K_[1]
 #define P2 K_[2]
@@ -100,18 +100,18 @@ uniform sampler2D tA,tB,tC,tS;uniform float K_[4],C_[4],H_[4],tm,fr;uniform vec2
 vec2 to(vec2 p){return p*vec2(px.y/px.x,1.)/zm+.5;}
 vec3 A(vec2 p){return texture(tA,to(p)).rgb;}
 vec3 B(vec2 p){return texture(tB,to(p)).rgb;}
-vec3 prev(vec2 p){vec2 q=to(p),b=step(vec2(0.),q)*step(q,vec2(1.));return texture(tS,q).rgb*b.x*b.y;}
+vec3 prev(vec2 p){vec2 q=to(p+ct),b=step(vec2(0.),q)*step(q,vec2(1.));return texture(tS,q).rgb*b.x*b.y;}
 `;
 const LIB_CALL: Record<string, string> = {
-  s: "f(p,0,q)",
-  g: "A(f(p,0,q))",
-  w: "A(f(p,B(p),0,q))",
+  s: "f(p-ct,0,q)",
+  g: "A(f(p-ct,0,q)+ct)",
+  w: "A(f(p-ct,B(p),0,q)+ct)",
   r: "A(f(p,L(B(p)),L(B(p+vec2(.012,0.))),L(B(p+vec2(0.,.012))),0,q))",
   m: "f(A(p),B(p),0,q)",
-  n: "f(p,A(p),B(p),0,q)",
+  n: "f(p-ct,A(p),B(p),0,q)",
   c: "f(A(p),0,q)",
   k: "f(p,A(k_(p,0)),0,q)",
-  e: "f(p,A(p),0,q)",
+  e: "f(p-ct,A(p),0,q)",
   v: "f(A(p),A(p+g(p,0,0.)),A(p+g(p,0,1.)),0,q)",
 };
 const KIND_OF = new Map(Object.entries(LIB_KINDS).flatMap(([k, l]) => l.split(" ").map((n) => [n, k] as const)));
@@ -178,6 +178,8 @@ export type ImageNode = {
   k: number[];
   /** Rang du potard SPEED (intégré en phase), −1 sinon. */
   speed: number;
+  /** Rang du potard X du centre (Y le suit), −1 sinon. */
+  center?: number;
   /** Prise de sortie branchée sur chaque entrée d'image (`module.oimg`). */
   from: (string | null)[];
   cv: ArrayLike<number>;
@@ -348,7 +350,7 @@ export class ImageRack {
       return null;
     }
     p.loc = {};
-    for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px", "zm"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
+    for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px", "ct", "zm"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
     return p;
   }
 
@@ -431,6 +433,8 @@ export class ImageRack {
         gl.uniform1i(loc.mask, n.mask | more);
         gl.uniform2f(loc.px, this.width, this.height);
         gl.uniform1f(loc.zm, this.framing);
+        const [x, y] = this.center(n);
+        gl.uniform2f(loc.ct, x, y);
       };
       const into = (side: Side, w: number, h: number) => {
         gl.bindFramebuffer(gl.FRAMEBUFFER, side.fbo);
@@ -462,6 +466,15 @@ export class ImageRack {
       }
       t.at = next;
     });
+  }
+
+  /** Centre d'un module, autour duquel il erre lentement ; au milieu du cadre, il n'en bouge pas. */
+  private center(n: ImageNode): [number, number] {
+    if (n.center === undefined || n.center < 0) return [0, 0];
+    const [x, y] = [n.k[n.center] ?? 0, n.k[n.center + 1] ?? 0];
+    const [far, turn] = [Math.hypot(x, y) * 0.3, (this.clock / 3600) * 2 * Math.PI];
+    const half = this.framing / 2;
+    return [(x + far * Math.sin(turn * 61)) * half * (this.width / this.height), (y + far * Math.cos(turn * 43)) * half];
   }
 
   private image(ref: string | null | undefined): WebGLTexture {
