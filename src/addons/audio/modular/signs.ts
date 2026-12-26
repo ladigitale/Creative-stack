@@ -1,5 +1,5 @@
 /**
- * Mots et signes des modules WORDS et SIGNS : dessinés une fois dans une texture (rouge : le trait, vert : son halo),
+ * Mots et signes des modules WORDS et SIGNS : dessinés une fois dans une texture (anglais puis français ; rouge : le trait, vert : son halo),
  * que le shader place dans l'image. Les autres modules d'image les tordent, les fondent ou les réduisent en grains.
  *
  * Silhouettes : game-icons.net (Lorc, Delapouite et leurs contributeurs), licence CC BY 3.0 ; le signe de la paix et la
@@ -10,6 +10,10 @@ export const WORDS = [
   "STAY HUMAN", "RISE", "FREEDOM", "TENDER", "SILENCE", "REMEMBER", "UNLEARN FEAR", "WE ARE MANY",
   "LIGHT", "NOT IN MY NAME", "DREAM", "NO BORDERS", "FRAGILE", "WAKE UP", "BREAD & ROSES", "STILL HERE",
   "MAKE LOVE NOT WAR", "EQUAL", "DANCE", "ONE EARTH", "LET GO", "SOFT POWER", "TOMORROW", "SPEAK UP",
+  "PAIX", "PLUS JAMAIS ÇA", "RESPIRE", "TENDRESSE", "DÉSARMER", "ENSEMBLE", "ÉCOUTE", "RESTER VIVANTS",
+  "DEBOUT", "LE JOUR SE LÈVE", "DU PAIN ET DES ROSES", "SANS FRONTIÈRES", "DOUCEMENT", "LA NUIT REMUE", "MÉMOIRE", "AIMER",
+  "SILENCE, ON RÊVE", "PAS EN MON NOM", "NI DIEU NI MAÎTRE", "LUEUR", "ENCORE LÀ", "DANSONS", "DÉSOBÉIR", "LE TEMPS DES CERISES",
+  "L’AUBE", "VERTIGE", "ON CONTINUE", "BAISSER LES ARMES", "ÉGALES", "LA MER MONTE", "DEMAIN", "PRENDRE SOIN",
 ];
 export const FACES = ["Poster", "Serif", "Outline", "Repeat", "Machine", "Ring"];
 /** Nom et tracé dans un carré de 512. */
@@ -97,7 +101,9 @@ function word(g: Pen, text: string, face: number): void {
     }
   } else if (face === 1) {
     const font = (px: number) => `italic 400 ${px}px "Playfair Display", Didot, "Bodoni MT", Georgia, "Noto Serif", serif`;
-    const soft = words.map((w) => w[0] + w.slice(1).toLowerCase());
+    // français : majuscule au premier mot seulement
+    const french = WORDS.indexOf(text) >= 32;
+    const soft = words.map((w, i) => (french && i ? w.toLowerCase() : w[0] + w.slice(1).toLowerCase()));
     // deux lignes au plus de deux mots, sinon une par mot
     const rows = soft.length > 3 ? [soft.slice(0, 2).join(" "), soft.slice(2).join(" ")] : soft.length > 1 ? [soft[0], soft.slice(1).join(" ")] : soft;
     rows.forEach((w, i) => line(g, w, font, c, c + (i - (rows.length - 1) / 2) * S * 0.3, wide, S * 0.26));

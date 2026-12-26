@@ -75,6 +75,25 @@ describe("sonic-store persist", () => {
     expect((get("compteur6") as { n: number }).n).toBe(0);
   });
 
+  it("latest : des appuis répétés ne comptent qu'une fois, pending dit quand on attend", async () => {
+    const el = document.createElement("sonic-store");
+    el.id = "compteur9";
+    el.setAttribute("initial", JSON.stringify({ n: 0, last: 0 }));
+    el.setAttribute("reducer", '$merge([$state, {"n": $state.n + 1, "last": $action.payload}])');
+    el.setAttribute("latest", "tire, tick");
+    el.setAttribute("pending", "attente9");
+    document.body.appendChild(el);
+    await (el as unknown as { updateComplete: Promise<unknown> }).updateComplete;
+    for (const p of [1, 2, 3]) dispatch("compteur9", { type: "tire", payload: p });
+    expect((get("attente9") as { on: boolean }).on).toBe(true);
+    await wait(120);
+    expect(get("compteur9")).toMatchObject({ n: 1, last: 3 });
+    expect((get("attente9") as { on: boolean }).on).toBe(false);
+    for (const p of [4, 5]) dispatch("compteur9", { type: "autre", payload: p });
+    await wait(50);
+    expect(get("compteur9")).toMatchObject({ n: 3, last: 5 });
+  });
+
   it("enregistre aussi une écriture externe dans son DataProvider (formulaire, sonic-jsonata), sans action", async () => {
     const a = await mount("compteur7", "test:compteur7");
     // après l'enregistrement du démarrage

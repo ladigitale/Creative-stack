@@ -241,7 +241,7 @@ export const DEFS: ModuleDef[] = [
   img("inat", "icells", "CELLS", "Cellules", "", "SCALE MOVE", [log("scale", "SCALE", 0.5, 30, 5), SPEED(0.4)]),
   img("isrc", "iramp", "RAMP", "Dégradé", "", "SHIFT", [lin("a", "ANGLE", -180, 180, 0, 1, "°")]),
   img("isrc", "iwave", "WAVE", "Dessine le signal reçu", "", "IN", [log("gain", "GAIN", 0.1, 8, 1), lin("fat", "THICK", 0, 1, 0.05)]),
-  img("isrc", "iword", "WORDS", "Un mot en anglais, choisi par la tension", "", "WORD SIZE", [{ ...lin("at", "WORD", 0, WORDS.length - 1, 0, 1), names: WORDS }, { ...lin("face", "FACE", 0, FACES.length - 1, 0, 1), names: FACES }, lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
+  img("isrc", "iword", "WORDS", "Un mot, choisi par la tension", "", "WORD SIZE", [{ ...lin("at", "WORD", 0, WORDS.length - 1, 0, 1), names: WORDS }, { ...lin("face", "FACE", 0, FACES.length - 1, 0, 1), names: FACES }, lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
   img("isrc", "isign", "SIGNS", "Un signe de paix ou de guerre, choisi par la tension (silhouettes : game-icons.net, CC BY 3.0)", "", "SIGN SIZE", [{ ...lin("at", "SIGN", 0, SIGNS.length - 1, 0, 1), names: SIGNS.map((x) => x[0]) }, lin("n", "TILE", 1, 6, 1, 1), lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
   img("isrc", "icolor", "COLOR", "Couleur unie", "", "HUE VAL", [lin("h", "HUE", 0, 1, 0.05), lin("s", "SAT", 0, 1, 0.8), lin("v", "VAL", 0, 1, 1)]),
   img("igeo", "irot", "ROTATE", "Tourner", "IMG", "CV", [lin("a", "ANGLE", -180, 180, 0, 1, "°"), SPEED(0)]),

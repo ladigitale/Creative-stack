@@ -27,6 +27,14 @@
         "history": {
           "type": "number"
         },
+        "latest": {
+          "type": "string",
+          "description": "Types d'action dont seule la dernière compte quand elle se répète avant son calcul, séparés par des virgules (ex. hasard)"
+        },
+        "pending": {
+          "type": "string",
+          "description": "DataProvider mis à { on: true } pendant le calcul d'une action de latest, puis { on: false } (bouton en attente)"
+        },
         "history-skip": {
           "type": "string",
           "description": "Types d'action hors de l'historique d'annulation, séparés par des virgules (ex. select)"

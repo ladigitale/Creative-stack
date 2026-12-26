@@ -101,6 +101,16 @@ export class SonicModularRack extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.bind();
+    if (typeof IntersectionObserver === "function") {
+      this.watch = new IntersectionObserver((e) => {
+        this.seen = e.at(-1)!.isIntersecting;
+        const next = this.seen ? this.kept : null;
+        if (!next) return;
+        this.kept = null;
+        this.show(next);
+      }, { rootMargin: "300px" });
+      this.watch.observe(this);
+    }
     if (typeof ResizeObserver === "function") {
       this.resize = new ResizeObserver(() => {
         const w = Math.floor(this.clientWidth);
@@ -117,6 +127,8 @@ export class SonicModularRack extends LitElement {
     this.stop?.();
     this.stop = null;
     clearTimeout(this.later);
+    this.watch?.disconnect();
+    this.seen = true;
     this.resize?.disconnect();
     this.source?.onTraces.delete(this.paint);
     this.source?.onMacro.delete(this.onMacro);
@@ -134,15 +146,20 @@ export class SonicModularRack extends LitElement {
     this.stop = listenDp(this.rack.trim(), (v) => {
       const next = readRack(v);
       clearTimeout(this.later);
+      this.kept = null;
       const kept = new Set(this.patch.modules.map((m) => m.id + m.def.type));
       const fresh = next.modules.filter((m) => !kept.has(m.id + m.def.type)).length;
       // patch neuf : le son et l'image d'abord, les façades ensuite ; d'autres patchs arrivés entre-temps ne sont pas dessinés
-      if (this.hasUpdated && this.patch.modules.length && fresh > 40) this.later = window.setTimeout(() => this.show(next), 250);
+      if (this.hasUpdated && this.patch.modules.length && fresh > 40) this.later = window.setTimeout(() => (this.seen ? this.show(next) : (this.kept = next)), 250);
       else this.show(next);
     });
   }
 
   private later = 0;
+  /** Rack hors de l'écran : le patch neuf attend d'être regardé pour être dessiné. */
+  private seen = true;
+  private kept: Rack | null = null;
+  private watch: IntersectionObserver | null = null;
   private show(patch: Rack): void {
     this.patch = patch;
     this.sort();
