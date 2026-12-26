@@ -74,3 +74,40 @@ describe("liaison", () => {
   });
   it("lie les mêmes notes à chaque tour", () => expect(fronts(0.5)).toEqual(fronts(0.5)));
 });
+
+describe("glissé", () => {
+  const path = (prob: number) => {
+    const p = boot();
+    send(p, {
+      modules: [{ id: "0", type: "clock", p: { bpm: 120 } }, { id: "1", type: "seq", p: { s1: 0, s2: 12, n: 2 } }, { id: "2", type: "glide", p: { p: prob, n: 4, die: 1, t: 0.1 } }, { id: "3", type: "out" }],
+      cables: [["0.o18", "1.clk"], ["1.ovoct", "2.voct"], ["1.ogate", "2.gate"], ["2.ovoct", "3.l"]].map(([from, to]) => ({ from, to })),
+    });
+    const v: number[] = [];
+    run(p, 900, () => v.push(p.byId.get("2")!.y[0]));
+    return v.slice(200);
+  };
+  it("passe par les hauteurs intermédiaires, puis arrive juste", () => {
+    const inside = (v: number[]) => v.filter((x) => x > 0.1 && x < 0.9).length;
+    expect(inside(path(0))).toBe(0);
+    const v = path(1);
+    expect(inside(v)).toBeGreaterThan(20);
+    expect(Math.max(...v)).toBeGreaterThan(0.99);
+    expect(Math.min(...v)).toBeLessThan(0.01);
+  });
+});
+
+describe("platine", () => {
+  const rack = (held: number): Rack => ({
+    modules: [{ id: "1", type: "vco" }, { id: "2", type: "lfo", p: { rate: 4 } }, { id: "3", type: "platin", p: { wide: 0.5 } }, { id: "4", type: "out", p: { lvl: 1 } }, { id: "5", type: "dc", p: { v: held } }],
+    cables: [["1.otri", "3.in"], ["2.osin", "3.move"], ["5.oout", "3.main"], ["3.oout", "4.l"]].map(([from, to]) => ({ from, to })),
+  });
+  it("se tait sans la main, joue sous la main, garde le son gravé", () => {
+    const p = boot();
+    send(p, rack(0));
+    run(p, 200);
+    expect(run(p, 200).rms).toBeLessThan(1e-3);
+    send(p, rack(1));
+    run(p, 60);
+    expect(run(p, 800).rms).toBeGreaterThan(0.05);
+  });
+});

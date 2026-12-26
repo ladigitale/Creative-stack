@@ -1207,6 +1207,22 @@ const MODULAR = {
     if (Math.abs(x - m.b - 0.5) > 0.54) m.b = clamp(Math.floor(x), 0, 3);
     for (let k = 0; k < 4; k++) o[k] = m.b === k ? 1 : 0;
   },
+  glide(m, i, q, o, sr) {
+    // certaines notes de la boucle partent de la hauteur précédente et glissent vers la leur ; les autres sautent
+    if (up(m, 1, i[2])) m.k = 0;
+    if (up(m, 0, i[1])) {
+      const x = Math.sin((m.k + 1) * 78.233 + q[2] * 12.9898) * 43758.5453;
+      m.a = x - Math.floor(x) < q[0] ? 1 : 0;
+      m.k = (m.k + 1) % Math.max(1, Math.round(q[1]));
+      if (m.a) m.d = m.b;
+      m.n = 0;
+    }
+    if (m.a) m.d += (i[0] - m.d) * coef(m, 0, q[3] / 3, sr);
+    else m.d = i[0];
+    // hauteur retenue pour la note d'après : celle visée 10 ms après l'attaque, avant que le séquenceur n'avance
+    if (++m.n === ((sr * 0.01) | 0)) m.b = i[0];
+    o[0] = m.d;
+  },
   tie(m, i, q, o, sr) {
     // la porte d'une note liée reste ouverte jusqu'à la suivante ; les mêmes notes de la boucle sont liées à chaque tour
     if (up(m, 1, i[1])) m.k = 0;
@@ -1380,6 +1396,44 @@ const MODULAR = {
     const open = m.c & 2 ? hi(m, 1, i[1]) : 1;
     m.e += (open * Math.min(1, Math.abs(m.d - was) * 5) - m.e) * coef(m, 1, 0.002, sr);
     o[0] = (b[j] + (b[j + 1] - b[j]) * (x - j)) * m.e;
+  },
+  platin(m, i, q, o, sr) {
+    // le son qui entre se grave en continu ; MAIN haute, la main tient le disque et MOVE le fait avancer et reculer
+    const N = 262144;
+    const b = buf(m, N);
+    const held = hi(m, 0, i[2]);
+    const wide = clamp(q[0], 0.02, 2) * sr;
+    if (held && !m.b) {
+      // départ sur le passage le plus fort des deux dernières secondes : la main prend une frappe, pas un silence
+      const span = Math.min(m.k, 2 * sr) | 0;
+      let top = -1;
+      m.n = m.w;
+      for (let k = 64; k < span; k += 64) {
+        const at = wrap(m.w - k, N) | 0;
+        const v = Math.abs(b[at]) + Math.abs(b[(at + 21) % N]);
+        if (v > top && k > wide * 0.5) {
+          top = v;
+          m.n = at;
+        }
+      }
+      m.d = m.a = i[1] * wide * 0.5;
+    }
+    m.b = held;
+    if (!held) {
+      b[m.w] = i[0];
+      if (++m.w >= N) m.w = 0;
+      if (m.k < N) m.k++;
+    }
+    const c = coef(m, 0, q[1], sr);
+    m.a += (i[1] * wide * 0.5 - m.a) * c;
+    const was = m.d;
+    m.d += (m.a - m.d) * c;
+    const open = held && (m.c & 8 ? hi(m, 1, i[3]) : true) ? 1 : 0;
+    m.e += (open * Math.min(1, Math.abs(m.d - was) * 4) - m.e) * coef(m, 1, 0.002, sr);
+    if (m.e < 1e-5) return void (o[0] = 0);
+    const x = wrap(m.n + m.d, N);
+    const j = x | 0;
+    o[0] = (b[j] + (b[j + 1 < N ? j + 1 : 0] - b[j]) * (x - j)) * m.e;
   },
   grano(m, i, q, o, sr) {
     // le son qui entre s'écrit sur cinq secondes de bande ; jusqu'à vingt grains le relisent. GEL arrête l'écriture
@@ -2042,7 +2096,7 @@ const STEADY = new Set("dc att ofs inv sum mix vca xfade curve rect logic not co
 /** Commande de tempo : lue avec un bloc de retard, sinon l'horloge et tout ce qu'elle entraîne formeraient une seule boucle. */
 const late = (m, k) => m.t === "clock" && k === 1;
 /** Modules à grande mémoire, réservée avant de les brancher. */
-const HEAVY = new Set("delay ping taps freeze grano verb comb apf flang vco saws phaser".split(" "));
+const HEAVY = new Set("delay ping taps freeze grano platin verb comb apf flang vco saws phaser".split(" "));
 /** Au-delà, un nouveau circuit se prépare pendant que l'ancien joue. */
 const STAGED = 8;
 
