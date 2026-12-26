@@ -1027,6 +1027,10 @@
           "type": "string",
           "description": "DP du patch {modules:[{id,type,p:{potard:valeur}}], cables:[{from:\"id.sortie\",to:\"id.entrée\"}], playing, selected, macros:[{v,auto,midi,on:[{m,t,k,a,b,s,c}]}]} ; une entrée = un câble ; macros : voir sonic-modular-macros"
         },
+        "steady": {
+          "type": "boolean",
+          "description": "le son passe avant la réactivité : plus de réserve contre les craquements (50 ms, 120 ms au doigt) et calcul à 32 kHz sur écran tactile hors Apple ; vaut pour tout le son de la page, à lire avant le premier geste"
+        },
         "cast": {
           "type": "string",
           "description": "DP où publier le circuit d'image et les tensions (~20 fois par seconde), à donner au share d'un sonic-p2p pour un autre écran"

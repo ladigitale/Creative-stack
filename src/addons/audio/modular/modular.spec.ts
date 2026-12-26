@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it } from "vitest";
-import { arrange, cableLength, readRack, toGraph } from "./core";
+import { arrange, cableLength, readRack, steadyOptions, toGraph } from "./core";
 import { fragment, hasShader, sheetAt, SWITCHES, sources, switched } from "./image";
 import { SIGNS, WORDS } from "./signs";
 import { PARTS } from "./image-parts";
@@ -53,13 +53,13 @@ const rms = (x: Float32Array) => Math.sqrt(x.reduce((s, v) => s + v * v, 0) / x.
 const rises = (x: Float32Array) => x.reduce((n, v, i) => n + (i && v > 0 && x[i - 1] <= 0 ? 1 : 0), 0);
 const jump = (x: Float32Array) => x.reduce((m, v, i) => (i ? Math.max(m, Math.abs(v - x[i - 1])) : 0), 0);
 
-type Spied = { o: Float64Array; outs: number; loop: unknown; whole: unknown; f: (...a: unknown[]) => void };
+type Spied = { o: Float64Array; outs: number; loop: unknown; whole: unknown; block: unknown; f: (...a: unknown[]) => void };
 /** Écoute toutes les sorties d'un module à chaque pas, sans passer par ses raccourcis de calcul. */
 function spy(proc: Proc, id: string, seen: (o: Float64Array) => void) {
   const m = proc.mods.find((q) => q.id === id)! as unknown as Spied;
   const f = m.f;
   m.outs = 15;
-  m.loop = m.whole = null;
+  m.loop = m.whole = m.block = null;
   m.f = (...a) => {
     f(...a);
     seen(m.o);
@@ -185,6 +185,24 @@ describe("modular : son", () => {
     const x = play({ modules: [{ id: "v", type: "vco", p: { freq: 9, drift: 0 } }, { id: "o", type: "out" }], cables: [["v.osin", "o.l"]] }, 1);
     expect(Math.abs(rises(x) - 440)).toBeLessThanOrEqual(2);
   });
+  it("SCRATCH : lent ou au bout du son, il ne grésille pas", () => {
+    const data = Float32Array.from({ length: SR }, (_, i) => Math.sin((2 * Math.PI * 900 * i) / SR) * 0.5);
+    for (const pos of [0.5, 0.02]) {
+      const proc = make();
+      proc.receive(toGraph(rackOf({
+        modules: [{ id: "l", type: "lfo", p: { rate: 0.7 } }, { id: "s", type: "scrat", p: { kind: 0, n: 0, pos, wide: 0.1 } }, { id: "o", type: "out" }],
+        cables: [["l.otri", "s.move"], ["s.oout", "o.l"]],
+      })));
+      const bank = proc.receive.bind(proc) as unknown as (d: unknown) => void;
+      bank({ k: "bank", key: 0, data, cuts: new Float32Array([0]) });
+      render(proc, 0.5);
+      const x = render(proc, 3);
+      // ce qui reste après trois dérivées : l'aigu ajouté par la lecture, pas le son
+      const d3 = x.slice(3).map((_, i) => x[i + 3] - 3 * x[i + 2] + 3 * x[i + 1] - x[i]);
+      expect(rms(x)).toBeGreaterThan(0.005);
+      expect(rms(d3) / rms(x), String(pos)).toBeLessThan(0.002);
+    }
+  });
   it("VCO : quatre formes sans repliement audible, même aiguës et synchronisées", () => {
     const f = 2093;
     const p = { freq: 12 * Math.log2(f / 261.6255653), drift: 0 };
@@ -270,7 +288,7 @@ const p = SETUP[d.type];
     const plain = make();
     for (const proc of [fast, plain]) proc.receive(toGraph(rackOf(p)));
     for (const m of plain.mods as unknown as (Spied & { steady: boolean })[]) {
-      m.loop = m.whole = null;
+      m.loop = m.whole = m.block = null;
       m.steady = false;
       m.outs = 15;
     }
@@ -371,5 +389,14 @@ describe("modular : particules", () => {
       expect(frag).toContain("gl_PointCoord");
       if (PARTS[t].step) expect(sources(`${t}:step`)[1]).toContain("texelFetch");
     }
+  });
+});
+
+describe("modular : réserve de son", () => {
+  it("allège le calcul au doigt, sauf chez Apple où la fréquence est imposée", () => {
+    const nav = (userAgent: string) => ({ userAgent }) as Navigator;
+    expect(steadyOptions(nav("Linux; Android 14"), true)).toEqual({ latencyHint: 0.12, sampleRate: 32000 });
+    expect(steadyOptions(nav("iPhone"), true)).toEqual({ latencyHint: 0.12 });
+    expect(steadyOptions(nav("Windows"), false)).toEqual({ latencyHint: 0.05 });
   });
 });
