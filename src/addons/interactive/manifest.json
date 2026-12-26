@@ -238,6 +238,10 @@
         "running-key": {
           "type": "string"
         },
+        "background": {
+          "type": "boolean",
+          "description": "continue page cachée ou écran éteint (mode interval)"
+        },
         "mode": {
           "type": "string"
         }

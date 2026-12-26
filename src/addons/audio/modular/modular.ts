@@ -4,7 +4,8 @@ import { set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { AudioEngine, AudioRoute, resolveAudioElement } from "../../../shared/audio/engine";
 import { isAudioSink, type SonicAudioSource } from "../../../shared/audio/contracts";
 import { listenDp } from "../../../shared/audio/dp";
-import { nodeOf } from "../../interactive";
+import { BackgroundAudio } from "../../../shared/audio/background";
+import { dispatch, nodeOf } from "../../interactive";
 import { SonicMidi } from "../midi";
 import { encode, type MidiMessage } from "../midi/core";
 import { readRack, toGraph, type Rack, steadyOptions } from "./core";
@@ -48,6 +49,11 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   @property({ type: Boolean }) quantize = false;
   /** Le son passe avant la réactivité : plus de réserve contre les craquements, et calcul allégé sur écran tactile. */
   @property({ type: Boolean }) steady = false;
+  /** Titre montré sur l'écran verrouillé : le son continue page cachée ou écran éteint. */
+  @property({ type: String }) background = "";
+  /** Actions envoyées au store `rack` par l'écran verrouillé : lecture ou pause, et suivant. */
+  @property({ type: String, attribute: "background-play" }) backgroundPlay = "";
+  @property({ type: String, attribute: "background-next" }) backgroundNext = "";
   /** DataProvider où publier l'image à distance (`share` d'un `sonic-p2p`) : circuit d'image et tensions, ~20 fois par seconde. */
   @property({ type: String }) cast = "";
   /** Images reçues d'un autre `sonic-modular` (`<id>Peers` d'un `sonic-p2p`) : pas de son, `rack` ignoré. */
@@ -80,6 +86,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   /** Numéro du dernier circuit envoyé et du dernier que le processeur dit avoir reçu. */
   private sent = 0;
   private heard = 0;
+  private behind: BackgroundAudio | null = null;
   private watch: ReturnType<typeof setTimeout> | null = null;
   private restarts = 0;
   private lastState = "";
@@ -113,6 +120,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     if (this.steady) AudioEngine.prefer(steadyOptions());
     this.bind();
     this.startCast();
+    this.stayAwake();
     this.unsubscribe = AudioEngine.get().onChange(() => this.ensure());
     this.ensure();
   }
@@ -122,6 +130,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.stop = null;
     this.unsubscribe?.();
     this.unsubscribe = null;
+    this.behind?.dispose();
+    this.behind = null;
     this.drop();
     this.hold(null);
     if (this.casting.timer) clearInterval(this.casting.timer);
@@ -232,6 +242,14 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       samples: [...this.bank.values()].filter((t) => t !== null).map(({ title, by, url }) => ({ title, by, url })),
       loading: [...this.bank.values()].filter((t) => t === null).length,
     };
+  }
+
+  private stayAwake(): void {
+    const title = this.background.trim();
+    if (!title || this.behind || this.remote.trim()) return;
+    const send = (type: string) => (type ? () => void dispatch(this.rack.trim(), { type }) : undefined);
+    this.behind = new BackgroundAudio(title, { toggle: send(this.backgroundPlay), next: send(this.backgroundNext) });
+    this.behind.play(this.patch.playing);
   }
 
   private level(): number {
@@ -577,6 +595,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
 
   /** Envoie au processeur ce qui a changé : seulement les potards, ou tout le graphe. */
   private push(): void {
+    this.behind?.play(this.patch.playing);
     const port = this.node?.port;
     if (port) {
       const g = toGraph(this.patch);

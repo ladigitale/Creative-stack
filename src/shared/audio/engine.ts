@@ -4,7 +4,7 @@
  *
  * - créé et repris dans le geste utilisateur lui-même (exigence iOS Safari) ;
  * - master : volume → limiteur (toujours actif) → sortie ;
- * - suspendu quand l'onglet est caché ;
+ * - suspendu quand l'onglet est caché, sauf `background` ;
  * - état publié dans le DataProvider `audio`.
  */
 import { set } from "@supersoniks/concorde/core/utils/PublisherProxy";
@@ -86,12 +86,22 @@ export class AudioEngine {
   private unlocked = false;
   private volume = 0.8;
   private muted = false;
+  private keep = false;
 
   private constructor() {
     if (typeof window === "undefined") return;
     for (const ev of GESTURES) window.addEventListener(ev, this.onGesture, { capture: true, passive: true });
     document.addEventListener("visibilitychange", this.onVisibility);
     this.publish();
+  }
+
+  /** Le son continue page cachée ou écran éteint. */
+  get background(): boolean {
+    return this.keep;
+  }
+  set background(on: boolean) {
+    this.keep = on;
+    if (typeof document !== "undefined" && document.hidden) this.onVisibility();
   }
 
   get supported(): boolean {
@@ -335,7 +345,7 @@ export class AudioEngine {
   private onVisibility = (): void => {
     const ac = this.ac as AudioContext | null;
     if (!ac || typeof ac.suspend !== "function") return;
-    if (document.hidden) void ac.suspend().then(() => this.emit());
+    if (document.hidden && !this.keep) void ac.suspend().then(() => this.emit());
     else if (this.unlocked) void ac.resume().then(() => this.emit());
   };
 
