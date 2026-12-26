@@ -131,15 +131,21 @@ export function arrange(order: readonly string[], w: ReadonlyMap<string, number>
   const cost = (o: string[]) => cableLength([...o, ...tail], w, pairs, width, rowH);
   let best = cost(cur);
   const linked = new Set(pairs.flat());
-  // budget fixe d'essais : quelques dizaines de ms au plus sur un grand rack
-  let budget = 24000;
+  // grand rack : un module n'essaie que les places voisines de ceux qu'un câble lui relie
+  const large = cur.length > 60;
+  const near = new Map<string, Set<string>>();
+  if (large) for (const [a, b] of [...pairs, ...pairs.map(([a, b]): [string, string] => [b, a])]) near.set(a, (near.get(a) ?? new Set()).add(b));
+  let budget = large ? 2500 : 24000;
   for (let pass = 0; pass < 8 && budget > 0; pass++) {
     const start = best;
     for (const id of [...cur]) {
       if (!linked.has(id)) continue;
       const rest = cur.filter((x) => x !== id);
       let at = -1;
-      for (let k = 0; k <= rest.length && budget > 0; k++, budget--) {
+      const beside = large ? new Set(rest.flatMap((x, k) => (near.get(id)?.has(x) ? [k, k + 1] : []))) : null;
+      for (let k = 0; k <= rest.length && budget > 0; k++) {
+        if (beside && !beside.has(k)) continue;
+        budget--;
         const c = cost([...rest.slice(0, k), id, ...rest.slice(k)]);
         if (c < best - 1) {
           best = c;

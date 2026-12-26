@@ -116,6 +116,7 @@ export class SonicModularRack extends LitElement {
   disconnectedCallback(): void {
     this.stop?.();
     this.stop = null;
+    clearTimeout(this.later);
     this.resize?.disconnect();
     this.source?.onTraces.delete(this.paint);
     this.source?.onMacro.delete(this.onMacro);
@@ -131,9 +132,20 @@ export class SonicModularRack extends LitElement {
     this.stop = null;
     if (!this.rack.trim()) return;
     this.stop = listenDp(this.rack.trim(), (v) => {
-      this.patch = readRack(v);
-      this.sort();
+      const next = readRack(v);
+      clearTimeout(this.later);
+      const kept = new Set(this.patch.modules.map((m) => m.id + m.def.type));
+      const fresh = next.modules.filter((m) => !kept.has(m.id + m.def.type)).length;
+      // patch neuf : le son et l'image d'abord, les façades ensuite ; d'autres patchs arrivés entre-temps ne sont pas dessinés
+      if (this.hasUpdated && this.patch.modules.length && fresh > 40) this.later = window.setTimeout(() => this.show(next), 250);
+      else this.show(next);
     });
+  }
+
+  private later = 0;
+  private show(patch: Rack): void {
+    this.patch = patch;
+    this.sort();
   }
 
   private links(): [string, string][] {
