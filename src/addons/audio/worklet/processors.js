@@ -1207,6 +1207,17 @@ const MODULAR = {
     if (Math.abs(x - m.b - 0.5) > 0.54) m.b = clamp(Math.floor(x), 0, 3);
     for (let k = 0; k < 4; k++) o[k] = m.b === k ? 1 : 0;
   },
+  tie(m, i, q, o, sr) {
+    // la porte d'une note liée reste ouverte jusqu'à la suivante ; les mêmes notes de la boucle sont liées à chaque tour
+    if (up(m, 1, i[1])) m.k = 0;
+    if (up(m, 0, i[0])) {
+      const x = Math.sin((m.k + 1) * 78.233 + q[2] * 12.9898) * 43758.5453;
+      m.a = x - Math.floor(x) < q[0] ? 1 : 0;
+      m.k = (m.k + 1) % Math.max(1, Math.round(q[1]));
+      m.n = 3 * sr;
+    } else if (m.n > 0) m.n--;
+    o[0] = m.g[0] || (m.a && m.n > 0) ? 1 : 0;
+  },
   bern(m, i, q, o) {
     if (up(m, 0, i[0])) m.a = Math.random() < clamp(q[0] + i[1], 0, 1) ? 1 : 0;
     o[0] = m.g[0] && m.a ? 1 : 0;
@@ -1369,6 +1380,67 @@ const MODULAR = {
     const open = m.c & 2 ? hi(m, 1, i[1]) : 1;
     m.e += (open * Math.min(1, Math.abs(m.d - was) * 5) - m.e) * coef(m, 1, 0.002, sr);
     o[0] = (b[j] + (b[j + 1] - b[j]) * (x - j)) * m.e;
+  },
+  grano(m, i, q, o, sr) {
+    // le son qui entre s'écrit sur cinq secondes de bande ; jusqu'à vingt grains le relisent. GEL arrête l'écriture
+    const N = 262144;
+    const b = buf(m, N);
+    const g = m.l || (m.l = Array.from({ length: 20 }, () => ({ at: 0, ph: 1, step: 1, dt: 0, side: 0.5, gain: 0 })));
+    const r = m.c & 2 ? i[1] : i[0];
+    const held = hi(m, 0, i[5]);
+    if (!held) {
+      b[m.w] = softClip(((i[0] + r) * 0.5 + m.a * q[8]) * 0.7) / 0.7;
+      if (++m.w >= N) m.w = 0;
+      if (m.k < N) m.k++;
+    }
+    const size = clamp(q[1], 0.005, 2);
+    let start = false;
+    if (m.c & 64) start = up(m, 1, i[6]);
+    else if (--m.n <= 0) {
+      m.n = (sr / clamp(q[2] * p2(m, 0, i[4] * 3), 0.2, 200)) * (0.7 + Math.random() * 0.6);
+      start = true;
+    }
+    if (start) {
+      const f = g.find((x) => x.ph >= 1);
+      if (f) {
+        const jump = Math.random() < q[6] ? [12, 7, -12, -5][(Math.random() * 4) | 0] : 0;
+        const back = Math.random() < q[7];
+        const step = exp2(i[3] + (q[5] + jump) / 12);
+        const len = Math.min(size * (0.8 + Math.random() * 0.4) * sr, 100000 / step);
+        // recul sous la tête d'écriture : assez pour qu'un grain rapide ne la rattrape pas, jamais plus que ce qui est écrit
+        const least = back ? 2 : Math.max(2, len * (step - 1) + 2);
+        const most = Math.max(least, m.k - (back ? len * (step + 1) : len) - 4);
+        const x = clamp(q[0] + i[2] + (Math.random() - 0.5) * q[4], 0, 1);
+        f.at = wrap(m.w - least - x * (most - least), N);
+        f.step = back ? -step : step;
+        f.dt = 1 / len;
+        f.ph = 0;
+        f.side = 0.5 + (Math.random() - 0.5) * q[10];
+        f.gain = m.c & 64 ? 1.1 : 1.6 / Math.sqrt(Math.max(1, Math.min(20, q[2] * size)));
+      }
+    }
+    const c = clamp(q[3], 0.01, 0.99);
+    let yl = 0;
+    let yr = 0;
+    for (let k = 0; k < 20; k++) {
+      const f = g[k];
+      if (f.ph >= 1) continue;
+      const w = f.ph < c ? f.ph / c : (1 - f.ph) / (1 - c);
+      const j = f.at | 0;
+      const y = (b[j] + (b[j + 1 < N ? j + 1 : 0] - b[j]) * (f.at - j)) * w * w * (3 - 2 * w) * f.gain;
+      yl += y * (1 - f.side);
+      yr += y * f.side;
+      f.at += f.step;
+      if (f.at >= N) f.at -= N;
+      else if (f.at < 0) f.at += N;
+      f.ph += f.dt;
+    }
+    // le retour perd son grave et un peu d'aigu à chaque tour : il s'use au lieu de gonfler
+    m.d += (yl + yr - m.d) * 0.35;
+    m.e += (m.d - m.e) * 0.012;
+    m.a = m.d - m.e;
+    o[0] = i[0] + (yl * 1.6 - i[0]) * q[9];
+    o[1] = r + (yr * 1.6 - r) * q[9];
   },
   freeze(m, i, q, o, sr) {
     // porte haute : la dernière tranche tourne en boucle, bords adoucis
@@ -1970,7 +2042,7 @@ const STEADY = new Set("dc att ofs inv sum mix vca xfade curve rect logic not co
 /** Commande de tempo : lue avec un bloc de retard, sinon l'horloge et tout ce qu'elle entraîne formeraient une seule boucle. */
 const late = (m, k) => m.t === "clock" && k === 1;
 /** Modules à grande mémoire, réservée avant de les brancher. */
-const HEAVY = new Set("delay ping taps freeze verb comb apf flang vco saws phaser".split(" "));
+const HEAVY = new Set("delay ping taps freeze grano verb comb apf flang vco saws phaser".split(" "));
 /** Au-delà, un nouveau circuit se prépare pendant que l'ancien joue. */
 const STAGED = 8;
 
