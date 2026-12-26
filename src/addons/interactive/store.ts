@@ -210,7 +210,7 @@ export class SonicStore extends LitElement {
       this.undo();
       return;
     }
-    const last = this.queue.at(-1);
+    const last = this.queue[this.queue.length - 1];
     if (last?.type === action.type && this.isLatest(action.type)) this.queue[this.queue.length - 1] = action;
     else this.queue.push(action);
     void this.drain();
