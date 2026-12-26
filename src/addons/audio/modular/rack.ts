@@ -103,7 +103,7 @@ export class SonicModularRack extends LitElement {
     this.bind();
     if (typeof IntersectionObserver === "function") {
       this.watch = new IntersectionObserver((e) => {
-        this.seen = e.at(-1)!.isIntersecting;
+        this.seen = e[e.length - 1].isIntersecting;
         const next = this.seen ? this.kept : null;
         if (!next) return;
         this.kept = null;
