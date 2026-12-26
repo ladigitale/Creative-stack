@@ -97,6 +97,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   focused = "";
   /** Macros bougées, pas encore dans le patch. */
   private moved = new Map<string, number>();
+  /** `now: true` dans le patch : demandé par un geste, il n'attend pas la mesure malgré `quantize`. */
+  private hurry = false;
   private casting: { last: number; full: number; n: number; key: string; timer: ReturnType<typeof setInterval> | null } = { last: 0, full: 0, n: 0, key: "", timer: null };
   /** Tensions reçues à distance : glissent de l'une à l'autre entre deux messages. */
   private glide: { from: Map<string, number[]>; to: Map<string, number[]>; at: number; gap: number; n: number } | null = null;
@@ -244,6 +246,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     if (!this.rack.trim()) return;
     this.stop = listenDp(this.rack.trim(), (v) => {
       this.patch = readRack(v);
+      this.hurry = (v as { now?: unknown } | null)?.now === true;
       this.held.clear();
       // geste en cours : le patch relu ne ramène pas la macro en arrière
       for (const [id, v] of this.moved) {
@@ -577,7 +580,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       const wired = JSON.stringify([g.mods.map((m) => [m.id, m.t, m.v]), g.cab, g.take]);
       const params = JSON.stringify(g.mods.map((m) => m.p));
       if (wired !== this.wired || params !== this.params) {
-        port.postMessage({ ...g, bar: this.quantize, n: ++this.sent });
+        port.postMessage({ ...g, bar: this.quantize && !this.hurry, n: ++this.sent });
         this.expect();
       }
       this.fetchBank();
