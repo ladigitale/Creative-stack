@@ -27,6 +27,14 @@ const WARMUP_BUDGET_MS = 60;
 
 type HistoryEntry = unknown;
 
+/** Laisse la page se dessiner une fois ; page cachée : sans attendre. */
+const frame = (): Promise<void> =>
+  new Promise((done) => {
+    if (typeof document === "undefined" || document.hidden) return done();
+    const timer = setTimeout(done, 60);
+    requestAnimationFrame(() => setTimeout(() => (clearTimeout(timer), done())));
+  });
+
 /**
  * Store déclaratif : state' = reducer($state, $action, $env) via JSONata.
  * Opt-in : `@supersoniks/concorde/interactive`.
@@ -75,6 +83,18 @@ export class SonicStore extends LitElement {
   /** Types d’action qui n’entrent pas dans l’historique d’annulation (séparés par des virgules : `select,hover`). */
   @property({ type: String, attribute: "history-skip" })
   historySkip = "";
+
+  /** Types d’action dont seule la dernière compte (`hasard,tick`) : répétée avant son calcul, elle ne s’exécute qu’une fois. */
+  @property({ type: String })
+  latest = "";
+
+  /** DataProvider mis à `{ on: true }` pendant le calcul d’une action de `latest` (bouton en attente), puis `{ on: false }`. */
+  @property({ type: String })
+  pending = "";
+
+  private isLatest(type: string): boolean {
+    return this.latest.split(",").some((x) => x.trim() === type);
+  }
 
   private skipsHistory(type: string): boolean {
     return !!this.historySkip && this.historySkip.split(",").some((t) => t.trim() === type);
@@ -190,7 +210,9 @@ export class SonicStore extends LitElement {
       this.undo();
       return;
     }
-    this.queue.push(action);
+    const last = this.queue.at(-1);
+    if (last?.type === action.type && this.isLatest(action.type)) this.queue[this.queue.length - 1] = action;
+    else this.queue.push(action);
     void this.drain();
   }
 
@@ -199,8 +221,15 @@ export class SonicStore extends LitElement {
     this.draining = true;
     try {
       while (this.queue.length) {
+        const wait = this.pending.trim() && this.isLatest(this.queue[0].type) ? this.pending.trim() : "";
+        // l'attente se voit avant que le calcul n'occupe la page
+        if (wait) {
+          set(wait, { on: true });
+          await frame();
+        }
         const action = this.queue.shift()!;
         await this.apply(action);
+        if (wait) set(wait, { on: false });
       }
     } finally {
       this.draining = false;
