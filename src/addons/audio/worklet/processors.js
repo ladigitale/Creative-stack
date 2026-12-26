@@ -540,9 +540,25 @@ const SCALES = [
   [0, 3, 7],
   [0, 7],
   [0],
+  // altérée, lydienne 7e mineure, mineure mélodique, diminuée
+  [0, 1, 3, 4, 6, 8, 10],
+  [0, 2, 4, 6, 7, 9, 10],
+  [0, 2, 3, 5, 7, 9, 11],
+  [0, 1, 3, 4, 6, 7, 9, 10],
+  // hijaz, hongroise, rast et bayati (quarts de ton), todi
+  [0, 1, 4, 5, 7, 8, 10],
+  [0, 2, 3, 6, 7, 8, 11],
+  [0, 2, 3.5, 5, 7, 9, 10.5],
+  [0, 1.5, 3, 5, 7, 8, 10],
+  [0, 1, 3, 6, 7, 8, 11],
+  // cinq notes : tizita mineure, anchihoye, in-sen, pelog
+  [0, 2, 3, 7, 8],
+  [0, 1, 5, 6, 9],
+  [0, 1, 5, 7, 10],
+  [0, 1, 3, 7, 8],
 ];
 /** Degrés d'un accord au-dessus de sa fondamentale : quinte, trois sons, sus2, sus4, septième et neuvième (la basse porte la fondamentale). */
-const CHORDS = [[0, 4, 0], [0, 2, 4], [0, 1, 4], [0, 3, 4], [2, 4, 6], [2, 6, 8]];
+const CHORDS = [[0, 4, 0], [0, 2, 4], [0, 1, 4], [0, 3, 4], [2, 4, 6], [2, 6, 8], [0, 3, 6], [3, 6, 8], [2, 6, 12]];
 function shapes(o, ph, dt, pw) {
   o[0] = Math.sin(TAU * ph);
   o[1] = ph < 0.5 ? 4 * ph - 1 : 3 - 4 * ph;
@@ -936,7 +952,7 @@ const MODULAR = {
     }
   },
   quant(m, i, q, o, sr) {
-    const root = Math.round(q[0]);
+    const root = Math.round(q[0] + i[1] * 12);
     const sc = Math.round(q[1]);
     if (i[0] !== m.a || root !== m.b || sc !== m.d) {
       m.a = i[0];
@@ -1132,11 +1148,11 @@ const MODULAR = {
     o[0] = m.b && m.g[0] ? 1 : 0;
   },
   chord(m, i, q, o) {
-    const root = Math.round(q[0]);
+    const root = Math.round(q[0] + i[1] * 12);
     const sc = Math.round(q[1]);
     const ty = Math.round(q[2]);
     const low = Math.round(q[3]);
-    const key = root + 12 * (sc + 14 * (ty + 8 * (low + 24)));
+    const key = root + 64 + 256 * (sc + 32 * (ty + 16 * (low + 24)));
     if (m.a === i[0] && m.b === key && m.l) return;
     m.a = i[0];
     m.b = key;

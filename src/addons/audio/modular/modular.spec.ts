@@ -361,6 +361,32 @@ const p = SETUP[d.type];
   });
 });
 
+describe("modular : gammes et tonalité", () => {
+  const notes = (scale: number, type: number, key: number, v: number) => {
+    const proc = make();
+    const p = readRack({
+      modules: [{ id: "v", type: "dc", p: { v: v / 12 } }, { id: "k", type: "dc", p: { v: key / 12 } }, { id: "c", type: "chord", p: { root: 0, scale, type, low: 0 } }, { id: "q", type: "quant", p: { root: 0, scale } }, { id: "z", type: "out" }],
+      cables: [{ from: "v.oout", to: "c.in" }, { from: "k.oout", to: "c.key" }, { from: "v.oout", to: "q.in" }, { from: "k.oout", to: "q.key" }],
+    });
+    proc.receive(toGraph(p));
+    let c: number[] = [];
+    let q = 0;
+    spy(proc, "c", (o) => (c = [o[1], o[2], o[3]].map((x) => Math.round(x * 24) / 2)));
+    spy(proc, "q", (o) => (q = Math.round(o[0] * 24) / 2));
+    render(proc, 0.05);
+    return { c, q };
+  };
+  it("joue l’accord en quartes et suit la tonalité", () => {
+    expect(notes(3, 6, 0, 0).c).toEqual([0, 5, 10]);
+    expect(notes(3, 6, 2, 0).c).toEqual([0, 2, 7]);
+    expect(notes(3, 1, 2, 5).q).toBe(7);
+  });
+  it("garde les quarts de ton du rast", () => {
+    expect(notes(20, 1, 0, 3.4).q).toBe(3.5);
+    expect(notes(20, 1, 0, 0).c).toEqual([0, 3.5, 7]);
+  });
+});
+
 describe("modular : rangement", () => {
   it("raccourcit les câbles, garde tous les modules et la sortie en dernier", () => {
     const ids = Array.from({ length: 20 }, (_, i) => `m${i}`);
