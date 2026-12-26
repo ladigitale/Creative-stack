@@ -191,6 +191,15 @@ describe("modular : centre des images", () => {
   });
 });
 
+describe("modular : plusieurs sorties", () => {
+  it("s’ajoutent sans s’écraser", () => {
+    const tone = (id: string, freq: number) => ({ id, type: "vco", p: { freq } });
+    const one = play({ modules: [tone("a", 0), { id: "o", type: "out", p: { lvl: 0.4 } }], cables: [["a.osin", "o.l"]] });
+    const two = play({ modules: [tone("a", 0), tone("b", 7), { id: "o", type: "out", p: { lvl: 0.4 } }, { id: "p", type: "out", p: { lvl: 0.4 } }], cables: [["a.osin", "o.l"], ["b.osin", "p.l"]] });
+    expect(rms(two.slice(9600)) / rms(one.slice(9600))).toBeCloseTo(Math.SQRT2, 1);
+  });
+});
+
 describe("modular : son", () => {
   it("VCO : la à 440 Hz (9 demi-tons au-dessus du do)", () => {
     const x = play({ modules: [{ id: "v", type: "vco", p: { freq: 9, drift: 0 } }, { id: "o", type: "out" }], cables: [["v.osin", "o.l"]] }, 1);

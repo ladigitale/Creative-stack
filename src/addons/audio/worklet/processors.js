@@ -2653,7 +2653,7 @@ class CsModular extends AudioWorkletProcessor {
       this.level = 0;
       return this.alive;
     }
-    const master = mods.find((m) => m.t === "out");
+    const outs = mods.filter((m) => m.t === "out");
     const fade = 1 / (sampleRate * 0.003);
     for (let base = 0; base < n; base += BLOCK) {
       for (let j = 0; j < mods.length; j++) if (mods[j].turning) this.smooth(mods[j]);
@@ -2669,8 +2669,15 @@ class CsModular extends AudioWorkletProcessor {
         this.level += (goal - this.level) * 0.002;
         this.dip = clamp(this.dip + slope, 0, 1);
         const g = this.level * this.dip;
-        L[base + s] = master ? master.y[s] * g : 0;
-        if (R !== L) R[base + s] = master ? master.y[BLOCK + s] * g : 0;
+        // plusieurs modules OUT : ils s'ajoutent, chacun avec sa propre saturation
+        let l = 0;
+        let r = 0;
+        for (let j = 0; j < outs.length; j++) {
+          l += outs[j].y[s];
+          r += outs[j].y[BLOCK + s];
+        }
+        L[base + s] = l * g;
+        if (R !== L) R[base + s] = r * g;
       }
       for (let j = 0; j < mods.length; j++) {
         const m = mods[j];

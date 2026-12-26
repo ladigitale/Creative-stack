@@ -34,6 +34,10 @@ export class SonicTicker extends LitElement {
   @property({ type: String })
   mode: "interval" | "raf" = "interval";
 
+  /** Continue page cachée ou écran éteint (mode `interval`, une seconde au mieux). */
+  @property({ type: Boolean })
+  background = false;
+
   @property({ type: Boolean, attribute: "dispatch-event" })
   dispatchEventFlag = false;
 
@@ -67,6 +71,7 @@ export class SonicTicker extends LitElement {
   }
 
   private onVis = () => {
+    if (this.background && this.mode === "interval") return;
     if (document.hidden) this.stop();
     else this.restart();
   };
@@ -85,7 +90,7 @@ export class SonicTicker extends LitElement {
 
   private restart(): void {
     this.stop();
-    if (!this.target || document.hidden) return;
+    if (!this.target || (document.hidden && !(this.background && this.mode === "interval"))) return;
     this.last = performance.now();
     if (this.mode === "raf") {
       const loop = (now: number) => {

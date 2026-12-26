@@ -1027,6 +1027,18 @@
           "type": "string",
           "description": "DP du patch {modules:[{id,type,p:{potard:valeur}}], cables:[{from:\"id.sortie\",to:\"id.entrée\"}], playing, selected, macros:[{v,auto,midi,on:[{m,t,k,a,b,s,c}]}]} ; une entrée = un câble ; macros : voir sonic-modular-macros"
         },
+        "background": {
+          "type": "string",
+          "description": "titre montré sur l'écran verrouillé ; s'il est donné, le son continue page cachée ou écran éteint"
+        },
+        "background-play": {
+          "type": "string",
+          "description": "action envoyée au store rack par lecture et pause de l'écran verrouillé"
+        },
+        "background-next": {
+          "type": "string",
+          "description": "action envoyée au store rack par suivant de l'écran verrouillé"
+        },
         "steady": {
           "type": "boolean",
           "description": "le son passe avant la réactivité : plus de réserve contre les craquements (50 ms, 120 ms au doigt) et calcul à 32 kHz sur écran tactile hors Apple ; vaut pour tout le son de la page, à lire avant le premier geste"
