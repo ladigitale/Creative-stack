@@ -29,6 +29,8 @@ export const TAKES = 999;
 const LISTED = 900;
 /** Durée gardée, en secondes. */
 export const SECONDS = 12;
+/** Phrase entière : jusqu'à cette durée. */
+export const PHRASE = 20;
 
 export type Take = { data: Float32Array; cuts: Float32Array; title: string; by: string; url: string };
 export const takeKey = (kind: number, n: number): number => Math.round(kind) * 1000 + Math.round(n);
@@ -94,17 +96,19 @@ async function read(url: string, enough: number, from = 0): Promise<ArrayBuffer>
 /**
  * Prépare un son : une voix, graves inutiles ôtés, le passage le plus vivant, niveau égal d'un son à l'autre,
  * bords adoucis, et les attaques (`cuts`, en échantillons) où SAMPLE se cale. `asIs` : passage déjà choisi, pris
- * depuis son début.
+ * depuis son début, ou phrase bornée en secondes.
  */
-export function prepare(channels: Float32Array[], sr: number, asIs = false): { data: Float32Array; cuts: Float32Array } {
-  const len = channels[0]?.length ?? 0;
+export function prepare(channels: Float32Array[], sr: number, asIs: boolean | [start: number, end: number] = false): { data: Float32Array; cuts: Float32Array } {
+  const first = Array.isArray(asIs) ? Math.round(asIs[0] * sr) : 0;
+  const total = channels[0]?.length ?? 0;
+  const len = Math.max(0, (Array.isArray(asIs) ? Math.min(total, Math.round(asIs[1] * sr)) : total) - first);
   const mono = new Float32Array(len);
   const k = 1 - Math.exp((-2 * Math.PI * 110) / sr);
   let low = 0;
   let low2 = 0;
   for (let i = 0; i < len; i++) {
     let v = 0;
-    for (const c of channels) v += c[i];
+    for (const c of channels) v += c[i + first];
     v = Number.isFinite(v) ? v / channels.length : 0;
     low += (v - low) * k;
     low2 += (v - low - low2) * k;
@@ -120,7 +124,7 @@ export function prepare(channels: Float32Array[], sr: number, asIs = false): { d
     e[f] = Math.sqrt(s / step);
   }
   // le passage le plus vivant : là où la force monte et descend le plus, sans le début (manipulation du micro)
-  const span = Math.min(frames, Math.round(SECONDS * 50));
+  const span = Math.min(frames, Math.round((Array.isArray(asIs) ? PHRASE : SECONDS) * 50));
   let from = 0;
   let best = -1;
   for (let f = Math.min(25, frames - span); !asIs && f + span <= frames; f += 25) {
@@ -155,6 +159,8 @@ export function prepare(channels: Float32Array[], sr: number, asIs = false): { d
       last = j;
     }
   }
+  // une phrase se reprend à son premier mot
+  if (Array.isArray(asIs)) cuts.unshift(0);
   // un son sans attaque se découpe à parts égales
   if (cuts.length < 4) for (let j = 0; j < 12; j++) cuts.push(Math.floor((j * data.length) / 12));
   return { data, cuts: Float32Array.from(cuts.sort((a, b) => a - b).slice(0, 64)) };
@@ -162,9 +168,9 @@ export function prepare(channels: Float32Array[], sr: number, asIs = false): { d
 
 const cache = new Map<number, Promise<Take>>();
 
-async function fetchTake([id, file, title, from, size]: Listed, by: string, ac: BaseAudioContext): Promise<Take> {
+async function fetchTake([id, file, title, from, size, start, end]: Listed, by: string, ac: BaseAudioContext): Promise<Take> {
   const b = await ac.decodeAudioData(await read(`https://archive.org/cors/${encodeURIComponent(id)}/${file.split("/").map(encodeURIComponent).join("/")}`, size ?? 600_000, from));
-  return { ...prepare(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), b.sampleRate, from !== undefined), title, by, url: `https://archive.org/details/${id}` };
+  return { ...prepare(Array.from({ length: b.numberOfChannels }, (_, c) => b.getChannelData(c)), b.sampleRate, start !== undefined && end !== undefined ? [start, end] : from !== undefined), title, by, url: `https://archive.org/details/${id}` };
 }
 
 async function load(kind: number, n: number, ac: BaseAudioContext): Promise<Take> {
