@@ -23,6 +23,7 @@ export const KINDS: [name: string, query: string][] = [
   ["Eau", `${FIELD}(fountain OR dripping OR drops OR boat OR harbour OR stream)`],
   ["78 tours", "collection:78rpm AND licenseurl:*publicdomain* AND year:[1900 TO 1925]"],
   ["Discours", "collection:librivoxaudio AND licenseurl:*publicdomain* AND title:(speeches OR orations OR eloquence OR suffrage)"],
+  ["Nature", `${FIELD}(wolf OR owl OR sheep OR deer OR seals OR thunder OR toads OR cranes OR ravens OR hive OR nightingale OR woodpecker)`],
 ];
 export const TAKES = 999;
 /** Premières prises : la liste vérifiée. */
