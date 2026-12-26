@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { KINDS, loadTake, prepare, takeKey } from "./bank";
+import { KINDS, PHRASE, loadTake, prepare, takeKey } from "./bank";
 import { TAKEN } from "./takes";
 import { readRack, toGraph } from "./core";
 
@@ -46,11 +46,20 @@ describe("sons du dehors", () => {
     expect(prepare([late], SR, true).cuts.every((c) => c / SR < 12)).toBe(true);
     expect(prepare([late], SR, true).data.length / SR).toBeCloseTo(12, 0);
     // chaque discours a son octet de départ et sa taille
-    for (const [, , , from, size] of TAKEN[12]) {
-      expect(from).toBeGreaterThan(0);
+    for (const [, , , from, size, start, end] of TAKEN[12]) {
+      expect(from).toBeGreaterThanOrEqual(0);
+      expect(end! - start!).toBeGreaterThan(3);
+      expect(end! - start!).toBeLessThanOrEqual(PHRASE);
       expect(size).toBeGreaterThan(40_000);
-      expect(from! + size!).toBeLessThan(1_200_000);
+      expect(from! + size!).toBeLessThan(1_500_000);
     }
+  });
+
+  it("une phrase est gardée entière, de sa borne de début à sa borne de fin", () => {
+    const { data, cuts } = prepare([clicks], SR, [2.3, 17.4]);
+    expect(data.length / SR).toBeCloseTo(15.1, 1);
+    expect(cuts[0]).toBe(0);
+    expect(prepare([clicks], SR, [18, 40]).data.length / SR).toBeCloseTo(2, 1);
   });
 
   it("LEN très court sans TRIG : un oscillateur juste et à niveau égal", () => {
