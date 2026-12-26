@@ -62,9 +62,12 @@ function def(family: string, type: string, name: string, hint: string, ins: stri
  * Module d'image : `images` = libellés des entrées d'image (ids img, img2, img3), `cvs` = entrées de tension,
  * sortie `oimg` sauf indication. Le shader est dans image.ts, au même nom de type.
  */
+/** Images construites autour d'un point : X et Y le déplacent (±1 = bords du cadre). */
+const CENTERED = new Set("ishape ispir irayo ifleu ionde iquas iliss ifrac itor icube igyr itempl irot izoom ikalei ipolar itunl idros itour irond imiro iinve iplis iglob ivril iiris imire iecho".split(" "));
 function img(family: string, type: string, name: string, hint: string, images: string, cvs: string, knobs: Knob[], outs: ModuleDef["outs"] = [{ id: "oimg", label: "IMG", kind: "image" }]): ModuleDef {
   const ins = images.split(" ").filter(Boolean).map((label, i) => ({ id: i ? `img${i + 1}` : "img", label, kind: "image" as const }));
-  return { type, name, hint, family, image: true, ins: [...ins, ...jacks(cvs)], knobs, outs };
+  const placed = CENTERED.has(type) ? [...knobs, lin("cx", "X", -1, 1, 0), lin("cy", "Y", -1, 1, 0)] : knobs;
+  return { type, name, hint, family, image: true, ins: [...ins, ...jacks(cvs)], knobs: placed, outs };
 }
 /** Module de image-lib.ts : `knobs` = « LIBELLÉ,min,max,défaut[,pas[,unité]] » séparés par |, ids p0..p3 ; `moves` : a une vitesse, donc une entrée MOVE. */
 function lib(family: string, type: string, name: string, hint: string, images: string, moves: boolean, knobs: string): ModuleDef {
@@ -312,6 +315,9 @@ export const DEFS: ModuleDef[] = [
   lib("igeo", "iplis", "ORIGAMI", "Pliage", "IMG", true, "FOLDS,1,8,5,1|GAP,0,1.5,0.5|ANGLE,-180,180,35,1,°|SPIN,-2,2,0.15"),
   lib("igeo", "isol", "FLOOR", "Sol en fuite", "IMG", true, "SCALE,0.2,6,1|HORIZ,-0.5,0.5,0|SPEED,-4,4,0.6"),
   lib("igeo", "iglob", "GLOBE", "Planète", "IMG", true, "RADIUS,0.1,0.8,0.4|SPIN,-3,3,0.4|REPEAT,0.5,6,1.5|AROUND,0,1,1"),
+  lib("igeo", "idriv", "BILLOW", "Courants", "IMG", true, "FREQ,0.3,8,1.6|AMT,0,1,0.3|SPEED,0,2,0.2"),
+  lib("igeo", "itran", "STRIPS", "Bandes qui glissent", "IMG", true, "STRIPS,1,40,9,1|ANGLE,-180,180,20,1,°|AMT,0,1,0.2|SPEED,-3,3,0.5"),
+  lib("igeo", "icadr", "CUTOUTS", "Découpes de tailles mêlées", "IMG", true, "CELLS,1,12,3|ZOOM,0,1,0.6|SHIFT,0,1,0.3|SPEED,0,3,0.4"),
   lib("igeo", "itord", "SWIRL", "Déformation", "IMG BY", false, "AMT,-2,2,0.5|ANGLE,0,180,0,1,°|WHIRL,0,1,0.5"),
   lib("igeo", "ivril", "TWIST BY", "Torsion par", "IMG BY", false, "SPIN,-2,2,0.4|ZOOM,-2,2,0.5|SLIDE,-1,1,0"),
   lib("igeo", "irefr", "REFRACT", "Réfraction", "IMG BY", false, "AMT,-4,4,0.5|SHIFT,-1,1,0.2"),

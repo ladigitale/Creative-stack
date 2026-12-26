@@ -59,6 +59,9 @@ float l=.25+.75*max(dot(m,normalize(vec3(.5,.8,-.6)-d*.5)),0.);l*=(1.-float(n)/7
   f_tour: `vec2 f_tour(vec2 p,int i,float q){return p*R((P0+q*3.)*exp(-dot(p,p)*P1*6.)*mix(1.,sin(T2*2.),step(.01,abs(P2))));}`,
   f_lent: `vec2 f_lent(vec2 p,int i,float q){vec2 c=vec2(sin(T2),cos(T2*1.3))*.25*step(.01,abs(P2)),x=p-c;return c+x*(1.-(P0+q)*smoothstep(P1,0.,length(x)));}`,
   f_vagu: `vec2 f_vagu(vec2 p,int i,float q){float t=T2*2.;return p+vec2(sin(p.y*P0*3.+t),mix(0.,sin(p.x*P0*3.3+t*1.1),P3))*(P1+q*.2);}`,
+  f_driv: `vec2 f_driv(vec2 p,int i,float q){vec3 x=vec3(p*P0,T2);return p+(vec2(fb(x),fb(x+vec3(31.,17.,5.)))-.5)*(P1+q*.2)*2.;}`,
+  f_tran: `vec2 f_tran(vec2 p,int i,float q){float a=D(P1);vec2 d=vec2(cos(a),sin(a));float y=dot(p,vec2(-d.y,d.x)),b=floor((y+.12*sin(y*7.))*P0+.5);vec2 h=h2(vec2(b,3.));return p+d*sin(T3*(.4+h.x)+h.y*TAU)*(P2+q*.2);}`,
+  f_cadr: `vec2 f_cadr(vec2 p,int i,float q){vec2 x=p*P0*.5+7.3,c=x,h=x;float s=1.;for(int k=0;k<3;k++){c=floor(x*s);h=h2(c+s*13.);if(k==2||h.x>.55)break;s*=2.;}vec2 o=((c+.5)/s-7.3)/(P0*.5),w=h2(c+s*29.);return o+(p-o)*mix(1.,.4+h.y,P1)+(w-.5+.25*sin(T3*(.5+w)+w.yx*TAU))*(P2+q*.3);}`,
   f_rond: `vec2 f_rond(vec2 p,int i,float q){float r=length(p)+1e-4;return p+p/r*sin(r*P0*6.-T2*5.)*(P1+q*.1)*exp(-r*P3*4.);}`,
   f_miro: `vec2 f_miro(vec2 p,int i,float q){mat2 m=R(D(P0)+T2+q);p*=m;p.x=abs(p.x);if(P1>.5)p.y=abs(p.y);return (p-vec2(P3,P1>.5?P3:0.))*transpose(m);}`,
   f_ruch: `vec2 f_ruch(vec2 p,int i,float q){float n=max(P0,1.);vec4 h=hx(p*n+60.);return mix((h.zw-60.)/n,h.xy*P2*R(T3+q*3.),P1);}`,
@@ -101,4 +104,4 @@ float l=.25+.75*max(dot(m,normalize(vec3(.5,.8,-.6)-d*.5)),0.);l*=(1.-float(n)/7
 };
 
 /** Façon d'appeler `f_<nom>` : motif, espace, espace selon B, réfraction, mélange, cache, couleur, trame, image et position, relief. */
-export const LIB_KINDS: Record<string, string> = {"s": "truch hexa spir pts rayo fleu opar onde quas liss glyp plas cell joy soie caus feu ecla gout mont etoi nebu frac tor cube gyr templ", "g": "tunl dros tour lent vagu rond miro ruch inve ecl glit plis sol glob", "w": "tord vril", "r": "refr", "m": "ecra xor repl tein", "n": "vole iris", "c": "pal degr sola arc", "k": "tram asci led", "e": "hach tv dith grai fume fond reac mire", "v": "reli chro"};
+export const LIB_KINDS: Record<string, string> = {"s": "truch hexa spir pts rayo fleu opar onde quas liss glyp plas cell joy soie caus feu ecla gout mont etoi nebu frac tor cube gyr templ", "g": "driv tran cadr tunl dros tour lent vagu rond miro ruch inve ecl glit plis sol glob", "w": "tord vril", "r": "refr", "m": "ecra xor repl tein", "n": "vole iris", "c": "pal degr sola arc", "k": "tram asci led", "e": "hach tv dith grai fume fond reac mire", "v": "reli chro"};
