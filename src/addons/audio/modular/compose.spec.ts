@@ -145,6 +145,26 @@ describe("modular : calcul léger", () => {
     expect(jump).toBeLessThan(0.12);
     expect(inside(b.proc).mods.find((m) => m.id === "nvco0")!.q[0]).toBeGreaterThan(11);
   });
+  it("TOUCH donne à chaque note sa force ; à zéro, il laisse passer le son tel quel", () => {
+    const forces = (amt: number) => {
+      const b = bench(
+        [{ id: "c", type: "clock", p: { bpm: 120 } }, { id: "v", type: "vco" }, { id: "t", type: "touch", p: { amt, tone: 0, fall: 0 } }, { id: "o", type: "out" }],
+        ["c.o116 t.trig", "v.osin t.in", "t.oout o.l"],
+      );
+      const seen = new Set<number>();
+      const t0 = time.currentTime;
+      let ecart = 0;
+      b.run(6, (o) => {
+        seen.add(o("t", 1));
+        if (time.currentTime - t0 > 0.5) ecart = Math.max(ecart, Math.abs(o("t") - o("v")));
+      });
+      return { seen: [...seen], ecart };
+    };
+    const vif = forces(1);
+    expect(vif.seen.length).toBeGreaterThan(20);
+    expect(Math.max(...vif.seen) - Math.min(...vif.seen)).toBeGreaterThan(0.4);
+    expect(forces(0).ecart).toBeLessThan(1e-6);
+  });
   it("SWING retarde une double croche sur deux, sans toucher aux temps", () => {
     const fronts = (swing: number, k: number) => {
       time.currentTime = 0;
