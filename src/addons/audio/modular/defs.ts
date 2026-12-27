@@ -147,6 +147,7 @@ export const DEFS: ModuleDef[] = [
   def("mix", "touch", "TOUCH", "Force de jeu : chaque note a la sienne", "IN TRIG", [lin("amt", "VAR", 0, 1, 0.6), lin("tone", "TONE", 0, 1, 0.5), lin("fall", "FALL", 0, 1, 0.3)], "OUT:a FORCE:c"),
   def("mix", "lev", "COMPR", "Compresseur", "IN KEY", [log("thr", "THR", 0.01, 1, 0.3), log("rel", "REL", 0.01, 2, 0.12, 0, "s"), lin("gain", "GAIN", 0, 4, 1.5)], "OUT:a"),
   def("mix", "mix", "MIX", "Mélangeur", "1 2 3 4", ["1", "2", "3", "4"].map((n) => lin(`l${n}`, n, 0, 1.5, 0.7)), "OUT:a"),
+  def("mix", "strum", "ÉGRÈNE", "Mélangeur d’accord : les notes entrent l’une après l’autre", "1 2 3 4 TRIG", [...["1", "2", "3", "4"].map((n) => lin(`l${n}`, n, 0, 1.5, 0.7)), log("t", "GAP", 0.003, 0.3, 0.04, 0, "s"), lin("dir", "DIR", 0, 2, 0, 1), lin("free", "FREE", 0, 3, 0, 1)], "OUT:a"),
   def("mix", "retour", "RETOUR", "Boucle d’effet qui ne s’emballe pas", "IN RET", [lin("l1", "IN", 0, 1.5, 1), lin("l2", "RET", 0, 1.5, 0.6), log("hold", "TAIL", 0.1, 20, 3, 0, "s")], "OUT:a"),
   def("mix", "sum", "SUM", "Addition", "A B C", [], "OUT:c"),
   def("mix", "att", "ATT", "Atténuer ou inverser", "IN", [lin("amt", "AMT", -2, 2, 0.5)], "OUT:c"),
