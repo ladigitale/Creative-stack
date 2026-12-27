@@ -3,6 +3,7 @@ import { get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { SonicMidi, SonicModular, SonicModularMacros } from "../index";
 import { registerStore } from "../../interactive/registry";
 import { readRack, toGraph } from "./core";
+import { aim } from "./defs";
 import { framing } from "./screen";
 import { curve, readMacros } from "./macro";
 
@@ -133,4 +134,13 @@ it("plein écran : le cadre recule, surtout debout ; la bande reste comme avant"
   expect(framing(1280, 288, 0.36)).toBe(1);
   expect(framing(1920, 1080, 1)).toBeCloseTo(1.4);
   expect(framing(390, 844, 1)).toBeCloseTo(2.8);
+});
+
+it("un potard vise le doigt et ne saute pas d'une butée à l'autre par le bas", () => {
+  expect(aim(100, 40, 100, 100, 0)).toBeCloseTo(0.5);
+  expect(aim(160, 100, 100, 100, 0)).toBeCloseTo(225 / 270);
+  expect(aim(40, 100, 100, 100, 1)).toBeCloseTo(45 / 270);
+  expect(aim(90, 160, 100, 100, 0.9)).toBe(1);
+  expect(aim(110, 160, 100, 100, 0.1)).toBe(0);
+  expect(aim(102, 101, 100, 100, 0.3)).toBe(0.3);
 });

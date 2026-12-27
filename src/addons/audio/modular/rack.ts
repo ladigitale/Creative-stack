@@ -5,7 +5,7 @@ import { listenDp } from "../../../shared/audio/dp";
 import { resolveAudioElement } from "../../../shared/audio/engine";
 import { dispatch, nodeOf, type SonicCables } from "../../interactive";
 import { arrange, flowOrder, readRack, type Rack, type RackModule } from "./core";
-import { formatKnob, fromTurn, toTurn, type Knob, type SignalKind } from "./defs";
+import { aim, formatKnob, fromTurn, toTurn, type Knob, type SignalKind } from "./defs";
 import { paramOf } from "./elektron";
 import { unmacro } from "./macro";
 import { SonicModular } from "./modular";
@@ -17,7 +17,6 @@ const SHAPES: Record<string, string> = { SIN: "M1 6C4-2 7-2 10 6S16 14 19 6", TR
 const HP = 40;
 const FACE_H = 262;
 /** Course complète d'un potard (px). */
-const TRAVEL = 220;
 
 /** Plus petite largeur (en unités) où potards et prises tiennent dans la hauteur d'une façade. */
 export function faceUnits(m: RackModule): number {
@@ -55,9 +54,10 @@ export class SonicModularRack extends LitElement {
     .knobs { flex: 1; align-content: center; }
     .knob {
       box-sizing: border-box; width: ${HP - 1}px; height: 45px; display: flex; flex-direction: column; align-items: center; justify-content: center;
-      cursor: ew-resize; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
+      cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none;
     }
-    .knob svg { width: 28px; height: 28px; display: block; }
+    /* sur le cadran le doigt tourne, sur le nom il fait défiler */
+    .knob svg { width: 100%; height: 28px; display: block; touch-action: none; }
     .knob span { font-size: 9px; line-height: 13px; white-space: nowrap; }
     .knob.turning span { font-weight: 700; font-size: 11px; color: var(--sc-primary, #ff7a45); background: var(--sc-base, #111); padding: 0 3px; border-radius: 3px; z-index: 5; position: relative; }
     .knob.held .cap { stroke: var(--sc-primary, #ff7a45); stroke-width: 2; }
@@ -93,7 +93,7 @@ export class SonicModularRack extends LitElement {
   private resize: ResizeObserver | null = null;
   private width = 0;
   private layout = "";
-  private drag: { pid: number; x: number; y: number; t: number; m: RackModule; i: number; moved: boolean; macro: string } | null = null;
+  private drag: { pid: number; x: number; y: number; cx: number; cy: number; t: number; m: RackModule; i: number; moved: boolean; macro: string } | null = null;
   private source: SonicModular | null = null;
   private wheelTimer = 0;
   private known: Set<string> | null = null;
@@ -318,12 +318,13 @@ export class SonicModularRack extends LitElement {
   };
 
   /* ---------------------------------------------------------------- */
-  /* Potards : glisser de gauche à droite (ou de bas en haut à la souris) */
+  /* Potards : ils visent le doigt ou la souris                          */
   /* ---------------------------------------------------------------- */
 
   private press(e: PointerEvent, m: RackModule, i: number): void {
     if (this.drag || (e.pointerType === "mouse" && e.button !== 0)) return;
-    this.drag = { pid: e.pointerId, x: e.clientX, y: e.clientY, t: toTurn(m.def.knobs[i], m.p[i]), m, i, moved: false, macro: "" };
+    const r = (e.currentTarget as HTMLElement).querySelector("svg")!.getBoundingClientRect();
+    this.drag = { pid: e.pointerId, x: e.clientX, y: e.clientY, cx: r.x + r.width / 2, cy: r.y + r.height / 2, t: toTurn(m.def.knobs[i], m.p[i]), m, i, moved: false, macro: "" };
     // potard tenu par une macro : le tourner bouge la macro
     const by = m.by[i];
     if (by && !by.x.auto) Object.assign(this.drag, { macro: by.x.id, t: by.x.v });
@@ -335,12 +336,11 @@ export class SonicModularRack extends LitElement {
   private onMove = (e: PointerEvent): void => {
     const d = this.drag;
     if (!d || e.pointerId !== d.pid) return;
-    const dx = e.clientX - d.x;
-    const dy = e.pointerType === "mouse" ? d.y - e.clientY : 0;
-    if (!d.moved && Math.hypot(dx, dy) < 4) return;
+    if (!d.moved && Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return;
     d.moved = true;
-    if (d.macro) return this.source?.moveMacro(d.macro, d.t + (dx + dy) / (e.shiftKey ? TRAVEL * 5 : TRAVEL));
-    this.turnTo(d.m, d.i, fromTurn(d.m.def.knobs[d.i], d.t + (dx + dy) / (e.shiftKey ? TRAVEL * 5 : TRAVEL)));
+    d.t = aim(e.clientX, e.clientY, d.cx, d.cy, d.t);
+    if (d.macro) return this.source?.moveMacro(d.macro, d.t);
+    this.turnTo(d.m, d.i, fromTurn(d.m.def.knobs[d.i], d.t));
   };
 
   private onUp = (e: PointerEvent): void => {
