@@ -89,6 +89,22 @@ describe("modular : harmonie et forme", () => {
     b.run(8.2, (o) => { const v = [0, 1, 2, 3].map((k) => o("s", k)).join(""); if (seen.at(-1) !== v) seen.push(v); });
     expect(seen).toEqual(["0000", "0100", "1111", "0000", "0100", "1111"].slice(seen[0] === "0000" ? 0 : 1));
   });
+  it("SECTION : premier tour écrit, les suivants varient sans jamais se vider", () => {
+    const b = bench([{ id: "c", type: "clock", p: { bpm: 240 } }, { id: "k", type: "count", p: { n: 2 } }, { id: "s", type: "form", p: { s1: 5, s2: 15, s3: 9, n: 3, var: 1, die: 7 } }], ["c.obar k.clk", "k.ocar s.clk"]);
+    const seen: string[] = [];
+    b.run(24, (o) => { const v = [0, 1, 2, 3].map((k) => o("s", k)).join(""); if (seen.at(-1) !== v) seen.push(v); });
+    const [first, ...rest] = [seen.slice(seen[0] === "0000" ? 1 : 0).slice(0, 3), ...seen.slice(4)];
+    expect(first).toEqual(["1010", "1111", "1001"]);
+    expect(rest.some((v) => !["1010", "1111", "1001"].includes(v as string))).toBe(true);
+    expect(rest.every((v) => (v as string).includes("1"))).toBe(true);
+  });
+  it("NOTE : la hauteur attend la frappe, un changement tenu refrappe", () => {
+    const b = bench([{ id: "c", type: "clock", p: { bpm: 120 } }, { id: "q", type: "seq", p: { s1: 0, s2: 12, n: 2 } }, { id: "g", type: "dc", p: { v: 1 } }, { id: "n", type: "note", p: {} }, { id: "k", type: "count", p: { n: 64 } }, { id: "m", type: "note", p: {} }], ["c.o14 q.clk", "q.ovoct n.a", "g.oout n.gate", "n.ogate k.clk", "q.ovoct m.a", "c.obar m.gate"]);
+    let hits = 0, moves = 0;
+    b.run(4, (o) => { hits = Math.round(o("k") * 64); if (Math.abs(o("m")) > 0.5) moves++; });
+    expect(hits).toBeGreaterThan(5);
+    expect(moves).toBe(0);
+  });
   it("HORLOGE : le tempo suit la tension reçue, et reste exact sans rien de branché", () => {
     const count = (v: number | null) => {
       const b = bench([{ id: "c", type: "clock", p: { bpm: 120 } }, { id: "d", type: "dc", p: { v: v ?? 0 } }], v === null ? [] : ["d.oout c.cv"]);

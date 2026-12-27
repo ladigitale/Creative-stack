@@ -1203,8 +1203,22 @@ const MODULAR = {
     o[0] = best;
   },
   form(m, i, q, o) {
-    stepper(m, i[0], i[1], Math.round(q[8]));
-    const s = Math.round(q[Math.max(0, m.a)]);
+    const n = Math.round(q[8]);
+    if (stepper(m, i[0], i[1], n) && m.a === 0) m.k++;
+    const at = Math.max(0, m.a);
+    let s = Math.round(q[at]);
+    // dès le deuxième tour, certaines étapes gagnent ou perdent une voie parmi celles du morceau
+    if (q[9] > 0 && m.k > 1) {
+      const dice = (z) => ((z = Math.sin(at * 78.233 + m.k * 37.719 + q[10] * 12.9898 + z * 4.1414) * 43758.5453), z - Math.floor(z));
+      if (dice(1) < q[9]) {
+        let all = 0;
+        for (let k = 0; k < n; k++) all |= Math.round(q[k]);
+        const ways = [1, 2, 4, 8].filter((b) => all & b);
+        const b = ways[(dice(2) * ways.length) | 0];
+        const thin = [1, 2, 4, 8].filter((k) => s & k).length < 3;
+        s = s & b ? (thin ? all : s ^ b) : s | b;
+      }
+    }
     for (let k = 0; k < 4; k++) o[k] = (s >> k) & 1;
   },
   turing(m, i, q, o) {
@@ -1258,6 +1272,36 @@ const MODULAR = {
     // hauteur retenue pour la note d'après : celle visée 10 ms après l'attaque, avant que le séquenceur n'avance
     if (++m.n === ((sr * 0.01) | 0)) m.b = i[0];
     o[0] = m.d;
+  },
+  note(m, i, q, o, sr) {
+    // la hauteur attend la frappe ; si elle change pendant la tenue, la porte se rouvre et relance l'enveloppe
+    const on = hi(m, 0, i[1]);
+    if (!on) {
+      m.b = 0;
+      m.n = 0;
+      o[1] = 0;
+      return;
+    }
+    if (!m.b) {
+      m.b = 1;
+      m.k = Math.ceil(sr * 0.01);
+    }
+    if (m.n > 0) {
+      o[1] = 0;
+      if (--m.n > 0) return;
+    }
+    const moved = i[0] !== o[0] || (m.c & 4 && i[2] !== o[2]) || (m.c & 8 && i[3] !== o[3]);
+    // les dix premières millisecondes, la hauteur a le droit d'arriver juste après sa porte
+    if (m.k > 0) m.k--;
+    else if (moved && o[1]) {
+      m.n = Math.ceil(sr * 0.002);
+      o[1] = 0;
+      return;
+    }
+    o[0] = i[0];
+    o[2] = i[2];
+    o[3] = i[3];
+    o[1] = 1;
   },
   tie(m, i, q, o, sr) {
     // la porte d'une note liée reste ouverte jusqu'à la suivante ; les mêmes notes de la boucle sont liées à chaque tour
@@ -2124,7 +2168,7 @@ function midiIn(m, kind, ch, a, b) {
 /** Échantillons calculés d'affilée par module ; une boucle de câbles repasse à un par un. */
 const BLOCK = 16;
 /** Tensions lentes : calculées une fois par bloc (3 kHz) puis reliées en ligne droite, sauf si une entrée est un son. */
-const SLOW = new Set("lfo quad slfo rnd dc adsr ad ar ahd slew att ofs inv sum mix vca xfade curve rect minmax diff sh th asr quant near stair adc dac comp clock div mult gate tdel edge count seq euclid turing chord form sseq oct logic not flip latch shift sel pick mtx zone bern sw route img".split(" "));
+const SLOW = new Set("lfo quad slfo rnd dc adsr ad ar ahd slew att ofs inv sum mix vca xfade curve rect minmax diff sh th asr quant near stair adc dac comp clock div mult gate tdel edge count seq euclid turing chord form note sseq oct logic not flip latch shift sel pick mtx zone bern sw route img".split(" "));
 /** Entrées qui peuvent recevoir un son sans accélérer le module : il n'en prend qu'un instant ou une moyenne. */
 const SAMPLED = { sh: 1, asr: 1, img: 255 };
 /** Modules sans mémoire longue : au repos tant que rien d'audible ne les écoute. */
