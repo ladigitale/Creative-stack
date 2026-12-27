@@ -891,6 +891,46 @@ const MODULAR = {
     // sature en douceur quand on le pousse, comme un mélangeur à transistors
     o[0] = softClip((i[0] * q[0] + i[1] * q[1] + i[2] * q[2] + i[3] * q[3]) * 0.4) * 2.5;
   },
+  // accord égrené : les notes entrent l'une après l'autre à chaque frappe, avec un écart jamais tout à fait pareil ;
+  // les q[6] premières entrées passent tout de suite. Le tirage suit le compte des frappes : deux modules restent ensemble.
+  strum(m, i, q, o, sr) {
+    if (!m.l) m.l = new Float64Array(14).fill(1, 0, 4);
+    const l = m.l; // 0-3 volume, 4-7 attente, 8-11 élan, 12 compte des frappes, 13 vaut 1 tant que ça bouge
+    if (up(m, 0, i[4])) {
+      const luck = (k) => Math.abs(Math.sin((l[12] + 1) * 12.9898 + k * 78.233) * 43758.5453) % 1;
+      const gap = q[4] * sr * (0.7 + 0.6 * luck(1));
+      const down = q[5] > 1.5 ? luck(2) < 0.4 : q[5] > 0.5;
+      const free = Math.round(q[6]);
+      let n = 0;
+      for (let k = free; k < 4; k++) if (m.c & (1 << k)) n = k - free;
+      for (let k = free; k < 4; k++) {
+        const rank = Math.max(0, down ? n - (k - free) : k - free);
+        l[4 + k] = Math.round(rank * gap * (0.9 + 0.2 * luck(3 + k)));
+        l[8 + k] = 0;
+      }
+      l[12]++;
+      l[13] = 1;
+    }
+    let x = 0;
+    if (l[13]) {
+      const step = 1 / (0.0015 * sr);
+      let busy = 0;
+      for (let k = 0; k < 4; k++) {
+        if (l[4 + k] > 0) {
+          l[k] = Math.max(0, l[k] - step);
+          if (--l[4 + k] <= 0) l[8 + k] = 0.35;
+          busy = 1;
+        } else {
+          l[k] = Math.min(1, l[k] + step);
+          l[8 + k] *= 1 - 25 / sr;
+          if (l[k] < 1 || l[8 + k] > 0.001) busy = 1;
+        }
+        x += i[k] * q[k] * l[k] * (1 + l[8 + k]);
+      }
+      l[13] = busy;
+    } else x = i[0] * q[0] + i[1] * q[1] + i[2] * q[2] + i[3] * q[3];
+    o[0] = softClip(x * 0.4) * 2.5;
+  },
   retour(m, i, q, o, sr) {
     // tête d'une boucle d'effet. Le retour reste sous un plafond qui retombe de 60 dB en q[2] s après le son entré ;
     // un retour qui ne respire plus pendant ce temps est lâché, puis revient.
@@ -2391,6 +2431,9 @@ const BLOCKS = {
   },
   lev(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.lev(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  strum(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.strum(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
   },
   touch(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.touch(m, m.i, m.q, m.o, sampleRate), put(r, m, s);

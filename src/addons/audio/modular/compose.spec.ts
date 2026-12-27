@@ -181,6 +181,39 @@ describe("modular : calcul léger", () => {
     expect(Math.max(...vif.seen) - Math.min(...vif.seen)).toBeGreaterThan(0.4);
     expect(forces(0).ecart).toBeLessThan(1e-6);
   });
+  it("ÉGRÈNE fait entrer les notes l'une après l'autre, dans l'ordre demandé, puis mélange comme MIX", () => {
+    const entries = (dir: number) => {
+      const levels = { l1: 0.4, l2: 0.4, l3: 0.4, l4: 0 };
+      const b = bench(
+        [{ id: "c", type: "clock", p: { bpm: 60 } }, ...["x", "y", "z"].map((id, k) => ({ id, type: "ofs", p: { v: [0.1, 0.3, 0.9][k] } })), { id: "s", type: "strum", p: { ...levels, t: 0.04, dir } }, { id: "m", type: "mix", p: levels }, { id: "o", type: "out" }],
+        ["c.o14 s.trig", "x.oout s.1", "y.oout s.2", "z.oout s.3", "x.oout m.1", "y.oout m.2", "z.oout m.3", "s.oout o.l"],
+      );
+      const t0 = time.currentTime;
+      let gate = 0;
+      let start = 0;
+      let end = 0;
+      const seen: number[] = [];
+      b.run(1.9, (o) => {
+        const t = time.currentTime - t0;
+        const g = o("c", 1) > 0.5 ? 1 : 0;
+        if (t > 0.5 && g && !gate && !start) start = t;
+        gate = g;
+        if (start && t > start + 0.004 && t < start + 0.3) seen.push(o("s") / o("m"));
+        if (start && t > start + 0.4 && t < start + 0.8) end = Math.max(end, Math.abs(o("s") / o("m") - 1));
+      });
+      return { first: seen[0], early: seen.filter((v) => v < 0.95).length * (0.3 / seen.length), end };
+    };
+    const up = entries(0);
+    const down = entries(1);
+    expect(up.first).toBeLessThan(0.2);
+    expect(down.first).toBeGreaterThan(0.6);
+    for (const e of [up, down]) {
+      // l'élan des notes en retard couvre une partie du creux
+      expect(e.early).toBeGreaterThan(0.02);
+      expect(e.early).toBeLessThan(0.13);
+      expect(e.end).toBeLessThan(0.01);
+    }
+  });
   it("SWING retarde une double croche sur deux, sans toucher aux temps", () => {
     const fronts = (swing: number, k: number) => {
       time.currentTime = 0;
