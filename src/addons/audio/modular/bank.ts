@@ -24,6 +24,13 @@ export const KINDS: [name: string, query: string][] = [
   ["78 tours", "collection:78rpm AND licenseurl:*publicdomain* AND year:[1900 TO 1925]"],
   ["Discours", "collection:librivoxaudio AND licenseurl:*publicdomain* AND title:(speeches OR orations OR eloquence OR suffrage)"],
   ["Nature", `${FIELD}(wolf OR owl OR sheep OR deer OR seals OR thunder OR toads OR cranes OR ravens OR hive OR nightingale OR woodpecker)`],
+  ["Animaux", `${FIELD}(wolves OR deer OR stag OR fox OR cows OR horse OR horses OR donkey OR sheep OR goats OR pigs OR monkeys OR howler OR lion OR elephant OR squirrel OR bats OR boar)`],
+  ["Oiseaux d'eau", `${FIELD}(swans OR swan OR ducks OR loon OR gulls OR geese OR flamingos OR penguins OR herons OR cormorants OR terns OR seagulls OR kittiwakes)`],
+  ["Insectes", `${FIELD}(insects OR insect OR grasshoppers OR grasshopper OR cicada OR katydid OR bumblebee OR beehive OR ants OR flies OR mosquito OR crickets)`],
+  ["Tropiques", `${FIELD}(jungle OR rainforest OR amazon OR amazonia OR borneo OR tropical OR mangrove OR savanna OR "cloud forest" OR parrots OR toucan OR gibbons)`],
+  ["Orages", `${FIELD}(thunder OR volcano OR geyser OR glacier OR hail OR avalanche OR lava OR "ice cracking" OR icicles OR "frozen lake" OR mud)`],
+  ["Sous l'eau", `${FIELD}(hydrophone OR underwater OR whales OR whale OR dolphins OR seals OR shrimp OR "sea lions" OR fish)`],
+  ["Forêt", `${FIELD}(woodpecker OR nightingale OR owl OR cuckoo OR forest OR woodland OR dawn OR ravens OR jay OR wren OR robin OR thrush)`],
 ];
 export const TAKES = 999;
 /** Premières prises : la liste vérifiée. */
