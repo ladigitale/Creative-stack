@@ -726,6 +726,9 @@ export const TAKEN: Listed[][] = [
     ["aporee_70110_81663", "ShikanoshimaJungle2MASTER.mp3", "Higashi Ward, Fukuoka Prefecture, Japan - Jungle"],
     ["aporee_64373_74289", "ParrotsofSFeverywhere.mp3", "72 Farview Ct, San Francisco, CA 94131, USA - Cherry-Top Parrots of San Francisco"],
     ["aporee_62968_72432", "ParrotsScrubJaysandHummingbirdsonTwinPeaks.mp3", "2 Parkridge Dr, San Francisco, CA 94131, USA - Parrots and Other Birds on Twin Peaks, San Fr"],
+    ["aporee_54430_62261", "820eBICHORZOWParrotsatZOO2106260486.mp3", "ZOO, Chorzów, Poland - (820 BI) Parrots"],
+    ["aporee_66030_76337", "0011357Kleinegartencagedbirdsbudgieslovebirdsparrotsvoiceschildpapagaiedit.mp3", "Bird aviary amongst the gardens - budgerigars, love birds & parrots, Hohenschönhauser Str. 8"],
+    ["aporee_72928_85145", "pappagalli.mp3", "Villa Doria Pamphili, Rome, Lazio, Italy - my birthday parrots"],
   ],
   [
     ["aporee_70779_82527", "ParcoValentinolaghettoghiacciatoFavriaZoomH6e50126.mp3", "Favria, Piemonte, Italia - Canavesound: Frozen lake in Valentino Bonaudo municipal park / La"],
