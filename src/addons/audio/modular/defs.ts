@@ -376,6 +376,16 @@ export function formatKnob(k: Knob, v: number): string {
   return num(v, d) + (k.unit && k.unit !== "½t" ? ` ${k.unit}` : "");
 }
 
+/**
+ * Course (0..1) d'un potard qui vise le point `x`, `y` depuis le centre `cx`, `cy`. En bas, entre les deux butées,
+ * il reste sur la butée d'où il vient ; trop près du centre, il ne bouge pas.
+ */
+export function aim(x: number, y: number, cx: number, cy: number, now: number): number {
+  if (Math.hypot(x - cx, y - cy) < 6) return now;
+  const a = (Math.atan2(x - cx, cy - y) * 180) / Math.PI;
+  return Math.abs(a) > 135 ? (now > 0.5 ? 1 : 0) : (a + 135) / 270;
+}
+
 /** Position 0..1 d'une valeur sur la course du potard, et inverse. */
 export function toTurn(k: Knob, v: number): number {
   const x = Math.min(k.max, Math.max(k.min, v));

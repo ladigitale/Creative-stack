@@ -6,12 +6,11 @@ import { resolveAudioElement } from "../../../shared/audio/engine";
 import { dispatch } from "../../interactive";
 import { SonicMidi } from "../midi";
 import type { MidiMessage } from "../midi/core";
-import { DEF, formatKnob, fromTurn, toTurn } from "./defs";
+import { DEF, aim, formatKnob, fromTurn, toTurn } from "./defs";
 import { curve, CURVES, macroName, MAX_MACROS, MAX_TARGETS, midiName, type Macro, type MacroTarget } from "./macro";
 import { SonicModular } from "./modular";
 
 /** Course complète d'un potard (px). */
-const TRAVEL = 200;
 
 /**
  * Macros d'un `sonic-modular` : une rangée de potards qui règlent chacun plusieurs potards du rack (minimum, maximum
@@ -23,8 +22,8 @@ export class SonicModularMacros extends LitElement {
     :host { display: block; color: var(--sc-base-content, #eee); --edge: color-mix(in srgb, var(--sc-base-content, #eee) 16%, transparent); }
     .strip { display: grid; grid-template-columns: repeat(auto-fit, minmax(36px, 1fr)); max-width: 760px; }
     .cell { display: flex; flex-direction: column; align-items: center; min-width: 0; }
-    .knob { cursor: ew-resize; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; padding: 3px 2px 0; }
-    .knob svg { width: 32px; height: 32px; display: block; }
+    .knob { cursor: grab; touch-action: pan-y; -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; padding: 3px 2px 0; }
+    .knob svg { width: 32px; height: 32px; display: block; touch-action: none; }
     button { all: unset; box-sizing: border-box; cursor: pointer; }
     button:focus-visible, .knob:focus-visible { outline: 2px solid var(--sc-primary, #2563eb); outline-offset: -2px; border-radius: 4px; }
     button[disabled] { opacity: 0.4; cursor: default; }
@@ -230,16 +229,15 @@ export class SonicModularMacros extends LitElement {
 
   private drag(e: PointerEvent, from: number, turn: (v: number, done: boolean) => void): void {
     if (e.pointerType === "mouse" && e.button !== 0) return;
-    const { clientX: x, clientY: y, pointerId: id, pointerType } = e;
+    const { clientX: x, clientY: y, pointerId: id } = e;
+    const r = (e.currentTarget as HTMLElement).querySelector("svg")!.getBoundingClientRect();
     let v = from;
     let moved = false;
     const move = (ev: PointerEvent) => {
       if (ev.pointerId !== id) return;
-      const dx = ev.clientX - x;
-      const dy = pointerType === "mouse" ? y - ev.clientY : 0;
-      if (!moved && Math.hypot(dx, dy) < 4) return;
+      if (!moved && Math.hypot(ev.clientX - x, ev.clientY - y) < 4) return;
       moved = true;
-      v = Math.min(1, Math.max(0, from + (dx + dy) / (ev.shiftKey ? TRAVEL * 5 : TRAVEL)));
+      v = aim(ev.clientX, ev.clientY, r.x + r.width / 2, r.y + r.height / 2, v);
       turn(v, false);
     };
     const up = (ev: PointerEvent) => {
