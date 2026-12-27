@@ -42,7 +42,14 @@ export const SIGNS: readonly (readonly [string, string])[] = [
 /** Côté de la texture. */
 export const SHEET = 768;
 
-const SANS = '"DM Sans", system-ui, "Helvetica Neue", Arial, sans-serif';
+/** Polices des mots, en raccourci CSS `font` à la taille `1px` : affiche, texte courant, machine. */
+export type WordFonts = Record<"poster" | "serif" | "machine", string>;
+export const WORD_FONTS: WordFonts = {
+  poster: '900 1px "DM Sans", system-ui, "Helvetica Neue", Arial, sans-serif',
+  serif: 'italic 400 1px "Playfair Display", Didot, "Bodoni MT", Georgia, "Noto Serif", serif',
+  machine: '500 1px ui-monospace, Menlo, "Roboto Mono", monospace',
+};
+const sized = (font: string) => (px: number) => font.replace(/\b1px\b/, `${px}px`);
 const S = SHEET;
 type Pen = CanvasRenderingContext2D;
 
@@ -63,13 +70,13 @@ function line(g: Pen, text: string, font: (px: number) => string, x: number, y: 
 }
 
 /** Un mot ou une phrase courte, dans l'une des six mises en page. */
-function word(g: Pen, text: string, face: number): void {
+function word(g: Pen, text: string, face: number, fonts: WordFonts): void {
   g.textAlign = "center";
   g.textBaseline = "alphabetic";
   g.lineJoin = "round";
   const c = S / 2;
   const wide = S * 0.86;
-  const heavy = (px: number) => `900 ${px}px ${SANS}`;
+  const heavy = sized(fonts.poster);
   const words = text.split(" ");
   if (face === 3) {
     // une pile de lignes qui pâlissent en s'éloignant du milieu
@@ -80,7 +87,7 @@ function word(g: Pen, text: string, face: number): void {
     g.globalAlpha = 1;
   } else if (face === 4) {
     const spaced = text.split("").join(" ");
-    line(g, spaced, (px) => `500 ${px}px ui-monospace, Menlo, "Roboto Mono", monospace`, c, c, wide, S * 0.2);
+    line(g, spaced, sized(fonts.machine), c, c, wide, S * 0.2);
   } else if (face === 5) {
     // en couronne, répété jusqu'à fermer le cercle
     const r = S * 0.36;
@@ -100,7 +107,7 @@ function word(g: Pen, text: string, face: number): void {
       a += da;
     }
   } else if (face === 1) {
-    const font = (px: number) => `italic 400 ${px}px "Playfair Display", Didot, "Bodoni MT", Georgia, "Noto Serif", serif`;
+    const font = sized(fonts.serif);
     // français : majuscule au premier mot seulement
     const french = WORDS.indexOf(text) >= 32;
     const soft = words.map((w, i) => (french && i ? w.toLowerCase() : w[0] + w.slice(1).toLowerCase()));
@@ -164,7 +171,7 @@ function sign(g: Pen, at: number): void {
 }
 
 /** Dessine un mot (`iword`) ou un signe (`isign`) : trait en rouge, halo en vert. */
-export function drawSheet(g: Pen, type: string, at: number, face: number): void {
+export function drawSheet(g: Pen, type: string, at: number, face: number, fonts = WORD_FONTS): void {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalCompositeOperation = "source-over";
   g.shadowBlur = 0;
@@ -178,7 +185,7 @@ export function drawSheet(g: Pen, type: string, at: number, face: number): void 
       g.shadowColor = "#0f0";
       g.shadowBlur = S * 0.07;
     }
-    if (type === "iword") word(g, WORDS[at], face);
+    if (type === "iword") word(g, WORDS[at], face, fonts);
     else sign(g, at);
     g.restore();
   }

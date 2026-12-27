@@ -4,6 +4,7 @@ import { resolveAudioElement } from "../../../shared/audio/engine";
 import { nodeOf } from "../../interactive";
 import { set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { ImageRack, type ImageNode } from "./image";
+import { WORD_FONTS, type WordFonts } from "./signs";
 import { SonicModular } from "./modular";
 import type { Rack } from "./core";
 
@@ -24,6 +25,8 @@ export function struggling(count: number, slow: number, scale: number): boolean 
 /**
  * Écran d'un `sonic-modular` : calcule les modules d'image du rack et affiche ce qui arrive au module SCREEN.
  * Baisse seul la définition quand l'appareil ne suit pas. À dimensionner en CSS.
+ * Polices du module WORDS : `--sonic-word-poster`, `--sonic-word-serif`, `--sonic-word-machine`, en raccourci CSS `font` à la taille `1px`
+ * (`400 1px "Bangers"`).
  * Si même cela ne suffit pas, le DP `<id>State` reçoit une fois `{slow: true}` : à la page de prévenir.
  */
 @customElement("sonic-modular-screen")
@@ -87,6 +90,7 @@ export class SonicModularScreen extends LitElement {
       const images = new ImageRack(canvas);
       this.canvas.replaceWith(canvas);
       this.images = images;
+      void this.dress(images);
       // veille, changement d'application, mémoire : l'image repart d'elle-même
       canvas.addEventListener("webglcontextlost", () => {
         if (this.images !== images) return;
@@ -103,6 +107,15 @@ export class SonicModularScreen extends LitElement {
       this.error = e instanceof Error ? e.message : String(e);
       return false;
     }
+  }
+
+  /** Polices demandées en CSS, posées une fois chargées : une toile ne redessine pas d'elle-même à leur arrivée. */
+  private async dress(images: ImageRack): Promise<void> {
+    const css = getComputedStyle(this);
+    const asked = (Object.keys(WORD_FONTS) as (keyof WordFonts)[]).map((k) => [k, css.getPropertyValue(`--sonic-word-${k}`).trim()] as const).filter(([, f]) => /\b1px\b/.test(f));
+    if (!asked.length || !document.fonts) return;
+    await Promise.allSettled(asked.map(([, f]) => document.fonts.load(f, "AÉ")));
+    if (this.images === images) images.setFonts({ ...WORD_FONTS, ...Object.fromEntries(asked) });
   }
 
   /** Modules d'image du patch, sources d'abord ; recalculé quand le patch change. */

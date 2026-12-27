@@ -468,6 +468,8 @@ Le document déclare `"capabilities": ["midi"]`. Le store range la liste reçue 
 { "tagName": "sonic-modular-screen", "attributes": { "engine": "#moteur", "style": "position:fixed;inset:0" } }
 ```
 
+Typographie, en CSS sur un parent : la police des façades et des macros est celle du conteneur, `--sonic-text-scale` agrandit leurs textes (`1.25` pour une police étroite). Mots dessinés par WORDS : `--sonic-word-poster`, `--sonic-word-serif` et `--sonic-word-machine`, en raccourci CSS `font` à la taille `1px` (`400 1px "Bangers"`).
+
 ## Charge audio (`sonic-audio-load`)
 
 ```json
