@@ -161,6 +161,7 @@ export const DEFS: ModuleDef[] = [
   def("flt", "sallen", "SALLEN", "Filtre 12 dB agressif", "IN CV", [log("freq", "FREQ", 20, 10000, 700, 0, "Hz"), lin("res", "RES", 0, 1, 0.5), lin("cv", "CV", -1, 1, 0.5)], "LP:a HP:a"),
   def("flt", "vowel", "VOWEL", "Filtre de voyelles", "IN CV", [lin("v", "A E I O U", 0, 4, 0)], "OUT:a"),
   def("flt", "bands", "EQ 4", "Quatre bandes", "IN", [lin("b1", "180", 0, 2, 1), lin("b2", "900", 0, 2, 1), lin("b3", "4K", 0, 2, 1), lin("b4", "HI", 0, 2, 1)], "OUT:a"),
+  def("flt", "equal", "BALANCE", "Égaliseur qui écoute et rééquilibre", "L R", [lin("amt", "AMT", 0, 1, 0.5), log("t", "TIME", 1, 60, 8, 0, "s"), lin("max", "MAX", 0, 12, 6, 0.1, "dB")], "L:a R:a"),
   def("flt", "phaser", "PHASER", "Six déphaseurs", "IN CV", [log("freq", "FREQ", 80, 6000, 700, 0, "Hz"), lin("fb", "FDBK", 0, 1, 0.5)], "OUT:a"),
   def("flt", "pole", "POLE", "Filtre doux 6 dB", "IN CV", [log("freq", "FREQ", 1, 18000, 1000, 0, "Hz")], "LP:a HP:a"),
   def("flt", "comb", "COMB", "Peigne accordé", "IN V/OCT FB DAMP", [lin("freq", "FREQ", -36, 48, 0, 0.01, "½t"), lin("fb", "FDBK", -1, 1, 0.95), lin("damp", "DAMP", 0, 1, 0.3)], "OUT:a"),

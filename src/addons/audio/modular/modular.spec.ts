@@ -446,3 +446,49 @@ describe("modular : réserve de son", () => {
     expect(steadyOptions(nav("Windows"), false)).toEqual({ latencyHint: 0.09 });
   });
 });
+
+describe("égaliseur qui écoute", () => {
+  /** Part de la bande au-dessus de 1 kHz dans l'énergie, en dB, et niveau, sur la fin du son. */
+  const measure = (x: Float32Array) => {
+    const end = x.slice(-4 * SR);
+    let low = 0;
+    let high = 0;
+    for (const v of end) {
+      low += (v - low) * 0.123;
+      high += (v - low) ** 2;
+    }
+    return { level: 20 * Math.log10(rms(end)), high: 10 * Math.log10(high / end.length) - 20 * Math.log10(rms(end)) };
+  };
+  const mix = (low: number, high: number, amt?: number): Patch => ({
+    modules: [
+      { id: "g", type: "vco", p: { freq: -24 } },
+      { id: "a", type: "vco", p: { freq: 40 } },
+      { id: "m", type: "mix", p: { l1: low, l2: high } },
+      ...(amt === undefined ? [] : [{ id: "b", type: "equal", p: { amt } }]),
+      { id: "o", type: "out", p: { lvl: 0.5 } },
+    ],
+    cables: [["g.osin", "m.1"], ["a.osin", "m.2"], ...((amt === undefined ? [["m.oout", "o.l"]] : [["m.oout", "b.l"], ["b.ol", "o.l"]]) as [string, string][])],
+  });
+  it("remonte l'aigu d'un mélange sourd, le baisse dans un mélange criard, sans changer le volume", () => {
+    const dull = measure(play(mix(0.7, 0.03), 10));
+    const dullFixed = measure(play(mix(0.7, 0.03, 0.8), 10));
+    expect(dullFixed.high - dull.high).toBeGreaterThan(3);
+    expect(Math.abs(dullFixed.level - dull.level)).toBeLessThan(1);
+    const harsh = measure(play(mix(0.2, 0.7), 10));
+    const harshFixed = measure(play(mix(0.2, 0.7, 0.8), 10));
+    expect(harshFixed.high).toBeLessThan(harsh.high - 0.5);
+    expect(Math.abs(harshFixed.level - harsh.level)).toBeLessThan(1);
+  }, 20000);
+  it("laisse le son intact à zéro", () => {
+    const proc = make();
+    proc.receive(toGraph(rackOf(mix(0.5, 0.2, 0))));
+    const dry: number[] = [];
+    const wet: number[] = [];
+    spy(proc, "m", (o) => dry.push(o[0]));
+    spy(proc, "b", (o) => wet.push(o[0]));
+    render(proc, 2);
+    // le début est le fondu d'entrée des câbles
+    const gap = Math.max(...dry.slice(SR).map((v, i) => Math.abs(v - wet[SR + i])));
+    expect(gap).toBeLessThan(1e-6);
+  });
+});

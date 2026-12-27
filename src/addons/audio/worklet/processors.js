@@ -689,6 +689,9 @@ const VOWELS = [
   [300, 870, 2240],
 ];
 const BANDS = [180, 900, 4000];
+/** Égaliseur qui écoute : coupures entre ses six bandes, et part d'énergie attendue de chacune dans un mélange équilibré (dB). */
+const BALANCE = [120, 350, 1000, 2800, 7000];
+const BALANCE_DB = [-8, -5, -5, -8, -14, -22];
 const HILB_A = [0.6923878, 0.9360654322959, 0.988229522686, 0.9987488452737];
 const HILB_B = [0.4021921162426, 0.856171088242, 0.9722909545651, 0.9952884791278];
 
@@ -1914,6 +1917,60 @@ const MODULAR = {
       x -= m.l[k + 3];
     }
     o[0] = s + x * q[3];
+  },
+  // le mélange est mesuré sur plusieurs secondes : la correction glisse, ne pompe pas, et garde le même volume
+  equal(m, i, q, o, sr) {
+    if (!m.l) {
+      m.l = {
+        low: new Float64Array(20),
+        cut: Float64Array.from(BALANCE, (f) => 1 - Math.exp((-TAU * f) / sr)),
+        gain: new Float64Array(6).fill(1),
+        aim: new Float64Array(6).fill(1),
+        // énergies du moment puis moyennes : six bandes, le son entré, le son corrigé
+        now: new Float64Array(8),
+        mean: new Float64Array(8),
+        level: 1,
+        count: 0,
+        age: 0,
+      };
+    }
+    const e = m.l;
+    const { low, cut, gain, aim, now, mean } = e;
+    const two = m.c & 2 ? 2 : 1;
+    for (let c = 0; c < two; c++) {
+      let x = i[c];
+      let s = 0;
+      for (let b = 0; b < 5; b++) {
+        const j = c * 10 + b;
+        low[j] += (x - low[j]) * cut[b];
+        low[j + 5] += (low[j] - low[j + 5]) * cut[b];
+        const y = low[j + 5];
+        s += y * gain[b];
+        now[b] += y * y;
+        x -= y;
+      }
+      s += x * gain[5];
+      now[5] += x * x;
+      now[6] += i[c] * i[c];
+      now[7] += s * s;
+      o[c] = s * e.level;
+    }
+    if (two === 1) o[1] = o[0];
+    if (++e.count < 1024) return;
+    // une fois tous les 1024 pas : mesure, puis visée ; les gains y vont en une seconde environ
+    e.count = 0;
+    const step = 1 - Math.exp(-1024 / sr);
+    // presque un silence : rien à apprendre, la correction reste où elle est
+    if (now[6] > 1024 * two * 1e-6) {
+      const r = Math.max(1 / ++e.age, 1024 / (q[1] * sr));
+      for (let b = 0; b < 8; b++) mean[b] += (now[b] - mean[b]) * r;
+      const all = mean[0] + mean[1] + mean[2] + mean[3] + mean[4] + mean[5];
+      // le grave se baisse autant qu'il faut, mais ne se remonte qu'à peine
+      for (let b = 0; b < 6; b++) aim[b] = Math.pow(10, clamp((BALANCE_DB[b] - 10 * Math.log10(mean[b] / all + 1e-9)) * q[0], -q[2], b < 2 ? q[2] / 4 : q[2]) / 20);
+      e.level += (Math.sqrt(mean[6] / mean[7]) - e.level) * step;
+    }
+    for (let b = 0; b < 6; b++) gain[b] += (aim[b] - gain[b]) * step;
+    now.fill(0);
   },
   phaser(m, i, q, o, sr) {
     if (!m.l) m.l = new Float64Array(6);
