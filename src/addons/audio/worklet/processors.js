@@ -931,6 +931,46 @@ const MODULAR = {
     } else x = i[0] * q[0] + i[1] * q[1] + i[2] * q[2] + i[3] * q[3];
     o[0] = softClip(x * 0.4) * 2.5;
   },
+  // jet d'écho : une fois par phrase, une seule frappe part dans l'écho, à un endroit choisi de la mesure ;
+  // l'endroit change à chaque phrase, le reste passe sec et l'écho s'éteint tout seul
+  jet(m, i, q, o, sr) {
+    if (!m.l) m.l = Object.assign(new Float64Array(12), { 3: -1, 5: 1, 6: 2 });
+    const l = m.l; // 0 durée de mesure, 1 temps dans la mesure, 2 mesure de la phrase, 3 endroit précédent, 4 envoi, 5 mesure visée, 6 endroit visé (2 : aucun), 7 reste d'envoi, 8 et 9 filtres de l'écho, 10 a déjà compté
+    const b = buf(m, 131072);
+    l[1]++;
+    if (up(m, 0, i[2])) {
+      if (l[10]) l[0] = l[1];
+      l[10] = 1;
+      l[1] = 0;
+      if (++l[2] >= Math.round(q[3])) l[2] = 0;
+      if (l[2] === 0) {
+        const at = [0.5, 0.75, 0.375, 0.875, 0.25, 0.625];
+        let k = Math.floor(Math.random() ** 1.5 * 6);
+        if (k === l[3]) k = (k + 1) % 6;
+        l[3] = k;
+        l[6] = at[k];
+        l[5] = Math.max(0, Math.round(q[3]) - 1 - Math.floor(Math.random() * Math.min(3, q[3])));
+      }
+    }
+    if (up(m, 1, i[1])) {
+      l[7] = 0;
+      if (l[0] > 0 && (l[2] > l[5] || (l[2] === l[5] && l[1] >= (l[6] - 0.03) * l[0]))) {
+        l[7] = Math.min(q[0] * 0.9, 0.6) * sr;
+        l[6] = 2;
+        l[5] = 99;
+      }
+    }
+    l[4] += ((l[7] > 0 ? (l[7]--, 1) : 0) - l[4]) * (150 / sr);
+    const y = readAt(b, m.w, clamp(q[0] * sr, 1, 131070));
+    // la boucle s'assombrit et s'allège à chaque répétition
+    l[8] += (y - l[8]) * Math.min(1, (6.283 * q[4]) / sr);
+    l[9] += (l[8] - l[9]) * (1100 / sr);
+    const w = l[8] - l[9];
+    b[m.w] = softClip((i[0] * l[4] + w * q[1]) * 0.5) * 2;
+    if (++m.w >= 131072) m.w = 0;
+    o[0] = i[0] + w * q[2];
+    o[1] = l[4];
+  },
   retour(m, i, q, o, sr) {
     // tête d'une boucle d'effet. Le retour reste sous un plafond qui retombe de 60 dB en q[2] s après le son entré ;
     // un retour qui ne respire plus pendant ce temps est lâché, puis revient.
