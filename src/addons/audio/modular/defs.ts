@@ -221,6 +221,7 @@ export const DEFS: ModuleDef[] = [
   def("log", "sw", "SWITCH", "Choisir A ou B", "A B SEL", [], "OUT:c"),
   def("log", "route", "ROUTE", "Envoyer vers A ou B", "IN SEL", [], "A:c B:c"),
   def("fx", "delay", "DELAY", "Retard", "IN CV", [log("t", "TIME", 0.0005, 2.7, 0.35, 0, "s"), lin("fb", "FDBK", 0, 1.1, 0.4), lin("mix", "MIX", 0, 1, 0.35)], "WET:a MIX:a"),
+  def("fx", "jet", "JET", "Un seul coup part dans l’écho, à un endroit qui change", "IN TRIG BAR", [log("t", "TIME", 0.02, 2.7, 0.35, 0, "s"), lin("fb", "FDBK", 0, 0.9, 0.55), lin("lvl", "ECHO", 0, 1.5, 0.7), lin("n", "BARS", 1, 16, 4, 1), log("tone", "TONE", 300, 9000, 2400, 0, "Hz")], "OUT:a SEND:c"),
   def("fx", "ping", "PING PONG", "Retard gauche-droite", "IN", [log("t", "TIME", 0.01, 2.7, 0.3, 0, "s"), lin("fb", "FDBK", 0, 0.98, 0.5), lin("mix", "MIX", 0, 1, 0.4)], "L:a R:a"),
   def("fx", "taps", "4 TAPS", "Retard à quatre têtes", "IN", [log("t", "TIME", 0.004, 2.7, 0.6, 0, "s")], "1:a 2:a 3:a 4:a"),
   def("fx", "flang", "FLANGER", "Peigne qui balaie", "IN", [log("rate", "RATE", 0.02, 10, 0.2, 0, "Hz"), lin("depth", "DEPTH", 0, 1, 0.6), lin("fb", "FDBK", -1, 1, 0.6)], "OUT:a"),

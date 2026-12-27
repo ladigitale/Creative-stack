@@ -214,6 +214,29 @@ describe("modular : calcul léger", () => {
       expect(e.end).toBeLessThan(0.01);
     }
   });
+  it("JET n'envoie qu'une frappe par phrase dans l'écho, jamais au même endroit deux fois de suite, et l'écho s'éteint", () => {
+    const b = bench(
+      [{ id: "c", type: "clock", p: { bpm: 240 } }, { id: "e", type: "ad", p: { a: 0.001, d: 0.05 } }, { id: "j", type: "jet", p: { t: 0.18, fb: 0.4, lvl: 1, n: 4 } }, { id: "o", type: "out" }],
+      ["c.o18 e.trig", "e.oenv j.in", "c.o18 j.trig", "c.obar j.bar", "j.oout o.l"],
+    );
+    const at: number[] = [];
+    let sent = 0;
+    let tail = 0;
+    const t0 = time.currentTime;
+    b.run(41, (o) => {
+      const t = time.currentTime - t0;
+      const now = o("j", 1) > 0.5 ? 1 : 0;
+      if (now && !sent) at.push(t);
+      sent = now;
+      if (at.length && t - at[at.length - 1] > 2 && t - at[at.length - 1] < 2.5) tail = Math.max(tail, Math.abs(o("j") - o("e")));
+    });
+    // phrases de 4 mesures d'une seconde
+    expect(at.length).toBeGreaterThanOrEqual(8);
+    expect(at.length).toBeLessThanOrEqual(10);
+    const place = at.map((t) => Math.round((t % 1) * 8) % 8);
+    place.slice(1).forEach((p, k) => expect(p).not.toBe(place[k]));
+    expect(tail).toBeLessThan(0.03);
+  });
   it("SWING retarde une double croche sur deux, sans toucher aux temps", () => {
     const fronts = (swing: number, k: number) => {
       time.currentTime = 0;
