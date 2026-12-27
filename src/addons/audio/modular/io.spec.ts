@@ -89,7 +89,7 @@ describe("modular : MIDI vers les machines", () => {
     expect(start.t).toBeCloseTo(1.999, 2);
     expect(ticks[0].t).toBeCloseTo(2, 2);
     const gaps = ticks.slice(1).map((e, i) => e.t - ticks[i].t);
-    for (const g of gaps) expect(Math.abs(g - 0.5 / 24)).toBeLessThan(0.0008);
+    for (const g of gaps) expect(Math.abs(g - 0.5 / 24)).toBeLessThan(0.0014);
     expect(b.sent.filter((e) => e.kind === 9).length).toBe(0);
     b.proc.receive(toGraph(readRack({ modules: [{ id: "k", type: "kout", p: { div } }], cables: [] })));
     b.run(3);

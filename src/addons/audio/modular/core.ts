@@ -166,7 +166,7 @@ export function flowOrder(rack: Rack): string[] {
 
 /** Appareils Apple : fréquence imposée par la sortie, changée au branchement d'un casque ; on n'y touche pas. */
 export function steadyOptions(nav: Navigator | undefined = globalThis.navigator, touch = !!globalThis.matchMedia?.("(pointer: coarse)").matches): AudioContextOptions {
-  if (!touch) return { latencyHint: 0.05 };
+  if (!touch) return { latencyHint: 0.09 };
   const apple = /iPhone|iPad|Macintosh/.test(nav?.userAgent ?? "");
   return apple ? { latencyHint: 0.12 } : { latencyHint: 0.12, sampleRate: 32000 };
 }
