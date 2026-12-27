@@ -109,4 +109,15 @@ describe("couleur commandée", () => {
       expect(off / on).toBeLessThan(0.02);
     }
   });
+  it("RETOUR : une boucle trop forte ne tient pas toute seule", () => {
+    const loop = (head: Mod, a: string, b: string) => {
+      const x = play([{ id: "k", type: "clock", p: { bpm: 60 } }, { id: "c", type: "count", p: { n: 64 } }, { id: "n", type: "noise" }, { id: "e", type: "ad", p: { d: 0.05 } }, { id: "v", type: "vca" }, head, { id: "d", type: "delay", p: { t: 0.05, fb: 0, mix: 1 } }], ["k.obar c.clk", "c.ocar e.trig", "k.o14 c.rst", "n.owht v.in", "k.o14 e.trig", "e.oenv v.cv", `v.oout h.${a}`, "h.oout d.in", `d.owet h.${b}`, "d.owet out.l"]);
+      const rms = (i: number) => Math.sqrt(x.subarray(i, i + 4800).reduce((q, y) => q + y * y, 0) / 4800);
+      return rms(SR * 0.4) / rms(SR * 0.52);
+    };
+    const free = loop({ id: "h", type: "mix", p: { l1: 1, l2: 1.2 } }, "1", "2");
+    const held = loop({ id: "h", type: "retour", p: { l1: 1, l2: 1.2, hold: 0.3 } }, "in", "ret");
+    expect(free).toBeGreaterThan(0.5);
+    expect(held).toBeLessThan(0.05);
+  });
 });
