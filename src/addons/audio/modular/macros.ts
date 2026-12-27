@@ -27,7 +27,7 @@ export class SonicModularMacros extends LitElement {
     button { all: unset; box-sizing: border-box; cursor: pointer; }
     button:focus-visible, .knob:focus-visible { outline: 2px solid var(--sc-primary, #2563eb); outline-offset: -2px; border-radius: 4px; }
     button[disabled] { opacity: 0.4; cursor: default; }
-    .name { width: 100%; height: 26px; line-height: 24px; text-align: center; font-size: 10px; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 1px; border-bottom: 2px solid transparent; }
+    .name { width: 100%; height: 26px; line-height: 24px; text-align: center; font-size: calc(10px * var(--sonic-text-scale, 1)); white-space: nowrap; overflow: hidden; text-overflow: ellipsis; padding: 0 1px; border-bottom: 2px solid transparent; }
     .cell.on .name { border-color: var(--sc-primary, #ff7a45); font-weight: 700; }
     .track { fill: none; stroke: var(--edge); stroke-width: 3; }
     .arc { fill: none; stroke: var(--sc-primary, #ff7a45); stroke-width: 3; }
@@ -35,12 +35,12 @@ export class SonicModularMacros extends LitElement {
     .hand { stroke: var(--sc-base-content, #eee); stroke-width: 2.2; stroke-linecap: round; }
     .edit { border-top: 1px solid var(--edge); padding: 6px 10px 8px; max-height: 34svh; overflow: auto; }
     .bar { display: flex; flex-wrap: wrap; align-items: center; gap: 5px; }
-    .bar strong { flex: 1 1 60px; font-size: 13px; }
-    .row { display: grid; grid-template-columns: minmax(0, 1fr) 52px 52px 60px 44px 30px; align-items: center; gap: 2px; margin-top: 4px; font-size: 11px; text-align: center; }
+    .bar strong { flex: 1 1 60px; font-size: calc(13px * var(--sonic-text-scale, 1)); }
+    .row { display: grid; grid-template-columns: minmax(0, 1fr) 52px 52px 60px 44px 30px; align-items: center; gap: 2px; margin-top: 4px; font-size: calc(11px * var(--sonic-text-scale, 1)); text-align: center; }
     .row > span:first-child { text-align: left; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 700; }
     .row .knob { display: flex; flex-direction: column; align-items: center; padding: 0; }
     .row .knob svg { width: 26px; height: 26px; }
-    .row .knob span { font-size: 10px; white-space: nowrap; }
+    .row .knob span { font-size: calc(10px * var(--sonic-text-scale, 1)); white-space: nowrap; }
     .shape { display: block; width: 52px; height: 34px; border: 1px solid var(--edge); border-radius: 4px; }
     .shape svg { width: 100%; height: 100%; display: block; }
     .shape path { fill: none; stroke: var(--sc-primary, #ff7a45); stroke-width: 1.8; }

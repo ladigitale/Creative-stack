@@ -1,5 +1,5 @@
 import { LIB, LIB_KINDS } from "./image-lib";
-import { SHEET, SIGNS, WORDS, drawSheet } from "./signs";
+import { SHEET, SIGNS, WORDS, WORD_FONTS, type WordFonts, drawSheet } from "./signs";
 import { DOT, GRAINS, PARTS, dotShader, stepShader } from "./image-parts";
 
 /**
@@ -214,6 +214,7 @@ export class ImageRack {
   private wave: WebGLTexture;
   private sheets = new Map<string, WebGLTexture>();
   private pen: CanvasRenderingContext2D | null = null;
+  private fonts = WORD_FONTS;
   private eye: { tex: WebGLTexture; fbo: WebGLFramebuffer };
   private bytes = new Uint8Array(64);
   private pixels = new Uint8Array(8 * 8 * 4);
@@ -490,6 +491,13 @@ export class ImageRack {
     gl.uniform1i(pr.loc![name], unit);
   }
 
+  /** Polices des mots ; ceux déjà dessinés se refont. */
+  setFonts(fonts: WordFonts): void {
+    this.fonts = fonts;
+    for (const t of this.sheets.values()) this.gl.deleteTexture(t);
+    this.sheets.clear();
+  }
+
   /** Texture d'un mot ou d'un signe ; les dernières servies sont gardées. */
   private sheet(type: string, at: number, face: number): WebGLTexture {
     const gl = this.gl;
@@ -503,7 +511,7 @@ export class ImageRack {
         this.pen = c.getContext("2d");
       }
       if (!this.pen) return this.black;
-      drawSheet(this.pen, type, at, face);
+      drawSheet(this.pen, type, at, face, this.fonts);
       if (this.sheets.size >= 10) {
         const [old, t] = this.sheets.entries().next().value!;
         gl.deleteTexture(t);

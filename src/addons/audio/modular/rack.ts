@@ -44,7 +44,7 @@ export class SonicModularRack extends LitElement {
     }
     .face.on { background: var(--sc-base-200, #2a2e38); }
     .name {
-      all: unset; box-sizing: border-box; flex: none; cursor: pointer; height: 26px; line-height: 26px; text-align: center; font-size: 11px; font-weight: 700;
+      all: unset; box-sizing: border-box; flex: none; cursor: pointer; height: 26px; line-height: 26px; text-align: center; font-size: calc(11px * var(--sonic-text-scale, 1)); font-weight: 700;
       letter-spacing: 0.02em; white-space: nowrap; overflow: hidden;
     }
     .name:focus-visible, .knob:focus-visible { outline: 2px solid var(--sc-primary, #2563eb); outline-offset: -2px; }
@@ -58,8 +58,8 @@ export class SonicModularRack extends LitElement {
     }
     /* sur le cadran le doigt tourne, sur le nom il fait défiler */
     .knob svg { width: 100%; height: 28px; display: block; touch-action: none; }
-    .knob span { font-size: 9px; line-height: 13px; white-space: nowrap; }
-    .knob.turning span { font-weight: 700; font-size: 11px; color: var(--sc-primary, #ff7a45); background: var(--sc-base, #111); padding: 0 3px; border-radius: 3px; z-index: 5; position: relative; }
+    .knob span { font-size: calc(9px * var(--sonic-text-scale, 1)); line-height: 13px; white-space: nowrap; }
+    .knob.turning span { font-weight: 700; font-size: calc(11px * var(--sonic-text-scale, 1)); color: var(--sc-primary, #ff7a45); background: var(--sc-base, #111); padding: 0 3px; border-radius: 3px; z-index: 5; position: relative; }
     .knob.held .cap { stroke: var(--sc-primary, #ff7a45); stroke-width: 2; }
     .knob.mine { background: color-mix(in srgb, var(--sc-primary, #ff7a45) 26%, transparent); border-radius: 4px; }
     .picking .knob { cursor: pointer; }
@@ -70,7 +70,7 @@ export class SonicModularRack extends LitElement {
     .hand { stroke: var(--sc-base-content, #eee); stroke-width: 2.2; stroke-linecap: round; }
     .outs { background: color-mix(in srgb, var(--sc-base-content, #eee) 9%, transparent); }
     sonic-jack { --sonic-jack-width: ${HP - 1}px; --sonic-jack-height: 38px; }
-    sonic-jack span { font-size: 9px; }
+    sonic-jack span { font-size: calc(9px * var(--sonic-text-scale, 1)); }
     .wave { display: block; width: 18px; height: 10px; margin: 0 auto; }
     .wave path { fill: none; stroke: var(--sc-base-content, #eee); stroke-width: 1.6; stroke-linejoin: round; }
     sonic-cables { --sonic-cable-width: 3.5px; --sonic-cable-opacity: 0.78; }
