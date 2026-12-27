@@ -886,6 +886,26 @@ const MODULAR = {
     // sature en douceur quand on le pousse, comme un mélangeur à transistors
     o[0] = softClip((i[0] * q[0] + i[1] * q[1] + i[2] * q[2] + i[3] * q[3]) * 0.4) * 2.5;
   },
+  retour(m, i, q, o, sr) {
+    // tête d'une boucle d'effet. Le retour reste sous un plafond qui retombe de 60 dB en q[2] s après le son entré ;
+    // un retour qui ne respire plus pendant ce temps est lâché, puis revient.
+    const x = i[0] * q[0];
+    const r = i[1] * q[1];
+    const a = Math.abs(x);
+    const b = Math.abs(r);
+    m.a = a > m.a ? m.a + (a - m.a) * 0.02 : m.a * (1 - 6.9 / (q[2] * sr));
+    m.b += (b - m.b) * (b > m.b ? coef(m, 0, 0.002, sr) : coef(m, 1, 0.06, sr));
+    m.d += (m.b - m.d) * coef(m, 2, 0.5, sr);
+    const t = 1 / sr;
+    if (m.b < 0.01 || m.b < m.d * 0.6) m.n = Math.max(0, m.n - 6 * t);
+    else m.n += t;
+    // m.k : boucle lâchée, jusqu'à ce qu'elle soit retombée
+    if (m.n > q[2]) m.k = 1;
+    if (m.k && m.b < 0.02) (m.k = 0), (m.n = 0);
+    const g = Math.min(m.k ? 0 : 1, (m.a * 0.9) / (m.b + 1e-6));
+    m.e += (g - m.e) * coef(m, 3, m.k ? 0.4 : g < m.e ? 0.004 : 0.15, sr);
+    o[0] = softClip((x + r * m.e) * 0.4) * 2.5;
+  },
   sum(m, i, q, o) {
     o[0] = i[0] + i[1] + i[2];
   },
