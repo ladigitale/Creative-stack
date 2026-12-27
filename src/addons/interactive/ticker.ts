@@ -4,6 +4,8 @@ import { get } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { dispatch, type SonicActionMessage } from "./registry";
 
 const tagName = "sonic-ticker";
+/** Attente avant de retenter un tick resté sans effet, en ms. */
+const RETRY = 30000;
 
 /**
  * Horloge déclarative : émet `tick` avec `dt` vers un store.
@@ -38,6 +40,17 @@ export class SonicTicker extends LitElement {
   @property({ type: Boolean })
   background = false;
 
+  /**
+   * Longue attente (mode `interval`) : compte le temps écoulé hors pause. Une page mise en sommeil se rattrape à son
+   * retour, et une pause ne fait pas sauter un tour. Chaque changement de `since` repart de zéro ; s'il ne change pas
+   * après un tick (l'action a échoué), le tick est retenté au bout de 30 s.
+   */
+  @property({ type: Boolean })
+  patient = false;
+
+  @property({ type: String })
+  since = "";
+
   @property({ type: Boolean, attribute: "dispatch-event" })
   dispatchEventFlag = false;
 
@@ -64,7 +77,9 @@ export class SonicTicker extends LitElement {
       changed.has("mode") ||
       changed.has("target") ||
       changed.has("intervalKey") ||
-      changed.has("runningKey")
+      changed.has("runningKey") ||
+      changed.has("patient") ||
+      (this.patient && changed.has("since"))
     ) {
       this.restart();
     }
@@ -109,6 +124,21 @@ export class SonicTicker extends LitElement {
         }
       };
       this.raf = requestAnimationFrame(loop);
+      return;
+    }
+    if (this.patient) {
+      let was = Date.now();
+      let elapsed = 0;
+      this.timer = window.setInterval(() => {
+        const now = Date.now();
+        if (this.isRunning()) elapsed += Math.max(0, now - was);
+        was = now;
+        const wait = this.currentInterval();
+        if (elapsed < wait) return;
+        // retour à zéro par `since` ; sinon, nouvel essai
+        elapsed = this.since ? Math.max(0, wait - RETRY) : 0;
+        this.emit(1000);
+      }, Math.min(1000, this.currentInterval()));
       return;
     }
     this.timer = window.setInterval(() => {
