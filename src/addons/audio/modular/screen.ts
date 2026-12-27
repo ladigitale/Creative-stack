@@ -2,6 +2,7 @@ import { LitElement, css, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
 import { resolveAudioElement } from "../../../shared/audio/engine";
 import { nodeOf } from "../../interactive";
+import { set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { ImageRack, type ImageNode } from "./image";
 import { SonicModular } from "./modular";
 import type { Rack } from "./core";
@@ -15,9 +16,15 @@ export function framing(w: number, h: number, share: number): number {
   return Math.min(2.8, Math.max(1, 1.05 / (w / h)) * (1 + 0.4 * x));
 }
 
+/** L'appareil ne suit pas : moins de 25 images par seconde alors que la définition est déjà au plus bas. */
+export function struggling(count: number, slow: number, scale: number): boolean {
+  return scale <= 0.3 && count > 180 && slow > 40;
+}
+
 /**
  * Écran d'un `sonic-modular` : calcule les modules d'image du rack et affiche ce qui arrive au module SCREEN.
  * Baisse seul la définition quand l'appareil ne suit pas. À dimensionner en CSS.
+ * Si même cela ne suffit pas, le DP `<id>State` reçoit une fois `{slow: true}` : à la page de prévenir.
  */
 @customElement("sonic-modular-screen")
 export class SonicModularScreen extends LitElement {
@@ -45,6 +52,7 @@ export class SonicModularScreen extends LitElement {
   /** Définition qui a déjà fait ramer : on n'y remonte pas avant un moment. */
   private limit = { scale: 2, until: 0 };
   private size = 0;
+  private told = false;
   /** Prochain essai après une image perdue, et essais ratés de suite. */
   private retry = 0;
   private tries = 0;
@@ -147,6 +155,10 @@ export class SonicModularScreen extends LitElement {
         this.scale = up;
         this.count = 0;
       }
+    }
+    if (!this.told && this.id && struggling(this.count, this.slow, this.scale)) {
+      this.told = true;
+      set(`${this.id}State`, { slow: true });
     }
     const max = Math.min(this.maxSize, h * Math.min(2, devicePixelRatio || 1)) * this.scale;
     const H = Math.max(90, Math.round(Math.min(max, (2560 * h) / w) / 2) * 2);

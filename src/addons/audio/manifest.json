@@ -1145,7 +1145,7 @@
     },
     {
       "name": "sonic-modular-screen",
-      "description": "Écran du synthé modulaire : calcule les modules d'image du rack (rayures, nuages, zoom, écho, couleur…), commandés par les mêmes tensions que le son, et affiche le module SCREEN ; à dimensionner en CSS",
+      "description": "Écran du synthé modulaire : calcule les modules d'image du rack (rayures, nuages, zoom, écho, couleur…), commandés par les mêmes tensions que le son, et affiche le module SCREEN ; à dimensionner en CSS. DP `<id>State` : {slow: true} une seule fois, quand l'appareil rame encore à la définition la plus basse (à relier à un sonic-notify)",
       "props": {
         "engine": {
           "type": "string",
