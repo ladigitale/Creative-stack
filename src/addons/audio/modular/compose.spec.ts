@@ -122,7 +122,7 @@ describe("modular : harmonie et forme", () => {
     let lo = 9, hi = 0, last = 0, was = 0, t = 0;
     b.run(8, (o) => { t++; const g = o("c", 1); if (g > 0.5 && was <= 0.5) { if (last) { lo = Math.min(lo, t - last); hi = Math.max(hi, t - last); } last = t; } was = g; });
     const { mods } = b.proc as unknown as { mods: { id: string; hop: number }[] };
-    for (const m of mods) if (m.id !== "v") expect(m.hop, m.id).toBe(16);
+    for (const m of mods) if (m.id !== "v") expect(m.hop, m.id).toBe(32);
     expect(hi / lo).toBeGreaterThan(1.5);
   });
 });
@@ -199,13 +199,29 @@ describe("modular : calcul léger", () => {
     [0.1, 0, 0.1, 0].forEach((d, i) => expect(balance[i] - droit[i]).toBeCloseTo(d, 2));
     expect(fronts(0.4, 2)).toEqual(fronts(0, 2));
   });
+  it("boucle d'effet : ouverte par son retard, l'écho revient à l'heure", () => {
+    const b = bench(
+      [{ id: "c", type: "clock", p: { bpm: 20 } }, { id: "g", type: "gate", p: { len: 0.02 } }, { id: "m", type: "mix", p: { l1: 1, l2: 0.6 } }, { id: "d", type: "delay", p: { t: 0.1, fb: 0, mix: 1 } }, { id: "f", type: "vcf", p: { freq: 6000, res: 0 } }],
+      ["c.obar g.trig", "g.oout m.1", "m.oout d.in", "d.owet f.in", "f.olp m.2"],
+    );
+    const { groups } = b.proc as unknown as { groups: { id: string }[][] };
+    expect(groups.every((g) => g.length === 1)).toBe(true);
+    const at: number[] = [];
+    let last = -1;
+    b.run(0.36, (o) => {
+      if (Math.abs(o("d", 0)) > 0.05 && time.currentTime - last > 0.05) at.push((last = time.currentTime));
+    });
+    // retours successifs espacés du temps du retard
+    expect(at.length).toBeGreaterThanOrEqual(3);
+    for (let k = 1; k < 3; k++) expect(at[k] - at[k - 1]).toBeCloseTo(0.1, 2);
+  });
   it("horloges et enveloppes au ralenti, sons à pleine vitesse, voix fermée au repos", () => {
     const b = bench(
       [{ id: "c", type: "clock", p: { bpm: 60 } }, { id: "e", type: "ad", p: { d: 0.05 } }, { id: "v", type: "vco" }, { id: "a", type: "vca" }, { id: "o", type: "out" }, { id: "s", type: "sh" }],
       ["c.o14 e.trig", "e.oenv a.cv", "v.osaw a.in", "a.oout o.l", "v.osaw s.in", "v.osqr s.trig"],
     );
     const at = (id: string) => inside(b.proc).mods.find((m) => m.id === id)!;
-    expect(["c", "e", "v", "a", "s"].map((i) => at(i).hop)).toEqual([16, 16, 1, 1, 1]);
+    expect(["c", "e", "v", "a", "s"].map((i) => at(i).hop)).toEqual([32, 32, 1, 1, 1]);
     b.run(0.02);
     expect(at("a").asleep).toBe(false);
     b.run(0.7);

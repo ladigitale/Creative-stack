@@ -443,6 +443,6 @@ describe("modular : réserve de son", () => {
     const nav = (userAgent: string) => ({ userAgent }) as Navigator;
     expect(steadyOptions(nav("Linux; Android 14"), true)).toEqual({ latencyHint: 0.12, sampleRate: 32000 });
     expect(steadyOptions(nav("iPhone"), true)).toEqual({ latencyHint: 0.12 });
-    expect(steadyOptions(nav("Windows"), false)).toEqual({ latencyHint: 0.05 });
+    expect(steadyOptions(nav("Windows"), false)).toEqual({ latencyHint: 0.09 });
   });
 });

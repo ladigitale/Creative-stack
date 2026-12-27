@@ -460,7 +460,7 @@ function exp2(x) {
   const k = f | 0;
   return (EXP2[k] + (EXP2[k + 1] - EXP2[k]) * (f - k)) * OCTAVES[n + 1024];
 }
-const NONE = new Float64Array(64);
+const NONE = new Float64Array(128);
 const clamp = (v, a, b) => (v < a ? a : v > b ? b : v);
 /** Front montant de l'entrée `k` (seuil 0,5, réarmé sous 0,2). */
 function up(m, k, v) {
@@ -521,6 +521,8 @@ function readAt(b, w, d) {
   const n = b.length;
   let r = w - d;
   if (r < 0) r += n;
+  // un reste infime sous zéro s'arrondit à `n` : juste après la fin du tampon
+  if (r >= n) r = 0;
   const i = r | 0;
   const a = b[i];
   return a + (b[i + 1 === n ? 0 : i + 1] - a) * (r - i);
@@ -2244,8 +2246,8 @@ function midiIn(m, kind, ch, a, b) {
 }
 
 /** Échantillons calculés d'affilée par module ; une boucle de câbles repasse à un par un. */
-const BLOCK = 16;
-/** Tensions lentes : calculées une fois par bloc (3 kHz) puis reliées en ligne droite, sauf si une entrée est un son. */
+const BLOCK = 32;
+/** Tensions lentes : calculées une fois par bloc (1,5 kHz) puis reliées en ligne droite, sauf si une entrée est un son. */
 const SLOW = new Set("lfo quad slfo rnd dc adsr ad ar ahd slew att ofs inv sum mix vca xfade curve rect minmax diff sh th asr quant near stair adc dac comp clock div mult gate tdel edge count seq euclid turing chord form note sseq oct logic not flip latch shift sel pick mtx zone bern sw route img".split(" "));
 /** Entrées qui peuvent recevoir un son sans accélérer le module : il n'en prend qu'un instant ou une moyenne. */
 const SAMPLED = { sh: 1, asr: 1, img: 255 };
@@ -2255,6 +2257,12 @@ const DROWSY = new Set("vco saws sub op harm noise ring mix vca lpg xfade vcf la
 const STEADY = new Set("dc att ofs inv sum mix vca xfade curve rect logic not comp chord form".split(" "));
 /** Commande de tempo : lue avec un bloc de retard, sinon l'horloge et tout ce qu'elle entraîne formeraient une seule boucle. */
 const late = (m, k) => m.t === "clock" && k === 1;
+const NOCUT = new Set();
+/**
+ * Retard assez long pour ouvrir une boucle d'effet : ce qu'il rend pendant un bloc a été écrit avant ce bloc.
+ * Il est donc lu au début et écrit à la fin, et le reste de la boucle se calcule d'une traite au lieu d'un échantillon à la fois.
+ */
+const longDelay = (g) => g.find((m) => m.t === "delay" && m.p[0] >= 0.004 && ![m.nsrc[1], m.src[1]].some((a) => a && g.includes(a)));
 /** Modules à grande mémoire, réservée avant de les brancher. */
 const HEAVY = new Set("delay ping taps freeze grano platin verb comb apf flang vco saws phaser".split(" "));
 /** Au-delà, un nouveau circuit se prépare pendant que l'ancien joue. */
@@ -2410,7 +2418,7 @@ const LOOPS = Object.fromEntries(Object.keys(MODULAR).map((t) => [t, looper(MODU
 function newModule(id, t, io) {
   const m = {
     id, t, io, f: MODULAR[t], loop: LOOPS[t], steady: STEADY.has(t), whole: WHOLE[t] || null, block: BLOCKS[t] || null, calm: false, beat: 3, still: false, c: 0, hop: 1, to: [], ti: [], need: true, shut: false, asleep: false,
-    i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(4), y: new Float64Array(4 * BLOCK), outs: 0, lag: new Uint8Array(8), at: 0, group: 0,
+    i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(4), y: new Float64Array(4 * BLOCK), outs: 0, lag: new Uint8Array(8), at: 0, group: 0, cut: false, dry: null,
     src: new Array(8).fill(null), so: new Uint8Array(8), sg: new Float64Array(8), nsrc: new Array(8).fill(null), nso: new Uint8Array(8), nin: 0, from: new Array(8).fill(NONE), fading: true, turning: true,
     g: new Uint8Array(4), kx: new Float64Array(4).fill(NaN), ky: new Float64Array(4),
     ph: 0, a: t === "div" || t === "count" || t === "seq" || t === "euclid" || t === "sseq" || t === "form" || t === "slfo" ? -1 : 0, b: 0, d: 0, e: 0, n: 0, k: 0, w: 0, buf: null, l: null,
@@ -2433,6 +2441,7 @@ class CsModular extends AudioWorkletProcessor {
     this.seq = 0;
     this.take = "";
     this.groups = [];
+    this.cuts = [];
     this.counted = [];
     this.naps = [];
     this.next = null;
@@ -2578,6 +2587,31 @@ class CsModular extends AudioWorkletProcessor {
 
   /** Range les modules de la source vers la sortie ; ceux qui se bouclent forment un groupe calculé échantillon par échantillon. */
   arrange(mods) {
+    let groups = this.sort(mods, NOCUT);
+    const cuts = new Set(groups.filter((g) => g.length > 1).map(longDelay).filter(Boolean));
+    if (cuts.size) groups = this.sort(mods, cuts);
+    for (const m of mods) {
+      const cut = cuts.has(m);
+      if (cut && !m.cut) m.dry = new Float64Array(BLOCK);
+      m.cut = cut;
+    }
+    this.cuts = [...cuts];
+    this.groups = groups;
+    this.mods = groups.flat();
+    this.counted = this.mods.filter((m) => COUNTED.has(m.t));
+    this.mods.forEach((m, j) => (m.at = j));
+    groups.forEach((g, j) => g.forEach((m) => (m.group = j)));
+    for (const m of mods) {
+      m.outs = 1 << m.v;
+      for (let k = 0; k < 8; k++) this.delay(m, k);
+    }
+    for (const m of mods) for (let k = 0; k < 8; k++) for (const [a, o] of [[m.nsrc[k], m.nso[k]], [m.src[k], m.so[k]]]) if (a) a.outs |= 1 << o;
+    for (const m of mods) if (m.t === "out") m.outs = 3;
+    this.pace();
+  }
+
+  /** Groupes de modules, de la source vers la sortie. L'entrée des retards de `cuts` ne compte pas : elle est écrite en fin de bloc. */
+  sort(mods, cuts) {
     const groups = [];
     const seen = new Map();
     const open = [];
@@ -2588,7 +2622,7 @@ class CsModular extends AudioWorkletProcessor {
       open.push(m);
       for (let k = 0; k < 8; k++) {
         const src = m.nsrc[k];
-        if (!src || late(m, k)) continue;
+        if (!src || late(m, k) || (k === 0 && cuts.has(m))) continue;
         const it = seen.get(src);
         if (!it) me.low = Math.min(me.low, visit(src).low);
         else if (it.on) me.low = Math.min(me.low, it.n);
@@ -2606,18 +2640,7 @@ class CsModular extends AudioWorkletProcessor {
       return me;
     };
     for (const m of mods) if (!seen.has(m)) visit(m);
-    this.groups = groups;
-    this.mods = groups.flat();
-    this.counted = this.mods.filter((m) => COUNTED.has(m.t));
-    this.mods.forEach((m, j) => (m.at = j));
-    groups.forEach((g, j) => g.forEach((m) => (m.group = j)));
-    for (const m of mods) {
-      m.outs = 1 << m.v;
-      for (let k = 0; k < 8; k++) this.delay(m, k);
-    }
-    for (const m of mods) for (let k = 0; k < 8; k++) for (const [a, o] of [[m.nsrc[k], m.nso[k]], [m.src[k], m.so[k]]]) if (a) a.outs |= 1 << o;
-    for (const m of mods) if (m.t === "out") m.outs = 3;
-    this.pace();
+    return groups;
   }
 
   /** Choisit la cadence de chaque module, et qui écoute ceux qui peuvent dormir. */
@@ -2693,6 +2716,7 @@ class CsModular extends AudioWorkletProcessor {
   run(m, s, end, fade) {
     if (m.asleep) return;
     if (m.hop > 1) return this.runSlow(m, fade);
+    if (m.cut) return this.readDelay(m);
     if (m.whole && !m.fading && end - s === BLOCK) return m.whole(m, m.from, m.q, m.y);
     if (m.block && !m.fading && end - s === BLOCK) return m.block(this, m);
     if (!m.fading && m.loop) return m.loop(this, m, s, end);
@@ -2707,6 +2731,38 @@ class CsModular extends AudioWorkletProcessor {
       if (outs & 2) y[BLOCK + s] = o[1];
       if (outs & 4) y[2 * BLOCK + s] = o[2];
       if (outs & 8) y[3 * BLOCK + s] = o[3];
+    }
+  }
+
+  /** Début de bloc d'un retard qui ouvre une boucle : seulement ce qui est déjà en mémoire. */
+  readDelay(m) {
+    const { q, y, dry } = m;
+    const b = buf(m, 131072);
+    const cv = m.nin > 1 ? m.from[1] : NONE;
+    const at = m.so[1] * BLOCK;
+    const g = m.fading ? m.sg[1] : 1;
+    for (let s = 0; s < BLOCK; s++) {
+      const t = clamp(q[0] * p2(m, 0, cv[at + s] * g) * sampleRate, BLOCK + 2, 131070);
+      m.d = m.d === 0 ? t : Math.max(BLOCK + 2, m.d + (t - m.d) * 0.0006);
+      const v = readAt(b, (m.w + s) & 131071, m.d);
+      y[s] = v;
+      y[BLOCK + s] = dry[s] * (1 - q[2]) + v * q[2];
+    }
+    m.o[0] = y[BLOCK - 1];
+    m.o[1] = y[2 * BLOCK - 1];
+  }
+
+  /** Fin de bloc : le son revenu par la boucle entre dans le retard. */
+  writeDelay(m, fade) {
+    const { i: x, q, y, dry } = m;
+    const b = buf(m, 131072);
+    for (let s = 0; s < BLOCK; s++) {
+      if (m.fading) this.cross(m, fade, s);
+      else x[0] = m.from[0][m.so[0] * BLOCK + s];
+      const v = Math.abs(x[0]) < 8 ? x[0] : 0;
+      dry[s] = v;
+      b[m.w] = softClip((v + y[s] * q[1]) * 0.5) * 2;
+      m.w = (m.w + 1) & 131071;
     }
   }
 
@@ -2789,6 +2845,7 @@ class CsModular extends AudioWorkletProcessor {
         if (g.length === 1) this.run(g[0], 0, BLOCK, fade);
         else for (let s = 0; s < BLOCK; s++) for (let j = 0; j < g.length; j++) this.run(g[j], s, s + 1, fade);
       }
+      for (const m of this.cuts) this.writeDelay(m, fade);
       // circuit prêt : descente en 8 ms, bascule, remontée en 20 ms
       const slope = this.next && this.next.ready ? -1 / (sampleRate * 0.008) : 1 / (sampleRate * 0.02);
       for (let s = 0; s < BLOCK; s++) {
@@ -2809,7 +2866,7 @@ class CsModular extends AudioWorkletProcessor {
         const m = mods[j];
         if (m.hop > 1 || m.asleep) {
           // tension lente : un relevé tous les quatre blocs suffit, chacun son tour
-          if ((((base / BLOCK) | 0) & 3) === (j & 3)) this.scope(m, BLOCK - 1, 16);
+          if ((((base / BLOCK) | 0) & 3) === (j & 3)) this.scope(m, BLOCK - 1, BLOCK);
         }
         // courbe d'un son déjà complète pour cet envoi : plus rien à relever
         // et les sons se relaient : un envoi sur trois chacun
@@ -2835,7 +2892,7 @@ class CsModular extends AudioWorkletProcessor {
       if (e === 0) continue;
       if (Math.abs(e) < 1e-5) m.q[k] = m.p[k];
       else {
-        m.q[k] += e * 0.08;
+        m.q[k] += e * 0.154;
         left = true;
       }
     }
