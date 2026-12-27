@@ -667,6 +667,10 @@ class Wave {
     this.w = (this.w + 1) & 31;
   }
 }
+/** Phase dont le milieu du cycle est déplacé en `knee`. */
+const warp = (ph, knee) => (knee === 0.5 ? ph : ph < knee ? (0.5 * ph) / knee : 0.5 + (0.5 * (ph - knee)) / (1 - knee));
+/** Dent de scie et sa jumelle, un demi-cycle plus loin. */
+const teeth = (ph, twin, size) => (twin ? size * (ph - 0.5 - twin * (ph < 0.5 ? ph : ph - 1)) : 2 * ph - 1);
 /** Pas suivant d'un compteur 0..n-1 (part de -1 pour que la première horloge joue le pas 0). */
 function stepper(m, clk, rst, n) {
   if (up(m, 1, rst)) m.a = -1;
@@ -686,6 +690,12 @@ const BANDS = [180, 900, 4000];
 const HILB_A = [0.6923878, 0.9360654322959, 0.988229522686, 0.9987488452737];
 const HILB_B = [0.4021921162426, 0.856171088242, 0.9722909545651, 0.9952884791278];
 
+/** Asymétrie commandée : la tension fixe qu'elle fait naître est retirée, sinon elle cognerait dans le volume. */
+const steady = (m, x) => {
+  if (!(m.c & 4)) return x;
+  m.a += (x - m.a) * 0.0012;
+  return x - m.a;
+};
 // type : (m, i, q, o, sr) — m état, i entrées, q potards lissés, o sorties. m.c = masque des entrées branchées.
 const MODULAR = {
   vco(m, i, q, o, sr) {
@@ -695,16 +705,30 @@ const MODULAR = {
     const f = C4 * p2(m, 0, i[0] + (q[0] + w.wander(q[3], sr)) / 12 + i[1] * q[1] * 4);
     const dt = Math.min(0.45, f / sr);
     const pw = clamp(q[2] + i[2] * 0.45, 0.03, 0.97);
-    let ph = m.ph + dt;
+    // phase : l'écart demandé est rattrapé sans jamais reculer ni sauter, les fronts restent nets
+    let go = dt;
+    if (m.c & 16) {
+      const d = clamp(i[4] - m.e, -0.9 * dt, 0.45 - dt);
+      m.e += d;
+      go += d;
+    }
+    // forme : la première moitié du cycle se resserre, la seconde s'étire (distorsion de phase)
+    const knee = m.c & 32 ? clamp(0.5 - i[5] * 0.45, 0.05, 0.95) : 0.5;
+    const turn = (2 / knee + 2 / (1 - knee)) * go;
+    // dent de scie : la même, un demi-cycle plus loin, s'en retranche (vers le carré) ou s'y ajoute (vers l'octave)
+    const twin = m.c & 32 ? clamp(i[5], -1, 1) : 0;
+    const size = 2 / (1 + Math.abs(twin));
+    let ph = m.ph + go;
     if (ph >= 1) {
       ph -= 1;
-      const d = ph / dt;
-      if (m.b && use & 8) w.step(3, -2, Math.min(1, d + (1 - pw) / dt));
+      const d = ph / go;
+      if (m.b && use & 8) w.step(3, -2, Math.min(1, d + (1 - pw) / go));
       m.b = 1;
-      if (use & 2) w.bend(1, 8 * dt, d);
-      if (use & 4) w.step(2, -2, d);
+      if (use & 2) w.bend(1, turn, d);
+      if (use & 4) w.step(2, -size, d);
       if (use & 8) w.step(3, 2, d);
-    } else if (use & 2 && m.ph < 0.5 && ph >= 0.5) w.bend(1, -8 * dt, (ph - 0.5) / dt);
+    } else if (use & 2 && m.ph < knee && ph >= knee) w.bend(1, -turn, (ph - knee) / go);
+    if (twin && use & 4 && m.ph < 0.5 && ph >= 0.5) w.step(2, size * twin, (ph - 0.5) / go);
     if (m.c & 8) {
       // synchro dure : la phase repart à l'instant exact du front, entre deux échantillons
       const v = i[3];
@@ -712,10 +736,10 @@ const MODULAR = {
         const d = clamp((v - 0.5) / Math.max(1e-6, v - m.d), 0, 1);
         const was = ph;
         ph = d * dt;
-        w.step(0, Math.sin(TAU * ph) - Math.sin(TAU * was), d);
-        w.step(1, tri(ph) - tri(was), d);
-        if (was > 0.5) w.bend(1, 8 * dt, d);
-        w.step(2, 2 * (ph - was), d);
+        w.step(0, Math.sin(TAU * warp(ph, knee)) - Math.sin(TAU * warp(was, knee)), d);
+        w.step(1, tri(warp(ph, knee)) - tri(warp(was, knee)), d);
+        if (was > knee) w.bend(1, turn, d);
+        w.step(2, teeth(ph, twin, size) - teeth(was, twin, size), d);
         if (!m.b) w.step(3, 2, d);
         m.b = 1;
       }
@@ -723,13 +747,14 @@ const MODULAR = {
     }
     const high = ph < pw ? 1 : 0;
     if (high !== m.b) {
-      if (use & 8) w.step(3, high ? 2 : -2, high ? 0 : clamp((ph - pw) / dt, 0, 1));
+      if (use & 8) w.step(3, high ? 2 : -2, high ? 0 : clamp((ph - pw) / go, 0, 1));
       m.b = high;
     }
     m.ph = ph;
-    o[0] = w.out(0, use & 1 ? Math.sin(TAU * ph) : 0);
-    o[1] = w.out(1, tri(ph));
-    o[2] = w.out(2, 2 * ph - 1);
+    const x = warp(ph, knee);
+    o[0] = w.out(0, use & 1 ? Math.sin(TAU * x) : 0);
+    o[1] = w.out(1, tri(x));
+    o[2] = w.out(2, teeth(ph, twin, size));
     o[3] = w.out(3, high ? 1 : -1);
     w.next();
   },
@@ -737,10 +762,11 @@ const MODULAR = {
     // sept dents de scie désaccordées, chacune avec sa phase et son flottement
     const w = m.l || (m.l = new Wave(2, 7));
     const base = (C4 * p2(m, 0, i[0] + (q[0] + w.wander(0.15, sr)) / 12)) / sr;
+    const det = clamp(q[1] + i[1], 0, 1);
     let l = 0;
     let r = 0;
     for (let k = 0; k < 7; k++) {
-      const dt = Math.min(0.45, base * (1 + SPREAD[k] * q[1]));
+      const dt = Math.min(0.45, base * (1 + SPREAD[k] * det));
       const g = k === 3 ? 0.42 : 0.42 * q[2];
       const x = k & 1 ? 0.35 : 0.65;
       let ph = w.ph[k] + dt;
@@ -876,7 +902,7 @@ const MODULAR = {
       m.ky[0] = Math.tan(Math.PI * clamp((q[0] * exp2(x)) / sr, 0.0002, 0.45));
     }
     const g = m.ky[0];
-    const k = 2 - 1.99 * q[1];
+    const k = 2 - 1.99 * clamp(q[1] + i[3], 0, 1);
     const h = (softClip(i[0] * 0.5) * 2 - (k + g) * m.a - m.b) / (1 + g * (g + k));
     const b = g * h + m.a;
     m.a = softClip((g * h + b) * 0.4) * 2.5;
@@ -896,8 +922,9 @@ const MODULAR = {
     const b = buf(m, 8192);
     const d = clamp(sr / (C4 * p2(m, 0, i[1] + q[0] / 12)) - 0.5, 1, 8190);
     const y = readAt(b, m.w, d);
-    m.a += (y - m.a) * (1 - q[2] * 0.95);
-    const fb = q[1] < 0 ? -Math.sqrt(-q[1]) : Math.sqrt(q[1]);
+    m.a += (y - m.a) * (1 - clamp(q[2] + i[3], 0, 1) * 0.95);
+    const g = clamp(q[1] + i[2], -1, 1);
+    const fb = g < 0 ? -Math.sqrt(-g) : Math.sqrt(g);
     b[m.w] = clamp(i[0] + m.a * fb * 0.999, -4, 4);
     if (++m.w >= 8192) m.w = 0;
     o[0] = m.a;
@@ -916,10 +943,10 @@ const MODULAR = {
     o[0] = m.b;
   },
   fold(m, i, q, o) {
-    o[0] = Math.sin((i[0] * (q[0] + i[1] * 4) + q[1]) * 1.5707963);
+    o[0] = steady(m, Math.sin((i[0] * (q[0] + i[1] * 4) + q[1] + i[2]) * 1.5707963));
   },
   sat(m, i, q, o) {
-    o[0] = softClip(i[0] * q[0]);
+    o[0] = softClip(i[0] * q[0] * (m.c & 2 ? p2(m, 0, clamp(i[1], -2, 2) * 3) : 1));
   },
   clip(m, i, q, o) {
     o[0] = clamp(i[0], -q[0], q[0]) / q[0];
@@ -1628,7 +1655,7 @@ const MODULAR = {
     m.ph += Math.min(0.45, (C4 * Math.round(q[0] * 2) * 0.5 * p2(m, 0, i[0])) / sr);
     if (m.ph >= 1) m.ph -= 1;
     m.a = (m.a + o[0]) * 0.5;
-    o[0] = Math.sin(TAU * (m.ph + i[1] * q[1] + m.a * q[2] * 0.25));
+    o[0] = Math.sin(TAU * (m.ph + i[1] * Math.max(0, q[1] + i[2] * 2) + m.a * clamp(q[2] + i[3], 0, 1) * 0.25));
   },
   harm(m, i, q, o, sr) {
     const f = C4 * p2(m, 0, i[0]);
@@ -1747,8 +1774,8 @@ const MODULAR = {
     o[0] = c < 0.001 ? 0 : i[0] * p2(m, 0, (c - 1) * 8) * Math.min(1, c * 20);
   },
   tube(m, i, q, o) {
-    const x = i[0] * q[0] * (m.c & 2 ? clamp(i[1], 0, 2) : 1) + q[1] * 0.6;
-    o[0] = softClip(x) - softClip(q[1] * 0.6);
+    const x = i[0] * q[0] * (m.c & 2 ? clamp(i[1], 0, 2) : 1) + clamp(q[1] + i[2], -1, 1) * 0.6;
+    o[0] = softClip(x) - softClip(clamp(q[1] + i[2], -1, 1) * 0.6);
   },
   lpg(m, i, q, o, sr) {
     const c = clamp(i[1] + q[0], 0, 1);
@@ -1773,7 +1800,8 @@ const MODULAR = {
     if (!m.calm || !(++m.beat & 3)) m.ky[1] = 1 - exp2((1.4426950408889634 * (-TAU * clamp(q[0] * p2(m, 0, i[1] * q[2] * 6 + i[2]), 10, sr * 0.3))) / sr);
     const g = m.ky[1];
     const l = m.l;
-    let x = softClip(i[0] * (1 + q[1]) - q[1] * 4.3 * l[3]);
+    const res = clamp(q[1] + i[3], 0, 1);
+    let x = softClip(i[0] * (1 + res) - res * 4.3 * l[3]);
     for (let k = 0; k < 4; k++) {
       l[k] += (x - l[k]) * g;
       x = l[k];
@@ -1851,12 +1879,12 @@ const MODULAR = {
     o[0] = (i[0] + x) * 0.6;
   },
   tfold(m, i, q, o) {
-    const x = (i[0] * (q[0] + i[1] * 4) + q[1]) * 0.25 + 0.25;
-    o[0] = 1 - 4 * Math.abs(x - Math.floor(x) - 0.5);
+    const x = (i[0] * (q[0] + i[1] * 4) + q[1] + i[2]) * 0.25 + 0.25;
+    o[0] = steady(m, 1 - 4 * Math.abs(x - Math.floor(x) - 0.5));
   },
   wrap(m, i, q, o) {
-    const x = (i[0] * (q[0] + i[1] * 4) + 1) * 0.5;
-    o[0] = (x - Math.floor(x)) * 2 - 1;
+    const x = (i[0] * (q[0] + i[1] * 4) + i[2] + 1) * 0.5;
+    o[0] = steady(m, (x - Math.floor(x)) * 2 - 1);
   },
   cheby(m, i, q, o) {
     const x = clamp(i[0], -1, 1);
@@ -1878,7 +1906,7 @@ const MODULAR = {
     o[0] = x < 0 ? -y : y;
   },
   diode(m, i, q, o) {
-    const x = i[0] * q[0];
+    const x = i[0] * q[0] * (m.c & 2 ? p2(m, 0, clamp(i[1], -2, 2) * 3) : 1);
     o[0] = x > 0 ? 1 - exp2(1.4426950408889634 * -x) : (exp2(1.4426950408889634 * x) - 1) * (1 - q[1]);
   },
   bits(m, i, q, o) {
@@ -2211,7 +2239,11 @@ WHOLE.sat = (m, x, q, y) => {
   const a = x[0];
   const i = m.so[0] * BLOCK;
   const g = q[0];
-  for (let s = 0; s < BLOCK; s++) y[s] = softClip(a[i + s] * g);
+  if (m.c & 2) {
+    const b = x[1];
+    const j = m.so[1] * BLOCK;
+    for (let s = 0; s < BLOCK; s++) y[s] = softClip(a[i + s] * g * p2(m, 0, clamp(b[j + s], -2, 2) * 3));
+  } else for (let s = 0; s < BLOCK; s++) y[s] = softClip(a[i + s] * g);
 };
 
 /** Entrées d'un module hors boucle, à l'échantillon `s`. */
