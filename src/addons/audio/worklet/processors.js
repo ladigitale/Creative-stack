@@ -690,11 +690,27 @@ const BANDS = [180, 900, 4000];
 const HILB_A = [0.6923878, 0.9360654322959, 0.988229522686, 0.9987488452737];
 const HILB_B = [0.4021921162426, 0.856171088242, 0.9722909545651, 0.9952884791278];
 
+const frac = (x) => x - Math.floor(x);
+/** Écrêtage de diode, plus ou moins des deux côtés. */
+const crush = (x, one) => (x > 0 ? 1 - exp2(1.4426950408889634 * -x) : (exp2(1.4426950408889634 * x) - 1) * (1 - one));
 /** Asymétrie commandée : la tension fixe qu'elle fait naître est retirée, sinon elle cognerait dans le volume. */
 const steady = (m, x) => {
   if (!(m.c & 4)) return x;
   m.a += (x - m.a) * 0.0012;
   return x - m.a;
+};
+/** Couleur commandée à volume égal : `y` est ramené à la force de `ref`, le même son sans la commande. */
+const even = (m, ref, y) => {
+  const e = m.ev || (m.ev = new Float64Array([1e-9, 1e-9, 1, 0, 0, 0]));
+  // l'oreille entend plus fort ce qui est plus brillant : l'aigu pèse davantage
+  e[4] += (ref - e[4]) * 0.12;
+  e[5] += (y - e[5]) * 0.12;
+  const r = 1.9 * ref - e[4];
+  const z = 1.9 * y - e[5];
+  e[0] += (r * r - e[0]) * 0.0007;
+  e[1] += (z * z - e[1]) * 0.0007;
+  if (!(++e[3] & 15)) e[2] += (clamp(Math.sqrt((e[0] + 1e-7) / (e[1] + 1e-7)), 0.1, 2) - e[2]) * 0.25;
+  return y * e[2];
 };
 // type : (m, i, q, o, sr) — m état, i entrées, q potards lissés, o sorties. m.c = masque des entrées branchées.
 const MODULAR = {
@@ -717,7 +733,7 @@ const MODULAR = {
     const turn = (2 / knee + 2 / (1 - knee)) * go;
     // dent de scie : la même, un demi-cycle plus loin, s'en retranche (vers le carré) ou s'y ajoute (vers l'octave)
     const twin = m.c & 32 ? clamp(i[5], -1, 1) : 0;
-    const size = 2 / (1 + Math.abs(twin));
+    const size = twin > 0 ? 2 / (1 + twin) : 2;
     let ph = m.ph + go;
     if (ph >= 1) {
       ph -= 1;
@@ -755,7 +771,7 @@ const MODULAR = {
     o[0] = w.out(0, use & 1 ? Math.sin(TAU * x) : 0);
     o[1] = w.out(1, tri(x));
     o[2] = w.out(2, teeth(ph, twin, size));
-    o[3] = w.out(3, high ? 1 : -1);
+    o[3] = w.out(3, high ? 1 : -1) * (m.c & 4 ? clamp(Math.sin(Math.PI * clamp(q[2], 0.03, 0.97)) / Math.sin(Math.PI * pw), 0.5, 1.7) : 1);
     w.next();
   },
   saws(m, i, q, o, sr) {
@@ -943,10 +959,13 @@ const MODULAR = {
     o[0] = m.b;
   },
   fold(m, i, q, o) {
-    o[0] = steady(m, Math.sin((i[0] * (q[0] + i[1] * 4) + q[1] + i[2]) * 1.5707963));
+    const x = i[0] * (q[0] + i[1] * 4) + q[1];
+    const y = steady(m, Math.sin((x + i[2]) * 1.5707963));
+    o[0] = m.c & 4 ? even(m, Math.sin(x * 1.5707963), y) : y;
   },
   sat(m, i, q, o) {
-    o[0] = softClip(i[0] * q[0] * (m.c & 2 ? p2(m, 0, clamp(i[1], -2, 2) * 3) : 1));
+    const x = i[0] * q[0];
+    o[0] = m.c & 2 ? even(m, softClip(x), softClip(x * p2(m, 0, clamp(i[1], -2, 2) * 3))) : softClip(x);
   },
   clip(m, i, q, o) {
     o[0] = clamp(i[0], -q[0], q[0]) / q[0];
@@ -1806,6 +1825,15 @@ const MODULAR = {
       l[k] += (x - l[k]) * g;
       x = l[k];
     }
+    if (m.c & 8) {
+      // résonance commandée : le grave qu'elle creuse est rendu
+      const f = ((1 + q[1]) * (1 + 4.3 * res)) / ((1 + 4.3 * q[1]) * (1 + res));
+      o[0] = l[3] * 1.5 * f;
+      o[1] = l[2] * 1.4 * f;
+      o[2] = l[1] * 1.2 * f;
+      o[3] = (l[1] - l[3]) * 2;
+      return;
+    }
     o[0] = l[3] * 1.5;
     o[1] = l[2] * 1.4;
     o[2] = l[1] * 1.2;
@@ -1879,12 +1907,14 @@ const MODULAR = {
     o[0] = (i[0] + x) * 0.6;
   },
   tfold(m, i, q, o) {
-    const x = (i[0] * (q[0] + i[1] * 4) + q[1] + i[2]) * 0.25 + 0.25;
-    o[0] = steady(m, 1 - 4 * Math.abs(x - Math.floor(x) - 0.5));
+    const x = (i[0] * (q[0] + i[1] * 4) + q[1]) * 0.25 + 0.25;
+    const y = steady(m, 1 - 4 * Math.abs(frac(x + i[2] * 0.25) - 0.5));
+    o[0] = m.c & 4 ? even(m, 1 - 4 * Math.abs(frac(x) - 0.5), y) : y;
   },
   wrap(m, i, q, o) {
-    const x = (i[0] * (q[0] + i[1] * 4) + i[2] + 1) * 0.5;
-    o[0] = steady(m, (x - Math.floor(x)) * 2 - 1);
+    const x = (i[0] * (q[0] + i[1] * 4) + 1) * 0.5;
+    const y = steady(m, frac(x + i[2] * 0.5) * 2 - 1);
+    o[0] = m.c & 4 ? even(m, frac(x) * 2 - 1, y) : y;
   },
   cheby(m, i, q, o) {
     const x = clamp(i[0], -1, 1);
@@ -1906,8 +1936,8 @@ const MODULAR = {
     o[0] = x < 0 ? -y : y;
   },
   diode(m, i, q, o) {
-    const x = i[0] * q[0] * (m.c & 2 ? p2(m, 0, clamp(i[1], -2, 2) * 3) : 1);
-    o[0] = x > 0 ? 1 - exp2(1.4426950408889634 * -x) : (exp2(1.4426950408889634 * x) - 1) * (1 - q[1]);
+    const x = i[0] * q[0];
+    o[0] = m.c & 2 ? even(m, crush(x, q[1]), crush(x * p2(m, 0, clamp(i[1], -2, 2) * 3), q[1])) : crush(x, q[1]);
   },
   bits(m, i, q, o) {
     const n = p2(m, 0, q[0] - 1);
@@ -2242,7 +2272,7 @@ WHOLE.sat = (m, x, q, y) => {
   if (m.c & 2) {
     const b = x[1];
     const j = m.so[1] * BLOCK;
-    for (let s = 0; s < BLOCK; s++) y[s] = softClip(a[i + s] * g * p2(m, 0, clamp(b[j + s], -2, 2) * 3));
+    for (let s = 0; s < BLOCK; s++) y[s] = even(m, softClip(a[i + s] * g), softClip(a[i + s] * g * p2(m, 0, clamp(b[j + s], -2, 2) * 3)));
   } else for (let s = 0; s < BLOCK; s++) y[s] = softClip(a[i + s] * g);
 };
 

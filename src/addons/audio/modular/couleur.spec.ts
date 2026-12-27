@@ -54,6 +54,13 @@ describe("couleur commandée", () => {
       expect(worst / force(x, f)).toBeLessThan(0.02);
     }
   });
+  it("les commandes de timbre gardent la force du son", () => {
+    const rms = (x: Float32Array) => Math.sqrt(x.reduce((n, v) => n + v * v, 0) / x.length);
+    for (const [type, p, port, v] of [["sat", { amt: 0.3 }, "cv", 0.75], ["diode", { amt: 0.4 }, "cv", 0.6], ["fold", { amt: 0.5 }, "sym", 0.4], ["wrap", { amt: 0.5 }, "sym", 0.7]] as const) {
+      const at = (k: number) => rms(play([vco, dc(k), { id: "s", type, p }], ["x.osaw s.in", `d.oout s.${port}`, "s.oout out.l"]));
+      expect(Math.abs(20 * Math.log10(at(v) / at(0))), type).toBeLessThan(2.5);
+    }
+  });
   it("SHAPE mène la dent de scie vers le carré ou vers l’octave", () => {
     const at = (v: number) => play([vco, dc(v)], ["x.osaw out.l", "d.oout x.shape"]);
     expect(force(at(1), 2 * F) / force(at(1), F)).toBeLessThan(0.02);
