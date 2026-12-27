@@ -11,7 +11,7 @@ Addon opt-in `@supersoniks/creative-stack/interactive` for **declarative** playa
 | `sonic-gamepad` | Standard gamepad buttons → actions (for analog sticks, triggers, several pads: `sonic-controller`) — see below |
 | `sonic-gesture` | Tap / swipe / long-press, drag, pan, pinch (multipoint), wheel — see below |
 | `sonic-action` | click (default, like a Concorde button: tabs, details, filters, commands; does not fire when a finger starts scrolling) or `trigger="pointerdown"` (games, touch d-pads; implied by `hold-repeat`) → action ; any other `trigger` is an event name emitted by a direct child (captured, even if it does not bubble): `trigger="hide"` around a `sonic-modal` tells a store it was closed (close button, backdrop, Escape) `payload-from="<DP path>"`: the DataProvider's current value is merged into the payload when the action fires (an object over `payload`, anything else in `payload.value`) — to send a store what it cannot read (a field, a choice, a transform such as today's date) |
-| `sonic-ticker` | Clock `tick` with `dt` |
+| `sonic-ticker` | Clock `tick` with `dt`. `patient`: long waits counted in elapsed time, paused with the store, caught up after sleep; `since` restarts the count |
 | `sonic-trigger` | Sensor → action: watches a DataProvider value and dispatches an action to a store, or plays a MIDI note — see below |
 | `sonic-motion` | Speed / acceleration / peak speed of a sensor value (velocity for MIDI) — see below |
 | `sonic-matrix` | 2D grid canvas from DataProvider ; optionnellement interactif (clic ou peinture au doigt → `matrix:cell`) — see below |

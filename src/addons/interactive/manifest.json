@@ -242,6 +242,14 @@
           "type": "boolean",
           "description": "continue page cachée ou écran éteint (mode interval)"
         },
+        "patient": {
+          "type": "boolean",
+          "description": "longue attente (mode interval) : compte le temps écoulé hors pause ; une page mise en sommeil se rattrape au retour, une pause ne saute pas de tour"
+        },
+        "since": {
+          "type": "string",
+          "description": "avec patient : chaque changement de cette valeur repart de zéro ; si elle ne change pas après un tick, il est retenté au bout de 30 s"
+        },
         "mode": {
           "type": "string"
         }
