@@ -1,5 +1,6 @@
 import { LIB, LIB_KINDS } from "./image-lib";
 import { SHEET, SIGNS, WORDS, WORD_FONTS, type WordFonts, drawSheet } from "./signs";
+import { paletteLab } from "./palettes";
 import { DOT, GRAINS, PARTS, dotShader, stepShader } from "./image-parts";
 
 /**
@@ -47,7 +48,7 @@ export const IMAGE_GLSL: Record<string, string> = {
   iecho: "o=max(A(u),self(uv(turn(p-ct,radians(k[2])*fr)/pow(k[1],fr)+ct))*pow(clamp(k[0]+c[0],0.,.995),fr)-.002*fr);",
   iblur: "vec3 s=vec3(0.);float z=(k[0]+max(0.,c[0]))*.12;for(int j=0;j<20;j++){float r=sqrt((float(j)+.5)/20.),a=float(j)*2.39996;s+=A(u+z*r*vec2(cos(a)*px.y/px.x,sin(a)));}o=s/20.;",
   iedge: "vec2 e=1.5/px;vec3 x=A(u+vec2(e.x,0.))-A(u-vec2(e.x,0.)),y=A(u+vec2(0.,e.y))-A(u-vec2(0.,e.y));o=sqrt(x*x+y*y)*k[0];",
-  screen: "o=k[0]<.5?A(u):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
+  screen: "o=k[0]<.5?A(u):k[0]>6.5?nuances(A(u),k[1]+c[0]*.03,k[2],k[3]):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
   // sans façade : recopie à l'écran
   icopy: "o=A(u);",
   luma: "o=A(u);",
@@ -56,7 +57,7 @@ export const IMAGE_GLSL: Record<string, string> = {
 const HEAD = `#version 300 es
 precision highp float;
 in vec2 u;out vec4 O;
-uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px,ct;uniform float zm;
+uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px,ct;uniform float zm;uniform vec3 pal[5];
 const float TAU=6.2831853;
 #define p ((u-.5)*vec2(px.x/px.y,1.)*zm)
 vec2 uv(vec2 q){return q*vec2(px.y/px.x,1.)/zm+.5;}
@@ -74,6 +75,12 @@ float s=mix(smoothstep(.25,.95,l),.5-.5*cos(hx-.6),ch*.8),a=6.2832*hue,w=m<1.5?0
 vec2 q=mix(mix(vec2(cos(a),sin(a)),vec2(cos(a+w),sin(a+w)),smoothstep(.45,.68,s)),vec2(cos(a-w),sin(a-w)),smoothstep(.72,.95,s));
 float t=clamp(mix(l,mx,.35),0.,1.),L=mix(.1,.955,pow(t,.85));q*=(.015+.17*clamp(viv,0.,1.))*pow(sin(3.1416*clamp(.06+t*.84,0.,1.)),.7)*(1.-.72*smoothstep(.72,1.,t));
 return mix(lab(L,q.x,q.y),x,keep);}
+// Palette à rôles : la clarté choisit entre fond, surfaces, accent et lumière ; une région très colorée glisse vers la couleur d'à côté.
+vec3 nuances(vec3 x,float hue,float viv,float keep){float l=lum(x),mx=max(x.r,max(x.g,x.b)),ch=mx-min(x.r,min(x.g,x.b));
+vec2 d=vec2(x.r-.5*(x.g+x.b),.866*(x.g-x.b));float hx=dot(d,d)>1e-6?atan(d.y,d.x):0.,v=clamp(mix(l,mx,.35),0.,1.);
+float t=clamp(pow(v,.8)*4.+1.3*ch*sin(hx+.6)*smoothstep(.08,.3,v),0.,3.999);int j=int(t);
+vec3 c=mix(pal[j],pal[j+1],smoothstep(.2,.8,fract(t)));vec2 q=turn(c.yz,6.2832*hue)*(.55+viv);
+return mix(lab(c.x,q.x,q.y),x,keep);}
 vec2 hash2(vec2 q){return fract(sin(vec2(dot(q,vec2(127.1,311.7)),dot(q,vec2(269.5,183.3))))*43758.5453);}
 // place d'un dessin de côté z : n'importe où dans le cadre, à peine coupé par le bord
 vec2 spot(float z){return (hash2(vec2(ph,3.7))-.5)*(max(vec2(0.),vec2(px.x/px.y,1.)*zm-z)+.2*z);}
@@ -351,7 +358,7 @@ export class ImageRack {
       return null;
     }
     p.loc = {};
-    for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px", "ct", "zm"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
+    for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px", "ct", "zm", "pal"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
     return p;
   }
 
@@ -434,6 +441,8 @@ export class ImageRack {
         gl.uniform1i(loc.mask, n.mask | more);
         gl.uniform2f(loc.px, this.width, this.height);
         gl.uniform1f(loc.zm, this.framing);
+        const pal = n.type === "screen" ? paletteLab(n.k[0]) : null;
+        if (pal) gl.uniform3fv(loc.pal, pal);
         const [x, y] = this.center(n);
         gl.uniform2f(loc.ct, x, y);
       };
