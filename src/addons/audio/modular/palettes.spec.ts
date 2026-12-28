@@ -1,0 +1,26 @@
+import { describe, expect, it } from "vitest";
+import { FIRST_PALETTE, PALETTES, PALETTE_NAMES, paletteLab } from "./palettes";
+
+describe("palettes de l'écran", () => {
+  it("48 palettes de cinq couleurs, aux noms distincts", () => {
+    expect(PALETTES).toHaveLength(48);
+    for (const p of PALETTES) expect(p).toMatch(/^\S+( [0-9a-f]{6}){5}$/);
+    expect(new Set(PALETTE_NAMES).size).toBe(FIRST_PALETTE + 48);
+  });
+  it("chaque palette garde un fort écart de clarté entre ses couleurs", () => {
+    PALETTES.forEach((p, i) => {
+      const lab = paletteLab(FIRST_PALETTE + i)!;
+      const l = [0, 3, 6, 9, 12].map((k) => lab[k]);
+      expect(Math.max(...l) - Math.min(...l), p).toBeGreaterThan(0.38);
+      expect(Math.min(...l), p).toBeGreaterThan(0);
+      expect(Math.max(...l), p).toBeLessThan(1.02);
+    });
+  });
+  it("le blanc reste neutre, les accords calculés n'ont pas de palette", () => {
+    const snow = paletteLab(PALETTE_NAMES.indexOf("Sérigraphie"))!;
+    expect(snow[12]).toBeCloseTo(0.98, 1);
+    expect(Math.abs(snow[13]) + Math.abs(snow[14])).toBeLessThan(0.01);
+    expect(paletteLab(2)).toBeNull();
+    expect(paletteLab(99)).toBeNull();
+  });
+});

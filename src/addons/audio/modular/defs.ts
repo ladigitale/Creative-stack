@@ -3,6 +3,7 @@
  * est celui du traitement (`worklet/processors.js`, table MODULAR). Une fonction par module.
  */
 import { KINDS, TAKES } from "./bank";
+import { PALETTE_NAMES } from "./palettes";
 import { FACES, SIGNS, WORDS } from "./signs";
 
 /** Nature du signal : couleur du câble qui part d'une sortie. */
@@ -278,7 +279,7 @@ export const DEFS: ModuleDef[] = [
   img("imix", "ikey", "KEY", "B à travers un pochoir", "A B KEY", "", []),
   img("imem", "iecho", "ECHO", "Traînée qui dérive", "IMG", "CV", [lin("fb", "FDBK", 0, 1, 0.92), log("z", "ZOOM", 0.8, 1.25, 1.02), lin("r", "ROT", -20, 20, 1)]),
   img("iout", "luma", "EYE", "Lumière de l’image vers tensions", "IMG", "", [], [["or", "R"], ["og", "G"], ["ob", "B"], ["olum", "LUM"]].map(([id, label]) => ({ id, label, kind: "cv" as const }))),
-  img("iout", "screen", "SCREEN", "Écran et sa palette (0 : couleurs d’origine)", "IMG", "HUE", [lin("mode", "PALETTE", 0, 6, 2, 1), lin("hue", "HUE", 0, 1, 0.68), lin("vivid", "VIVID", 0, 1, 0.45), lin("keep", "KEEP", 0, 1, 0.15)], []),
+  img("iout", "screen", "SCREEN", "Écran et sa palette (0 : couleurs d’origine)", "IMG", "HUE", [{ ...lin("mode", "PALETTE", 0, PALETTE_NAMES.length - 1, 2, 1), names: PALETTE_NAMES }, lin("hue", "HUE", 0, 1, 0.68), lin("vivid", "VIVID", 0, 1, 0.45), lin("keep", "KEEP", 0, 1, 0.15)], []),
   lib("isrc", "itruch", "TRUCHET", "Truchet", "", true, "SCALE,1,24,6|THICK,0.02,0.9,0.25|STRAIT,0,1,0|SPIN,0,3,0.3"),
   lib("isrc", "ihexa", "HEXA", "Hexagones", "", true, "SCALE,1,30,7|SPEED,0,4,0.6|GAP,0,1,0.1|COLOR,0,1,0"),
   lib("isrc", "ispir", "SPIRAL", "Spirale", "", true, "ARMS,0,24,3,1|TWIST,-6,6,1.5|SPEED,-4,4,0.5|SHARP,0,1,0"),
