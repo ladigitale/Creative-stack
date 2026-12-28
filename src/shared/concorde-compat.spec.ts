@@ -1,4 +1,4 @@
-import { describe, expect, it, beforeEach } from "vitest";
+import { describe, expect, it, beforeEach, vi } from "vitest";
 import { PublisherManager } from "@supersoniks/concorde/utils";
 import {
   evaluateIf,
@@ -9,6 +9,7 @@ import {
   fillNeedsGuard,
   fillShadowsMethod,
   installConcordeCompat,
+  patchProgress,
   progressHasTransition,
   PROGRESS_TRANSITION,
 } from "./concorde-compat";
@@ -258,6 +259,23 @@ describe("remplissage par un DataProvider : une clé ne remplace pas une méthod
   });
 });
 
+describe("remplissage : propriété en lecture seule", () => {
+  it("une donnée du même nom est ignorée, une propriété réglable est remplie", () => {
+    class Host {
+      stored = "";
+      get style() { return {}; }
+      get title() { return this.stored; }
+      set title(v: string) { this.stored = v; }
+    }
+    class Child extends Host {}
+    const h = new Child();
+    expect(fillShadowsMethod(h, "style", "Râga")).toBe(true);
+    expect(fillShadowsMethod(h, "title", "Râga")).toBe(false);
+    expect(fillShadowsMethod(h, "stored", "Râga")).toBe(false);
+    expect(fillShadowsMethod(h, "absent", "Râga")).toBe(false);
+  });
+});
+
 describe("sonic-progress : la barre glisse d'une valeur à la suivante", () => {
   type ProgressCtor = CustomElementConstructor & { elementStyles: unknown[] };
   const ctor = () => customElements.get("sonic-progress") as ProgressCtor;
@@ -285,5 +303,18 @@ describe("sonic-progress : la barre glisse d'une valeur à la suivante", () => {
     expect(progressHasTransition([css`progress::-webkit-progress-value { transition: width 0.3s; }`])).toBe(true);
     expect(progressHasTransition([css`progress::-webkit-progress-value { background: red; }`])).toBe(false);
     el.parentElement!.remove();
+  });
+
+  it("rendu serveur : un `document` sans querySelectorAll n'arrête pas le chargement", () => {
+    class Fresh extends HTMLElement {
+      static elementStyles: unknown[] = [];
+    }
+    vi.stubGlobal("document", {});
+    try {
+      expect(() => patchProgress(Fresh)).not.toThrow();
+      expect(Fresh.elementStyles).toHaveLength(1);
+    } finally {
+      vi.unstubAllGlobals();
+    }
   });
 });
