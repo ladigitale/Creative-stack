@@ -9,6 +9,7 @@ import { aim, formatKnob, fromTurn, toTurn, type Knob, type SignalKind } from ".
 import { paramOf } from "./elektron";
 import { unmacro } from "./macro";
 import { SonicModular } from "./modular";
+import { Words } from "./words";
 
 const COLORS: Record<SignalKind, string> = { audio: "#ff7a45", cv: "#58c4ff", pitch: "#5fe0a0", gate: "#ffd166", image: "#ff5fb4" };
 /** Dessin des formes d'onde classiques, sous leur prise. */
@@ -83,12 +84,15 @@ export class SonicModularRack extends LitElement {
   /** Store qui reçoit plug, unplug, knob et select. */
   @property({ type: String }) target = "";
   @property({ type: Boolean }) arrange = false;
+  /** DataProvider des textes traduits `{"texte français": "traduction"}` ; absent = français. */
+  @property({ type: String }) words = "";
 
   @state() private patch: Rack = readRack(null);
   @state() private order: string[] = [];
   /** Potard tenu : valeur affichée à la place de son nom. */
   @state() private held: { id: string; i: number; v: number } | null = null;
 
+  private readonly tr = new Words(this).t;
   private stop: (() => void) | null = null;
   private resize: ResizeObserver | null = null;
   private width = 0;
@@ -406,11 +410,11 @@ export class SonicModularRack extends LitElement {
       const [p, q] = from < to ? [from, to] : [to, from];
       return `M${pt(p, 13)}A13 13 0 ${q - p > Math.PI ? 1 : 0} 1 ${pt(q, 13)}`;
     };
-    const text = formatKnob(k, v);
+    const text = k.names ? this.tr(formatKnob(k, v)) : formatKnob(k, v);
     const by = m.by[i];
     const manual = by && !by.x.auto;
     return html`<div class=${`knob${held ? " turning" : ""}${manual ? " held" : ""}${by && by.x.id === this.source?.focused ? " mine" : ""}`} role="slider" tabindex="0" title=${`${k.label} : ${text}${manual ? ` · macro ${by.x.id}` : ""}`}
-      aria-label=${`${m.def.name} ${k.label}`} aria-valuemin=${k.min} aria-valuemax=${k.max} aria-valuenow=${v} aria-valuetext=${text}
+      aria-label=${`${this.tr(m.def.name)} ${k.label}`} aria-valuemin=${k.min} aria-valuemax=${k.max} aria-valuenow=${v} aria-valuetext=${text}
       @pointerdown=${(e: PointerEvent) => this.press(e, m, i)} @dblclick=${() => this.step(m, i, k.def)} @keydown=${(e: KeyboardEvent) => this.onKey(e, m, i)}
     >${svg`<svg viewBox="0 0 32 32" aria-hidden="true"><path class="track" d=${arc(-2.356, 2.356)}></path><path class="arc" d=${arc(zero, a)}></path><circle class="cap" cx="16" cy="16" r="9.5"></circle><path class="hand" d=${`M${pt(a, 3)}L${pt(a, 9)}`}></path></svg>`}<span>${held || k.names ? text : k.label}</span></div>`;
   }
@@ -418,9 +422,10 @@ export class SonicModularRack extends LitElement {
   private face(m: RackModule) {
     const { def } = m;
     const on = m.id === this.patch.selected;
-    const label = (x: string) => `${def.name} · ${x}`;
-    return html`<section class=${`face${on ? " on" : ""}${def.image ? " image" : ""}`} data-id=${m.id} data-color=${COLORS[def.outs[0]?.kind ?? "audio"]} style="width:${faceUnits(m) * HP}px" aria-label=${def.name}>
-      <button class="name" type="button" title=${def.hint} aria-pressed=${on ? "true" : "false"} @click=${() => this.target && dispatch(this.target, { type: "select", payload: { id: m.id } })}>${paramOf(m)?.name ?? def.name}</button>
+    const name = this.tr(def.name);
+    const label = (x: string) => `${name} · ${x}`;
+    return html`<section class=${`face${on ? " on" : ""}${def.image ? " image" : ""}`} data-id=${m.id} data-color=${COLORS[def.outs[0]?.kind ?? "audio"]} style="width:${faceUnits(m) * HP}px" aria-label=${name}>
+      <button class="name" type="button" title=${this.tr(def.hint)} aria-pressed=${on ? "true" : "false"} @click=${() => this.target && dispatch(this.target, { type: "select", payload: { id: m.id } })}>${paramOf(m)?.name ?? name}</button>
       <canvas aria-hidden="true"></canvas>
       <div class="row knobs">${def.knobs.map((k, i) => (k.hide ? nothing : this.knob(m, k, i)))}</div>
       ${def.ins.length ? html`<div class="row">${def.ins.map((j) => html`<sonic-jack group=${this.group()} kind="in" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)} .signal=${j.kind ?? ""} .color=${j.kind ? COLORS[j.kind] : ""}><span>${j.label}</span></sonic-jack>`)}</div>` : nothing}
@@ -435,7 +440,7 @@ export class SonicModularRack extends LitElement {
   render() {
     const by = new Map(this.patch.modules.map((m) => [m.id, m]));
     const list = this.order.map((id) => by.get(id)).filter((m): m is RackModule => !!m);
-    return html`<sonic-cables signal-label="Une image va sur une prise rose" group=${this.group()} links=${this.rack ? `${this.rack}.cables` : ""} target=${this.target}>
+    return html`<sonic-cables signal-label=${this.tr("Une image va sur une prise rose")} group=${this.group()} links=${this.rack ? `${this.rack}.cables` : ""} target=${this.target}>
       <div class=${this.source?.picking ? "rack picking" : "rack"}>${repeat(list, (m) => m.id, (m) => this.face(m))}</div>
     </sonic-cables>`;
   }

@@ -101,7 +101,7 @@ export function macroName(x: Macro): string {
   return d ? `${d.knobs.find((k) => k.id === t.k)?.label ?? ""}${x.on.length > 1 ? ` +${x.on.length - 1}` : ""}` : "Libre";
 }
 
-export function midiName(ref: string): string {
+export function midiName(ref: string, t: (text: string) => string = (x) => x): string {
   const [k, ch, n] = ref.split(".");
-  return { cc: `CC ${n} · ${ch}`, note: `Note ${n} · ${ch}`, bend: `Bend · ${ch}`, press: `Pression · ${ch}` }[k] ?? "";
+  return { cc: `CC ${n} · ${ch}`, note: `Note ${n} · ${ch}`, bend: `Bend · ${ch}`, press: `${t("Pression")} · ${ch}` }[k] ?? "";
 }

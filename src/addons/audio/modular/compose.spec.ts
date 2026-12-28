@@ -230,9 +230,9 @@ describe("modular : calcul léger", () => {
       sent = now;
       if (at.length && t - at[at.length - 1] > 2 && t - at[at.length - 1] < 2.5) tail = Math.max(tail, Math.abs(o("j") - o("e")));
     });
-    // phrases de 4 mesures d'une seconde
+    // phrases de 4 mesures d'une seconde : la onzième commence à 40 s, sa frappe peut tomber avant 41 s
     expect(at.length).toBeGreaterThanOrEqual(8);
-    expect(at.length).toBeLessThanOrEqual(10);
+    expect(at.length).toBeLessThanOrEqual(11);
     const place = at.map((t) => Math.round((t % 1) * 8) % 8);
     place.slice(1).forEach((p, k) => expect(p).not.toBe(place[k]));
     expect(tail).toBeLessThan(0.03);

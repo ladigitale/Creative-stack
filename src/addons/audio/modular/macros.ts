@@ -9,6 +9,7 @@ import type { MidiMessage } from "../midi/core";
 import { DEF, aim, formatKnob, fromTurn, toTurn } from "./defs";
 import { curve, CURVES, macroName, MAX_MACROS, MAX_TARGETS, midiName, type Macro, type MacroTarget } from "./macro";
 import { SonicModular } from "./modular";
+import { Words } from "./words";
 
 /** Course complète d'un potard (px). */
 
@@ -57,10 +58,14 @@ export class SonicModularMacros extends LitElement {
   /** DataProvider où écrire les messages à montrer `{text, status}`. */
   @property({ type: String, attribute: "notice-provider" }) notice = "";
 
+  /** DataProvider des textes traduits `{"texte français": "traduction"}` ; absent = français. */
+  @property({ type: String }) words = "";
+
   @state() private open = "";
   @state() private learning = false;
   @state() private picking = false;
 
+  private readonly tr = new Words(this).t;
   private source: SonicModular | null = null;
   private input: SonicMidi | null = null;
   private raf = 0;
@@ -172,8 +177,8 @@ export class SonicModularMacros extends LitElement {
     const on = x.on.map(clean);
     const at = on.findIndex((t) => t.m === id && t.t === m.def.type && t.k === k);
     if (at >= 0) on.splice(at, 1);
-    else if (on.length >= MAX_TARGETS) return this.say(`${MAX_TARGETS} réglages au plus par macro.`, "warning");
-    else if (m.by[index] && !m.by[index]!.x.auto) return this.say(`Ce réglage est déjà tenu par la macro ${m.by[index]!.x.id}.`, "warning");
+    else if (on.length >= MAX_TARGETS) return this.say(this.tr("% réglages au plus par macro.", MAX_TARGETS), "warning");
+    else if (m.by[index] && !m.by[index]!.x.auto) return this.say(this.tr("Ce réglage est déjà tenu par la macro %.", m.by[index]!.x.id), "warning");
     else {
       // plage de départ autour du réglage en place
       const t = toTurn(m.def.knobs[index], m.base[index]);
@@ -191,7 +196,7 @@ export class SonicModularMacros extends LitElement {
     if (!m) return;
     m.start();
     this.learning = true;
-    this.say("Bouge un contrôle de ton appareil MIDI.");
+    this.say(this.tr("Bouge un contrôle de ton appareil MIDI."));
     this.off?.();
     // l'accès est refusé ou absent : le dire plutôt qu'attendre
     const check = setInterval(() => {
@@ -199,10 +204,10 @@ export class SonicModularMacros extends LitElement {
       if (!this.learning) return this.off?.();
       if (s.status === "unsupported" || s.status === "denied" || s.status === "error") {
         this.learning = false;
-        this.say(s.status === "unsupported" ? "Ce navigateur ne gère pas le MIDI. Essaie Chrome, Edge ou Firefox." : s.status === "denied" ? "L’accès au MIDI est refusé dans ce navigateur." : (s.error ?? "MIDI indisponible"), "error");
+        this.say(s.status === "unsupported" ? this.tr("Ce navigateur ne gère pas le MIDI. Essaie Chrome, Edge ou Firefox.") : s.status === "denied" ? this.tr("L’accès au MIDI est refusé dans ce navigateur.") : (s.error ?? this.tr("MIDI indisponible")), "error");
       } else if (s.status === "ready" && !s.inputs.length) {
         this.learning = false;
-        this.say("Aucun appareil MIDI branché.", "warning");
+        this.say(this.tr("Aucun appareil MIDI branché."), "warning");
       }
     }, 400);
     this.off = () => {
@@ -279,7 +284,7 @@ export class SonicModularMacros extends LitElement {
     const k = d?.knobs.find((y) => y.id === t.k);
     if (!d || !k) return nothing;
     const now = { ...clean(t), ...(this.held?.i === i ? this.held.t : {}) };
-    const label = `${d.name} ${k.label}`;
+    const label = `${this.tr(d.name)} ${k.label}`;
     const turn = (key: "a" | "b" | "c") => (v: number, done: boolean) => {
       const n = Math.round((key === "c" ? v * 2 - 1 : v) * 1000) / 1000;
       this.held = done ? null : { i, t: { [key]: n } };
@@ -288,13 +293,13 @@ export class SonicModularMacros extends LitElement {
     };
     const line = Array.from({ length: 41 }, (_, j) => `${j ? "L" : "M"}${3 + (j / 40) * 46} ${30 - curve(j / 40, now.s, now.c) * 26}`).join("");
     return html`<div class="row" style=${m ? "" : "opacity:.45"}>
-      <span title=${m ? label : `${label} (absent de ce patch)`}>${label}</span>
-      ${this.end(now.a, `${label}, minimum`, formatKnob(k, fromTurn(k, now.a)), turn("a"))}
-      ${this.end(now.b, `${label}, maximum`, formatKnob(k, fromTurn(k, now.b)), turn("b"))}
-      <sonic-pop placement="bottom"><button class="shape" type="button" aria-label=${`Forme : ${CURVES[now.s]}`}>${svg`<svg viewBox="0 0 52 34" aria-hidden="true"><path d=${line}></path><circle cx=${3 + x.v * 46} cy=${30 - curve(x.v, now.s, now.c) * 26} r="2.6"></circle></svg>`}</button>
-        <sonic-menu slot="content" direction="column" align="left" size="sm">${CURVES.map((c, s) => html`<sonic-menu-item ?active=${s === now.s} @click=${() => this.editTarget(x, i, { s })}>${c}</sonic-menu-item>`)}</sonic-menu></sonic-pop>
-      ${this.knob((now.c + 1) / 2, `${label}, courbure`, `${Math.round(now.c * 100)} %`, 0.5, turn("c"), 0.5)}
-      <button class="x" type="button" aria-label=${`Retirer ${label}`} @click=${() => this.edit(x.id, { on: x.on.filter((_, j) => j !== i).map(clean) })}>×</button>
+      <span title=${m ? label : `${label} ${this.tr("(absent de ce patch)")}`}>${label}</span>
+      ${this.end(now.a, `${label}, ${this.tr("minimum")}`, formatKnob(k, fromTurn(k, now.a)), turn("a"))}
+      ${this.end(now.b, `${label}, ${this.tr("maximum")}`, formatKnob(k, fromTurn(k, now.b)), turn("b"))}
+      <sonic-pop placement="bottom"><button class="shape" type="button" aria-label=${`${this.tr("Forme")} : ${this.tr(CURVES[now.s])}`}>${svg`<svg viewBox="0 0 52 34" aria-hidden="true"><path d=${line}></path><circle cx=${3 + x.v * 46} cy=${30 - curve(x.v, now.s, now.c) * 26} r="2.6"></circle></svg>`}</button>
+        <sonic-menu slot="content" direction="column" align="left" size="sm">${CURVES.map((c, s) => html`<sonic-menu-item ?active=${s === now.s} @click=${() => this.editTarget(x, i, { s })}>${this.tr(c)}</sonic-menu-item>`)}</sonic-menu></sonic-pop>
+      ${this.knob((now.c + 1) / 2, `${label}, ${this.tr("courbure")}`, `${Math.round(now.c * 100)} %`, 0.5, turn("c"), 0.5)}
+      <button class="x" type="button" aria-label=${this.tr("Retirer %", label)} @click=${() => this.edit(x.id, { on: x.on.filter((_, j) => j !== i).map(clean) })}>×</button>
     </div>`;
   }
 
@@ -306,14 +311,14 @@ export class SonicModularMacros extends LitElement {
     return html`<div class="edit">
       <div class="bar">
         <strong>Macro ${x.id}</strong>
-        ${this.input ? html`<sonic-button size="xs" variant="outline" type=${this.learning ? "primary" : "default"} @click=${() => this.learn()}>${this.learning ? "Bouge un contrôle…" : x.midi ? midiName(x.midi) : "Apprendre MIDI"}</sonic-button>` : nothing}
-        ${x.midi && !this.learning ? html`<sonic-button size="xs" variant="ghost" @click=${() => this.edit(x.id, { midi: "" })}>Oublier le MIDI</sonic-button>` : nothing}
-        <sonic-button size="xs" variant=${this.picking ? "default" : "outline"} type=${this.picking ? "primary" : "default"} @click=${() => this.pick(!this.picking)}>${this.picking ? "Touche un potard du rack" : "Choisir les potards"}</sonic-button>
-        ${x.auto || Number(x.id) > 8 ? nothing : html`<sonic-button size="xs" variant="ghost" @click=${() => this.edit(x.id, { auto: true, v: 0.5, on: undefined as never })}>Automatique</sonic-button>`}
-        ${this.list().length < MAX_MACROS ? html`<sonic-button size="xs" variant="ghost" @click=${() => this.add()}>Nouvelle macro</sonic-button>` : nothing}
-        <button class="x" type="button" style="width:30px;margin-left:auto" aria-label="Fermer" @click=${() => this.show(x.id)}>×</button>
+        ${this.input ? html`<sonic-button size="xs" variant="outline" type=${this.learning ? "primary" : "default"} @click=${() => this.learn()}>${this.learning ? this.tr("Bouge un contrôle…") : x.midi ? midiName(x.midi, this.tr) : this.tr("Apprendre MIDI")}</sonic-button>` : nothing}
+        ${x.midi && !this.learning ? html`<sonic-button size="xs" variant="ghost" @click=${() => this.edit(x.id, { midi: "" })}>${this.tr("Oublier le MIDI")}</sonic-button>` : nothing}
+        <sonic-button size="xs" variant=${this.picking ? "default" : "outline"} type=${this.picking ? "primary" : "default"} @click=${() => this.pick(!this.picking)}>${this.picking ? this.tr("Touche un potard du rack") : this.tr("Choisir les potards")}</sonic-button>
+        ${x.auto || Number(x.id) > 8 ? nothing : html`<sonic-button size="xs" variant="ghost" @click=${() => this.edit(x.id, { auto: true, v: 0.5, on: undefined as never })}>${this.tr("Automatique")}</sonic-button>`}
+        ${this.list().length < MAX_MACROS ? html`<sonic-button size="xs" variant="ghost" @click=${() => this.add()}>${this.tr("Nouvelle macro")}</sonic-button>` : nothing}
+        <button class="x" type="button" style="width:30px;margin-left:auto" aria-label=${this.tr("Fermer")} @click=${() => this.show(x.id)}>×</button>
       </div>
-      ${x.on.length ? html`<div class="row"><span></span><span>Min</span><span>Max</span><span>Courbe</span><span>Pente</span><span></span></div>` : nothing}
+      ${x.on.length ? html`<div class="row"><span></span><span>Min</span><span>Max</span><span>${this.tr("Courbe")}</span><span>${this.tr("Pente")}</span><span></span></div>` : nothing}
       ${x.on.map((t, i) => this.row(x, t, i))}
     </div>`;
   }
@@ -328,7 +333,7 @@ export class SonicModularMacros extends LitElement {
     const list = this.list();
     const open = list.find((x) => x.id === this.open);
     return html`<div class="strip">${repeat(list, (x) => x.id, (x) => {
-        const name = macroName(x);
+        const name = this.tr(macroName(x));
         return html`<div class=${x.id === this.open ? "cell on" : "cell"} style=${x.on.length ? "" : "opacity:.5"}>
           ${this.knob(x.v, `Macro ${x.id} ${name}`, `${Math.round(x.v * 100)} %`, x.auto ? 0.5 : 0, (v) => this.source?.moveMacro(x.id, v), x.auto ? 0.5 : 0)}
           <button class="name" type="button" aria-expanded=${x.id === this.open ? "true" : "false"} title=${`Macro ${x.id} : ${name}`} @click=${() => this.show(x.id)}>${name}</button>
