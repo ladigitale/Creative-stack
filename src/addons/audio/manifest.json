@@ -842,7 +842,7 @@
     },
     {
       "name": "sonic-audio-recorder",
-      "description": "Enregistreur audio : source #mic (défaut), #id ou master ; DP control {recording, target} ; chaque prise (SonicMediaRef {url, mime, durS, size}) écrite dans control.target ou take-provider, rejouable par sonic-sampler {\"ref\": \"chemin\"} ; état {status, recording, elapsedS, last, takes}",
+      "description": "Enregistreur audio : source #mic (défaut), #id ou master ; DP control {recording, target, maxS?} ; chaque prise (SonicMediaRef {url, mime, durS, size}) écrite dans control.target ou take-provider, rejouable par sonic-sampler {\"ref\": \"chemin\"} ; état {status, recording, elapsedS, last, takes}",
       "props": {
         "source": {
           "type": "string"
@@ -862,6 +862,10 @@
         },
         "out-data-provider": {
           "type": "string"
+        },
+        "format": {
+          "type": "string",
+          "description": "wav : prise convertie en WAV 16 bits (logiciels de musique) ; absent : format du navigateur (webm, m4a)"
         }
       }
     },
@@ -1157,7 +1161,7 @@
     },
     {
       "name": "sonic-modular-screen",
-      "description": "Écran du synthé modulaire : calcule les modules d'image du rack (rayures, nuages, zoom, écho, couleur…), commandés par les mêmes tensions que le son, et affiche le module SCREEN ; à dimensionner en CSS. DP `<id>State` : {slow: true} une seule fois, quand l'appareil rame encore à la définition la plus basse (à relier à un sonic-notify)",
+      "description": "Écran du synthé modulaire : calcule les modules d'image du rack (rayures, nuages, zoom, écho, couleur…), commandés par les mêmes tensions que le son, et affiche le module SCREEN ; à dimensionner en CSS. DP `<id>State` : {slow: true} une seule fois, quand l'appareil rame encore à la définition la plus basse (à relier à un sonic-notify) Source d'images (#id) pour sonic-media-recorder (vidéo de la performance) et sonic-shader.",
       "props": {
         "engine": {
           "type": "string",

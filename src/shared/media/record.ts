@@ -20,10 +20,14 @@ export function recorderSupported(): boolean {
   return typeof MediaRecorder !== "undefined";
 }
 
-/** Premier format accepté par ce navigateur (Safari : mp4). */
-export function pickMime(kind: "audio" | "video", hasAudio = true): string | null {
+/** MP4 d'abord : lu partout, demandé par les réseaux sociaux (Safari, et Chrome quand il sait l'encoder). */
+const MP4_TYPES = ["video/mp4;codecs=avc1.64002A,mp4a.40.2", "video/mp4;codecs=avc1.42E01F,mp4a.40.2", "video/mp4;codecs=avc1,mp4a.40.2"];
+
+/** Premier format accepté par ce navigateur (Safari : mp4). `mp4` : ce format s'il existe, sinon les autres. */
+export function pickMime(kind: "audio" | "video", hasAudio = true, mp4 = false): string | null {
   if (!recorderSupported()) return null;
-  const list = kind === "audio" ? AUDIO_TYPES : hasAudio ? VIDEO_TYPES : VIDEO_TYPES.map((t) => t.replace(/,opus|,mp4a/, ""));
+  const video = mp4 ? [...MP4_TYPES, ...VIDEO_TYPES] : VIDEO_TYPES;
+  const list = kind === "audio" ? AUDIO_TYPES : hasAudio ? video : video.map((t) => t.replace(/,opus|,mp4a(\.40\.2)?/, ""));
   for (const t of list) {
     try {
       if (MediaRecorder.isTypeSupported(t)) return t;
@@ -73,8 +77,8 @@ export class Take {
   private recorder: MediaRecorder;
   private timer: ReturnType<typeof setTimeout> | null = null;
 
-  constructor(stream: MediaStream, kind: "audio" | "video", opts: { maxS: number; bitsPerSecond?: number }) {
-    const mime = pickMime(kind, stream.getAudioTracks().length > 0) ?? "";
+  constructor(stream: MediaStream, kind: "audio" | "video", opts: { maxS: number; bitsPerSecond?: number; mp4?: boolean }) {
+    const mime = pickMime(kind, stream.getAudioTracks().length > 0, opts.mp4) ?? "";
     this.recorder = new MediaRecorder(stream, {
       ...(mime ? { mimeType: mime } : {}),
       ...(opts.bitsPerSecond ? (kind === "audio" ? { audioBitsPerSecond: opts.bitsPerSecond } : { videoBitsPerSecond: opts.bitsPerSecond }) : {}),
