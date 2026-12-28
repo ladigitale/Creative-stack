@@ -1077,6 +1077,10 @@
       "name": "sonic-modular-rack",
       "description": "Façades du synthé modulaire : écran du signal, potards et prises de chaque module, câbles à tirer ; envoie plug, unplug, knob et select à un store",
       "props": {
+        "words": {
+          "type": "string",
+          "description": "DP des textes traduits {\"texte français\": \"traduction\"} (le même pour les façades, macros et branchements) ; un texte absent reste en français, % = valeur"
+        },
         "engine": {
           "type": "string",
           "description": "#id du sonic-modular (écrans, réglage en direct)"
@@ -1099,6 +1103,10 @@
       "name": "sonic-modular-macros",
       "description": "Macros du synthé modulaire : 8 à 16 potards qui règlent chacun jusqu'à 12 potards du rack, avec minimum, maximum et courbe (forme, pente) par réglage ; suivent un contrôle MIDI appris (CC, note, bend, pression). Sans réglage choisi, une macro prend d'elle-même les potards utiles du patch (filtre, espace, couleur…). Envoie macros (liste complète) à un store",
       "props": {
+        "words": {
+          "type": "string",
+          "description": "DP des textes traduits {\"texte français\": \"traduction\"} (le même pour les façades, macros et branchements) ; un texte absent reste en français, % = valeur"
+        },
         "engine": {
           "type": "string",
           "description": "#id du sonic-modular"
@@ -1121,6 +1129,10 @@
       "name": "sonic-modular-ports",
       "description": "Branchements du module choisi dans un synthé modulaire : appareil MIDI, machine Elektron avec piste et réglage (CC ou NRPN), entrée audio (micro, carte son, machine en USB), horloge MIDI suivie ; vide pour les autres modules. Envoie ports et knobs à un store",
       "props": {
+        "words": {
+          "type": "string",
+          "description": "DP des textes traduits {\"texte français\": \"traduction\"} (le même pour les façades, macros et branchements) ; un texte absent reste en français, % = valeur"
+        },
         "engine": {
           "type": "string",
           "description": "#id du sonic-modular"

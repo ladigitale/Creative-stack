@@ -365,6 +365,8 @@ Accès demandé **sur geste** seulement (`sonic-media-start for="midi"`, `sonic-
 { "tagName": "sonic-modular-ports", "attributes": { "engine": "#moteur", "midi": "#midi", "mic": "#mic", "target": "rack", "notice-provider": "info" } }
 ```
 
+Autre langue : `words="mots"` sur `sonic-modular-rack`, `sonic-modular-macros` et `sonic-modular-ports` nomme un DataProvider `{"texte français": "traduction"}` (`{"Filtre": "Filter", "Bruit": "Noise", "Piste %": "Track %"}`, `%` = valeur). Clés : noms et descriptions des modules (`defs.ts`), noms des macros, boutons et messages (`macros.ts`, `ports.ts`). Un texte absent reste en français ; vider le DataProvider revient au français, sans toucher au son.
+
 Famille `io` : `ain` (AUDIO IN), `nin`, `cin`, `bin`, `kin` (notes, contrôle, molettes, horloge reçus), `nout`, `cout`, `bout`, `pout`, `kout` (envoyés).
 
 - Le store range l'action `ports` dans `rack.ports` : `{ sync, in, out, mic }`. `sync: true` : les modules CLOCK suivent l'horloge MIDI reçue (départ, tempo, arrêt) ; tant qu'aucun départ n'est reçu, ils gardent leur tempo. L'action `knobs` `{ id, p }` complète les réglages d'un module.

@@ -9,6 +9,7 @@ import type { MidiMessage } from "../midi/core";
 import type { RackModule, RackPorts } from "./core";
 import { machine, MACHINES, paramOf, type MachineParam } from "./elektron";
 import { SonicModular } from "./modular";
+import { Words } from "./words";
 
 const OUT = ["nout", "cout", "bout", "pout", "kout"];
 const IN = ["nin", "cin", "bin", "kin", "clock"];
@@ -42,7 +43,12 @@ export class SonicModularPorts extends LitElement {
   /** DataProvider où écrire les messages à montrer `{text, status}`. */
   @property({ type: String, attribute: "notice-provider" }) notice = "";
 
+  /** DataProvider des textes traduits `{"texte français": "traduction"}` ; absent = français. */
+  @property({ type: String }) words = "";
+
   @state() private learning = "";
+
+  private readonly tr = new Words(this).t;
 
   private timer: ReturnType<typeof setInterval> | null = null;
   private source: SonicModular | null = null;
@@ -155,14 +161,14 @@ export class SonicModularPorts extends LitElement {
     const port = this.port;
     const s = port?.getState();
     if (!port || !s) return nothing;
-    if (s.status === "unsupported") return html`<span class="state">Ce navigateur ne gère pas le MIDI : essaie Chrome, Edge ou Firefox.</span>`;
-    if (s.status !== "ready") return html`<sonic-button id="ouvrirMidi" size="xs" type="primary" @click=${() => port.start()}>${s.status === "requesting" ? "Connexion…" : s.status === "denied" ? "MIDI refusé : réessayer" : "Activer le MIDI"}</sonic-button>`;
+    if (s.status === "unsupported") return html`<span class="state">${this.tr("Ce navigateur ne gère pas le MIDI. Essaie Chrome, Edge ou Firefox.")}</span>`;
+    if (s.status !== "ready") return html`<sonic-button id="ouvrirMidi" size="xs" type="primary" @click=${() => port.start()}>${s.status === "requesting" ? this.tr("Connexion…") : s.status === "denied" ? this.tr("MIDI refusé : réessayer") : this.tr("Activer le MIDI")}</sonic-button>`;
     const list = side === "in" ? s.inputs : s.outputs;
-    if (!list.length) return html`<span class="state">Aucun appareil MIDI branché</span>`;
+    if (!list.length) return html`<span class="state">${this.tr("Aucun appareil MIDI branché.")}</span>`;
     const now = this.source!.getRack().ports[side];
     const found = list.find((p) => p.name === now);
-    const all = side === "in" ? "Tous les appareils" : "Vers tous les appareils";
-    return this.pop(side === "in" ? "entree" : "sortie", now === "all" ? all : (found?.name ?? `${now} (débranché)`), [
+    const all = side === "in" ? this.tr("Tous les appareils") : this.tr("Vers tous les appareils");
+    return this.pop(side === "in" ? "entree" : "sortie", now === "all" ? all : (found?.name ?? `${now} ${this.tr("(débranché)")}`), [
       { text: all, on: now === "all", pick: () => this.choose({ [side]: "all" }) },
       ...list.map((p) => ({ text: p.name, on: p === found, pick: () => this.choose({ [side]: p.name }) })),
     ]);
@@ -172,14 +178,14 @@ export class SonicModularPorts extends LitElement {
     const val = (id: string) => m.base[m.def.knobs.findIndex((k) => k.id === id)] ?? 0;
     const dev = val("dev");
     const mac = machine(dev);
-    const credit = html`<div class="note">Réglages : <a href="https://midi.guide" target="_blank" rel="noopener">midi.guide</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></div>`;
+    const credit = html`<div class="note">${this.tr("Réglages")} : <a href="https://midi.guide" target="_blank" rel="noopener">midi.guide</a>, <a href="https://creativecommons.org/licenses/by-sa/4.0/" target="_blank" rel="noopener">CC BY-SA 4.0</a></div>`;
     const menu = this.pop("machine", mac?.name ?? "Machine", [
-      { text: "Autre machine", on: !mac, pick: () => this.turn(m.id, m.def.type === "cout" ? { dev: 0, sec: 0, msb: -1 } : { dev: 0 }) },
+      { text: this.tr("Autre machine"), on: !mac, pick: () => this.turn(m.id, m.def.type === "cout" ? { dev: 0, sec: 0, msb: -1 } : { dev: 0 }) },
       ...MACHINES.map((text, i) => ({ text, on: i + 1 === dev, pick: () => this.turn(m.id, { dev: i + 1, ...(m.def.type === "cout" ? { ...values(machine(i + 1)!.sections[0].params[0]), sec: 0 } : {}) }) })),
     ], credit);
     if (!mac) return menu;
     const ch = val("ch");
-    const track = this.pop("piste", ch <= mac.tracks ? `Piste ${ch}` : `Canal ${ch}`, Array.from({ length: mac.tracks }, (_, i) => ({ text: `Piste ${i + 1}`, on: ch === i + 1, pick: () => this.turn(m.id, { ch: i + 1 }) })));
+    const track = this.pop("piste", ch <= mac.tracks ? this.tr("Piste %", ch) : this.tr("Canal %", ch), Array.from({ length: mac.tracks }, (_, i) => ({ text: this.tr("Piste %", i + 1), on: ch === i + 1, pick: () => this.turn(m.id, { ch: i + 1 }) })));
     if (m.def.type !== "cout") return [menu, track];
     const s = mac.sections[val("sec")] ?? mac.sections[0];
     const p = paramOf(m);
@@ -200,24 +206,24 @@ export class SonicModularPorts extends LitElement {
     };
     if (s.status !== "ready")
       return html`<sonic-button id="ouvrirAudio" size="xs" type="primary" @click=${() => {
-        this.say("Mets un casque : un micro près des haut-parleurs peut siffler.");
+        this.say(this.tr("Mets un casque : un micro près des haut-parleurs peut siffler."));
         open();
-      }}>${s.status === "requesting" ? "Connexion…" : s.status === "denied" ? "Audio refusé : réessayer" : "Activer l’entrée audio"}</sonic-button>`;
+      }}>${s.status === "requesting" ? this.tr("Connexion…") : s.status === "denied" ? this.tr("Audio refusé : réessayer") : this.tr("Activer l’entrée audio")}</sonic-button>`;
     const now = s.devices.find((d) => d.id === s.deviceId);
-    return html`${this.pop("source", now?.label ?? "Entrée audio", s.devices.map((d) => ({ text: d.label, on: d === now, pick: () => (this.choose({ mic: d.id }), open()) })))}
-      <span class="level" role="meter" aria-label="Niveau" aria-valuemin="0" aria-valuemax="1" aria-valuenow=${s.peak}><i style=${`width:${Math.min(100, Math.round(s.peak * 20) * 5)}%`}></i></span>
-      <sonic-button size="xs" variant="ghost" @click=${() => mic.stop()}>Couper</sonic-button>`;
+    return html`${this.pop("source", now?.label ?? this.tr("Entrée audio"), s.devices.map((d) => ({ text: d.label, on: d === now, pick: () => (this.choose({ mic: d.id }), open()) })))}
+      <span class="level" role="meter" aria-label=${this.tr("Niveau")} aria-valuemin="0" aria-valuemax="1" aria-valuenow=${s.peak}><i style=${`width:${Math.min(100, Math.round(s.peak * 20) * 5)}%`}></i></span>
+      <sonic-button size="xs" variant="ghost" @click=${() => mic.stop()}>${this.tr("Couper")}</sonic-button>`;
   }
 
   private clock(m: RackModule) {
     const s = this.port?.getState();
     const { sync } = this.source!.getRack().ports;
     const c = s?.clock;
-    const text = c?.bpm ? `${Math.round(c.bpm)} BPM${c.running ? "" : ", à l’arrêt"}` : "En attente de l’horloge";
+    const text = c?.bpm ? `${Math.round(c.bpm)} BPM${c.running ? "" : this.tr(", à l’arrêt")}` : this.tr("En attente de l’horloge");
     return html`${m.def.type === "clock" ? html`<sonic-button id="suivre" size="xs" variant=${sync ? "default" : "outline"} type=${sync ? "primary" : "default"} @click=${() => {
         this.choose({ sync: !sync });
         if (!sync) this.port?.start();
-      }}>Suivre l’horloge MIDI</sonic-button>` : nothing}
+      }}>${this.tr("Suivre l’horloge MIDI")}</sonic-button>` : nothing}
       ${sync || m.def.type === "kin" ? html`${this.device("in")}${s?.status === "ready" && s.inputs.length ? html`<span class="state">${text}</span>` : nothing}` : nothing}`;
   }
 
@@ -229,7 +235,7 @@ export class SonicModularPorts extends LitElement {
       t === "ain" ? this.audio()
       : t === "clock" || t === "kin" ? this.clock(m)
       : OUT.includes(t) ? [t === "nout" || t === "cout" ? this.preset(m) : nothing, this.device("out")]
-      : [this.device("in"), t === "cin" && this.port?.getState().status === "ready" ? html`<sonic-button id="apprendre" size="xs" variant="outline" type=${this.learning ? "primary" : "default"} @click=${() => (this.learning = this.learning ? "" : m.id)}>${this.learning ? "Bouge un contrôle…" : "Apprendre"}</sonic-button>` : nothing]
+      : [this.device("in"), t === "cin" && this.port?.getState().status === "ready" ? html`<sonic-button id="apprendre" size="xs" variant="outline" type=${this.learning ? "primary" : "default"} @click=${() => (this.learning = this.learning ? "" : m.id)}>${this.learning ? this.tr("Bouge un contrôle…") : this.tr("Apprendre")}</sonic-button>` : nothing]
     }</div>`;
   }
 }
