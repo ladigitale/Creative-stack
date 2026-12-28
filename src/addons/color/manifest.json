@@ -110,7 +110,7 @@
     },
     {
       "name": "sonic-theme-colors",
-      "description": "Thème d'interface calculé depuis UNE couleur de fond : publie dans out-data-provider les variables --sc-* (fond, texte, accents par harmonie, états info/succès/alerte/danger, échelle base-50..900, color-scheme) en OKLCH, avec contraste garanti (texte ≥ 7:1, accents ≥ 4,5:1). Le fond choisi est ramené dans la plage du mode (sombre ou clair). À brancher sur sonic-css-vars source=… pour habiller l'interface ; mode sombre / clair et fond de chaque mode au choix de la personne.",
+      "description": "Thème d'interface calculé depuis UNE couleur de fond : publie dans out-data-provider les variables --sc-* (fond, texte, accents par harmonie, états info/succès/alerte/danger, échelle base-50..900, color-scheme) en OKLCH, avec contraste garanti (texte ≥ 7:1, accents ≥ 4,5:1). Le fond choisi est ramené dans la plage du mode (sombre ou clair). À brancher sur sonic-css-vars source=… pour habiller l'interface ; mode sombre / clair et fond de chaque mode au choix de la personne. Avec design (texte d'un DESIGN.md : en-tête YAML colors, typography, rounded, components) : thème aux couleurs et arrondis de la marque, retouchés seulement si le contraste manque ; la sortie porte alors design {status ready|error, name, fonts {headings, body, mono} (noms à déclarer soi-même dans fonts), adjusted[{token, from, to}], error}.",
       "props": {
         "mode": {
           "type": "string",
@@ -132,9 +132,17 @@
           "type": "string",
           "description": "harmonie des accents : split (défaut) | complementary | analogous | triadic"
         },
+        "design": {
+          "type": "string",
+          "description": "texte d'un DESIGN.md, prioritaire sur base et rule ; plutôt par params.design (champ sonic-textarea name=\"design\")"
+        },
+        "contrast": {
+          "type": "number",
+          "description": "contraste minimal des accents d'un DESIGN.md sur le fond, 3 à 7 (défaut 4,5) ; 3 garde plus souvent la couleur exacte de la marque, réservé aux aplats et grands titres"
+        },
         "params": {
           "type": "string",
-          "description": "DP objet { mode, base, baseDark, baseLight, rule } prioritaire sur les attributs (par exemple le store des réglages)"
+          "description": "DP objet { mode, base, baseDark, baseLight, rule, design, contrast } prioritaire sur les attributs (par exemple le store des réglages)"
         },
         "out-data-provider": {
           "type": "string",
