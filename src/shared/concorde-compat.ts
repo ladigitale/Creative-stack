@@ -564,7 +564,13 @@ type FillProto = {
 
 /** Vrai si remplir `handler[key]` avec `value` remplacerait une méthode par une donnée. */
 export function fillShadowsMethod(handler: object, key: string, value: unknown): boolean {
-  return typeof (handler as Record<string, unknown>)[key] === "function" && typeof value !== "function";
+  if (typeof (handler as Record<string, unknown>)[key] === "function" && typeof value !== "function") return true;
+  // propriété en lecture seule (`style` au rendu serveur, `children`…) : l'écrire lèverait une erreur
+  for (let o: object | null = handler; o; o = Object.getPrototypeOf(o)) {
+    const d = Object.getOwnPropertyDescriptor(o, key);
+    if (d) return !!d.get && !d.set;
+  }
+  return false;
 }
 
 /** Le code de cette méthode est-il celui, sans garde, que l'on sait compléter ? */
@@ -661,13 +667,14 @@ export function progressHasTransition(styles: unknown): boolean {
 const PATCHED_PROGRESS = Symbol.for("creative-stack.compat.progress");
 
 /** Ajoute la transition aux styles de la classe (éléments à venir) et aux éléments déjà rendus du document. */
-function patchProgress(ctor: CustomElementConstructor, tag = "sonic-progress"): void {
+export function patchProgress(ctor: CustomElementConstructor, tag = "sonic-progress"): void {
   const c = ctor as unknown as { elementStyles?: unknown[]; [PATCHED_PROGRESS]?: boolean };
   if (Object.prototype.hasOwnProperty.call(c, PATCHED_PROGRESS)) return;
   c[PATCHED_PROGRESS] = true;
   if (!Array.isArray(c.elementStyles) || progressHasTransition(c.elementStyles)) return;
   c.elementStyles.push(PROGRESS_TRANSITION);
-  if (typeof document === "undefined") return;
+  // rendu serveur : le DOM de substitution a un `document` sans `querySelectorAll`
+  if (typeof document === "undefined" || typeof document.querySelectorAll !== "function") return;
   for (const el of document.querySelectorAll(tag)) {
     const root = el.shadowRoot;
     const sheet = PROGRESS_TRANSITION.styleSheet;
