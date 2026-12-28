@@ -34,6 +34,7 @@ export class SonicModularScreen extends LitElement {
   static styles = css`
     :host { display: block; position: relative; background: #000; overflow: hidden; }
     canvas { display: block; position: absolute; inset: 0; width: 100%; height: 100%; }
+    :host([held]) canvas { object-fit: cover; }
     p { position: absolute; inset: 0; display: grid; place-content: center; margin: 0; padding: 1em; text-align: center; color: #eee; }
   `;
 
@@ -118,6 +119,36 @@ export class SonicModularScreen extends LitElement {
     if (this.images === images) images.setFonts({ ...WORD_FONTS, ...Object.fromEntries(asked) });
   }
 
+  /** Image courante, pour un enregistreur ou un shader. */
+  getFrameCanvas(): HTMLCanvasElement | null {
+    return this.images?.canvas ?? null;
+  }
+
+  private held: { width: number; height: number } | null = null;
+
+  /**
+   * Tient l'image à une taille fixe pendant un enregistrement (un fichier vidéo ne change pas de taille en route) ;
+   * `null` rend la main à l'écran. L'écran montre alors le centre de l'image tenue.
+   */
+  holdFrames(size: { width: number; height: number } | null): void {
+    const even = (v: number) => Math.min(1920, Math.max(90, Math.round(v / 2) * 2));
+    this.held = size && size.width > 0 && size.height > 0 ? { width: even(size.width), height: even(size.height) } : null;
+    this.toggleAttribute("held", !!this.held);
+    this.count = 0;
+    this.slow = 16;
+    if (this.held && this.images) this.fit(this.images, this.held.width, this.held.height, framing(this.held.width, this.held.height, 0.5));
+  }
+
+  private fit(images: ImageRack, W: number, H: number, back: number): void {
+    images.framing = back;
+    images.resize(W, H);
+    const canvas = images.canvas;
+    if (canvas.width !== W || canvas.height !== H) {
+      canvas.width = W;
+      canvas.height = H;
+    }
+  }
+
   /** Modules d'image du patch, sources d'abord ; recalculé quand le patch change. */
   private read(engine: SonicModular): void {
     const rack = engine.getRack();
@@ -157,7 +188,8 @@ export class SonicModularScreen extends LitElement {
       this.limit.scale = 2;
     }
     // définition : baisse sous ~32 images par seconde, remonte par paliers quand il reste de la marge
-    if (++this.count > 60 && this.slow > 31 && this.scale > 0.3) {
+    if (this.held) this.count = 0;
+    else if (++this.count > 60 && this.slow > 31 && this.scale > 0.3) {
       this.limit = { scale: this.scale, until: now + 60000 };
       this.scale = Math.max(0.3, this.scale * 0.8);
       this.count = 0;
@@ -174,15 +206,9 @@ export class SonicModularScreen extends LitElement {
       set(`${this.id}State`, { slow: true });
     }
     const max = Math.min(this.maxSize, h * Math.min(2, devicePixelRatio || 1)) * this.scale;
-    const H = Math.max(90, Math.round(Math.min(max, (2560 * h) / w) / 2) * 2);
-    const W = Math.round((H * w) / h / 2) * 2;
-    images.framing = framing(w, h, h / (globalThis.innerHeight || h));
-    images.resize(W, H);
-    const canvas = images.canvas;
-    if (canvas.width !== W || canvas.height !== H) {
-      canvas.width = W;
-      canvas.height = H;
-    }
+    const H = this.held?.height ?? Math.max(90, Math.round(Math.min(max, (2560 * h) / w) / 2) * 2);
+    const W = this.held?.width ?? Math.round((H * w) / h / 2) * 2;
+    this.fit(images, W, H, this.held ? framing(W, H, 0.5) : framing(w, h, h / (globalThis.innerHeight || h)));
     this.read(engine);
     for (const n of this.nodes) n.cv = engine.tension(n.id);
     for (const n of this.nodes) n.k = engine.knobs(n.id) ?? n.k;

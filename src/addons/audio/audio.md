@@ -365,6 +365,8 @@ Accès demandé **sur geste** seulement (`sonic-media-start for="midi"`, `sonic-
 { "tagName": "sonic-modular-ports", "attributes": { "engine": "#moteur", "midi": "#midi", "mic": "#mic", "target": "rack", "notice-provider": "info" } }
 ```
 
+Vidéo d'un morceau : `sonic-media-recorder video-source="#ecran" audio-source="master" container="mp4" control="film" id="camera"`, où `film` = `{recording: true, width: 720, height: 1280, maxS: 30}` ; l'écran tient cette taille pendant la prise. `sonic-audio-recorder source="master" format="wav"` pour le son seul.
+
 Autre langue : `words="mots"` sur `sonic-modular-rack`, `sonic-modular-macros` et `sonic-modular-ports` nomme un DataProvider `{"texte français": "traduction"}` (`{"Filtre": "Filter", "Bruit": "Noise", "Piste %": "Track %"}`, `%` = valeur). Clés : noms et descriptions des modules (`defs.ts`), noms des macros, boutons et messages (`macros.ts`, `ports.ts`). Un texte absent reste en français ; vider le DataProvider revient au français, sans toucher au son.
 
 Famille `io` : `ain` (AUDIO IN), `nin`, `cin`, `bin`, `kin` (notes, contrôle, molettes, horloge reçus), `nout`, `cout`, `bout`, `pout`, `kout` (envoyés).

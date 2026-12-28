@@ -284,7 +284,7 @@ export class SonicModularMacros extends LitElement {
     const k = d?.knobs.find((y) => y.id === t.k);
     if (!d || !k) return nothing;
     const now = { ...clean(t), ...(this.held?.i === i ? this.held.t : {}) };
-    const label = `${this.tr(d.name)} ${k.label}`;
+    const label = `${this.tr(d.name)} ${this.tr(k.label)}`;
     const turn = (key: "a" | "b" | "c") => (v: number, done: boolean) => {
       const n = Math.round((key === "c" ? v * 2 - 1 : v) * 1000) / 1000;
       this.held = done ? null : { i, t: { [key]: n } };

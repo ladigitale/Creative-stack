@@ -435,7 +435,7 @@
     },
     {
       "name": "sonic-media-recorder",
-      "description": "Export vidéo (webm/mp4) : video-source #id (shader, caméra, vidéo) + audio-source master|#id|none ; DP control {recording} ; prise SonicMediaRef {url, mime, durS, size, width, height} dans take-provider et l'état last",
+      "description": "Export vidéo (webm/mp4) : video-source #id (shader, caméra, vidéo, écran du synthé modulaire) + audio-source master|#id|none ; DP control {recording, maxS?, width?, height?} (taille tenue pendant la prise, pour sonic-modular-screen) ; container=\"mp4\" : MP4 si le navigateur sait l'écrire, sinon webm ; prise SonicMediaRef {url, mime, durS, size, width, height} dans take-provider et l'état last",
       "props": {
         "video-source": {
           "type": "string"
@@ -463,6 +463,10 @@
         },
         "out-data-provider": {
           "type": "string"
+        },
+        "container": {
+          "type": "string",
+          "description": "mp4 : ce format quand le navigateur sait l'écrire, sinon webm"
         }
       }
     },

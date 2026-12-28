@@ -413,10 +413,10 @@ export class SonicModularRack extends LitElement {
     const text = k.names ? this.tr(formatKnob(k, v)) : formatKnob(k, v);
     const by = m.by[i];
     const manual = by && !by.x.auto;
-    return html`<div class=${`knob${held ? " turning" : ""}${manual ? " held" : ""}${by && by.x.id === this.source?.focused ? " mine" : ""}`} role="slider" tabindex="0" title=${`${k.label} : ${text}${manual ? ` · macro ${by.x.id}` : ""}`}
-      aria-label=${`${this.tr(m.def.name)} ${k.label}`} aria-valuemin=${k.min} aria-valuemax=${k.max} aria-valuenow=${v} aria-valuetext=${text}
+    return html`<div class=${`knob${held ? " turning" : ""}${manual ? " held" : ""}${by && by.x.id === this.source?.focused ? " mine" : ""}`} role="slider" tabindex="0" title=${`${this.tr(k.label)} : ${text}${manual ? ` · macro ${by.x.id}` : ""}`}
+      aria-label=${`${this.tr(m.def.name)} ${this.tr(k.label)}`} aria-valuemin=${k.min} aria-valuemax=${k.max} aria-valuenow=${v} aria-valuetext=${text}
       @pointerdown=${(e: PointerEvent) => this.press(e, m, i)} @dblclick=${() => this.step(m, i, k.def)} @keydown=${(e: KeyboardEvent) => this.onKey(e, m, i)}
-    >${svg`<svg viewBox="0 0 32 32" aria-hidden="true"><path class="track" d=${arc(-2.356, 2.356)}></path><path class="arc" d=${arc(zero, a)}></path><circle class="cap" cx="16" cy="16" r="9.5"></circle><path class="hand" d=${`M${pt(a, 3)}L${pt(a, 9)}`}></path></svg>`}<span>${held || k.names ? text : k.label}</span></div>`;
+    >${svg`<svg viewBox="0 0 32 32" aria-hidden="true"><path class="track" d=${arc(-2.356, 2.356)}></path><path class="arc" d=${arc(zero, a)}></path><circle class="cap" cx="16" cy="16" r="9.5"></circle><path class="hand" d=${`M${pt(a, 3)}L${pt(a, 9)}`}></path></svg>`}<span>${held || k.names ? text : this.tr(k.label)}</span></div>`;
   }
 
   private face(m: RackModule) {
@@ -428,8 +428,8 @@ export class SonicModularRack extends LitElement {
       <button class="name" type="button" title=${this.tr(def.hint)} aria-pressed=${on ? "true" : "false"} @click=${() => this.target && dispatch(this.target, { type: "select", payload: { id: m.id } })}>${paramOf(m)?.name ?? name}</button>
       <canvas aria-hidden="true"></canvas>
       <div class="row knobs">${def.knobs.map((k, i) => (k.hide ? nothing : this.knob(m, k, i)))}</div>
-      ${def.ins.length ? html`<div class="row">${def.ins.map((j) => html`<sonic-jack group=${this.group()} kind="in" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)} .signal=${j.kind ?? ""} .color=${j.kind ? COLORS[j.kind] : ""}><span>${j.label}</span></sonic-jack>`)}</div>` : nothing}
-      ${def.outs.length ? html`<div class="row outs">${def.outs.map((j) => html`<sonic-jack group=${this.group()} kind="out" .jackId=${`${m.id}.${j.id}`} .label=${label(j.label)} .signal=${j.kind === "image" ? "image" : ""} .color=${COLORS[j.kind]}>${SHAPES[j.label] ? svg`<svg class="wave" viewBox="0 0 20 12" aria-hidden="true"><path d=${SHAPES[j.label]}></path></svg>` : html`<span>${j.label}</span>`}</sonic-jack>`)}</div>` : nothing}
+      ${def.ins.length ? html`<div class="row">${def.ins.map((j) => html`<sonic-jack group=${this.group()} kind="in" .jackId=${`${m.id}.${j.id}`} .label=${label(this.tr(j.label))} .signal=${j.kind ?? ""} .color=${j.kind ? COLORS[j.kind] : ""}><span>${this.tr(j.label)}</span></sonic-jack>`)}</div>` : nothing}
+      ${def.outs.length ? html`<div class="row outs">${def.outs.map((j) => html`<sonic-jack group=${this.group()} kind="out" .jackId=${`${m.id}.${j.id}`} .label=${label(this.tr(j.label))} .signal=${j.kind === "image" ? "image" : ""} .color=${COLORS[j.kind]}>${SHAPES[j.label] ? svg`<svg class="wave" viewBox="0 0 20 12" aria-hidden="true"><path d=${SHAPES[j.label]}></path></svg>` : html`<span>${this.tr(j.label)}</span>`}</sonic-jack>`)}</div>` : nothing}
     </section>`;
   }
 

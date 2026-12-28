@@ -24,12 +24,15 @@ export type MediaRecorderState = {
 type VisualSource = Element & {
   getMediaStream?: () => MediaStream | null;
   getFrameCanvas?: () => HTMLCanvasElement | null;
+  /** Taille d'image tenue pendant la prise ; `null` : fin. */
+  holdFrames?: (size: { width: number; height: number } | null) => void;
 };
 
 /**
  * Export d'une performance : images d'un `sonic-shader` / `sonic-3d` / `sonic-webgpu` / `sonic-camera` /
  * `sonic-video` (`video-source="#id"`) + son (`audio-source="master"` par défaut) → vidéo webm / mp4
- * publiée en SonicMediaRef. Pilotage : DP `control` { recording: true|false }.
+ * publiée en SonicMediaRef. Pilotage : DP `control` { recording: true|false, width?, height?, maxS? } (la taille ne vaut que
+ * pour une source qui sait la tenir, comme `sonic-modular-screen`).
  */
 @customElement(tagName)
 export class SonicMediaRecorder extends LitElement {
@@ -53,6 +56,10 @@ export class SonicMediaRecorder extends LitElement {
   @property({ type: Number, attribute: "bits-per-second" })
   bits = 4_000_000;
 
+  /** `mp4` : ce format quand le navigateur sait l'écrire, sinon webm. */
+  @property({ type: String })
+  container = "";
+
   @property({ type: Number, attribute: "max-s" })
   maxS = 20;
 
@@ -69,6 +76,8 @@ export class SonicMediaRecorder extends LitElement {
   outDataProvider = "";
 
   private take: Take | null = null;
+  private asked: { width?: number; height?: number; maxS?: number } = {};
+  private holding: VisualSource | null = null;
   private tracks: MediaStreamTrack[] = [];
   private audioDest: MediaStreamAudioDestinationNode | null = null;
   private audioNode: AudioNode | null = null;
@@ -105,14 +114,21 @@ export class SonicMediaRecorder extends LitElement {
       this.patch({ status: "unsupported", error: "enregistrement vidéo non disponible dans ce navigateur" });
       return;
     }
+    const el = this.visual();
+    const { width = 0, height = 0 } = this.asked;
+    if (el?.holdFrames && el.getFrameCanvas?.() && width > 0 && height > 0) {
+      this.holding = el;
+      el.holdFrames({ width, height });
+    }
     const video = this.videoTracks();
     if (!video.length) {
+      this.release();
       this.patch({ status: "error", error: `source vidéo "${this.videoSource}" pas prête` });
       return;
     }
     const audio = this.audioTracks();
     this.tracks = [...video, ...audio.created];
-    const take = new Take(new MediaStream([...video, ...audio.tracks]), "video", { maxS: this.maxS, bitsPerSecond: this.bits });
+    const take = new Take(new MediaStream([...video, ...audio.tracks]), "video", { maxS: this.asked.maxS || this.maxS, bitsPerSecond: this.bits, mp4: this.container === "mp4" });
     this.take = take;
     this.patch({ status: "recording", recording: true, elapsedS: 0, error: null });
     void take.done.then((ref) => this.finish(take, ref));
@@ -184,6 +200,8 @@ export class SonicMediaRecorder extends LitElement {
   }
 
   private release(): void {
+    this.holding?.holdFrames?.(null);
+    this.holding = null;
     for (const t of this.tracks) t.stop();
     this.tracks = [];
     this.unplugAudio();
@@ -209,7 +227,10 @@ export class SonicMediaRecorder extends LitElement {
     if (!this.control) return;
     this.unsubs.push(
       listenDp(this.control, (v) => {
-        const rec = bool((v as { recording?: unknown } | null)?.recording);
+        const c = (v && typeof v === "object" ? v : {}) as Record<string, unknown>;
+        const num = (x: unknown) => (Number(x) > 0 ? Number(x) : undefined);
+        if (!this.take) this.asked = { width: num(c.width), height: num(c.height), maxS: num(c.maxS) };
+        const rec = bool(c.recording);
         if (rec === true) this.start();
         if (rec === false) this.stop();
       }),

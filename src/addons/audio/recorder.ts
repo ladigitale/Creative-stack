@@ -7,6 +7,7 @@ import { listenDp } from "../../shared/audio/dp";
 import { bool } from "../../shared/media/control";
 import { recorderSupported, Take, type RecordedRef } from "../../shared/media/record";
 import { revokeMediaUrls } from "../../shared/mediaRef";
+import { encodeWav } from "../../shared/media/wav";
 
 const tagName = "sonic-audio-recorder";
 
@@ -21,6 +22,18 @@ export type AudioRecorderState = {
   last: TakeInfo | null;
   takes: number;
 };
+
+/** Prise relue et réécrite en WAV ; gardée telle quelle si le navigateur ne sait pas la relire. */
+async function toWav(ref: RecordedRef, ac: BaseAudioContext): Promise<RecordedRef> {
+  try {
+    const buf = await ac.decodeAudioData(await (await fetch(ref.url)).arrayBuffer());
+    const blob = new Blob([encodeWav(Array.from({ length: Math.min(2, buf.numberOfChannels) }, (_, i) => buf.getChannelData(i)), buf.sampleRate) as BlobPart], { type: "audio/wav" });
+    revokeMediaUrls([ref.url]);
+    return { ...ref, blob, url: URL.createObjectURL(blob), mime: "audio/wav", size: blob.size, durS: +buf.duration.toFixed(2) };
+  } catch {
+    return ref;
+  }
+}
 
 /**
  * Enregistreur audio : capte une source (`#mic`, `#id` d'un patch / sampler / vidéo, ou `master`)
@@ -43,6 +56,10 @@ export class SonicAudioRecorder extends LitElement {
   @property({ type: Number, attribute: "max-s" })
   maxS = 30;
 
+  /** `wav` : la prise est convertie en WAV 16 bits (logiciels de musique) ; sinon le format du navigateur. */
+  @property({ type: String })
+  format = "";
+
   /** Prises gardées en mémoire (les plus anciennes sont libérées). */
   @property({ type: Number, attribute: "max-takes" })
   maxTakes = 8;
@@ -58,6 +75,7 @@ export class SonicAudioRecorder extends LitElement {
   outDataProvider = "";
 
   private take: Take | null = null;
+  private askedS = 0;
   private dest: MediaStreamAudioDestinationNode | null = null;
   private connected: AudioNode | null = null;
   private target = "";
@@ -110,10 +128,10 @@ export class SonicAudioRecorder extends LitElement {
     }
     this.plug(node, ac);
     this.target = target ?? this.takeProvider;
-    this.take = new Take(this.dest!.stream, "audio", { maxS: this.maxS });
+    this.take = new Take(this.dest!.stream, "audio", { maxS: this.askedS || this.maxS, bitsPerSecond: this.format === "wav" ? 256_000 : undefined });
     const take = this.take;
     this.patch({ status: "recording", recording: true, elapsedS: 0, error: null });
-    void take.done.then((ref) => this.finish(take, ref));
+    void take.done.then(async (ref) => this.finish(take, ref && this.format === "wav" ? await toWav(ref, ac) : ref));
   }
 
   stop(): void {
@@ -133,7 +151,8 @@ export class SonicAudioRecorder extends LitElement {
     this.unsubs.push(
       listenDp(this.control, (v) => {
         if (!v || typeof v !== "object") return;
-        const c = v as { recording?: unknown; target?: unknown };
+        const c = v as { recording?: unknown; target?: unknown; maxS?: unknown };
+        if (!this.take) this.askedS = Number(c.maxS) > 0 ? Number(c.maxS) : 0;
         const rec = onOff(c.recording);
         if (rec === true && !this.take) {
           const target = typeof c.target === "string" ? c.target : undefined;
