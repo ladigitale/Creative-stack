@@ -21,6 +21,7 @@ export { MotionTracker, quantizeNote, parseRange, parseScale, type MotionOptions
 export { SonicMatrix } from "./matrix";
 export { SonicNotify, toMessages, escapeText, type NotifyMessage } from "./notify";
 export { SonicCssVars, isSafeVar } from "./css-vars";
+export { SonicSplitView, SPLIT_MODES, splitMode, type SplitMode, type SplitViewState } from "./split-view";
 export { SonicSlider } from "./slider";
 export { SonicDrag, SonicDrop } from "./drag";
 export { pickDropZone, dropStateFor, dropMessage, type DropZoneInfo, type DropState } from "./drag-core";
@@ -40,6 +41,7 @@ import "./motion";
 import "./matrix";
 import "./notify";
 import "./css-vars";
+import "./split-view";
 import "./slider";
 import "./drag";
 import "./cables";
