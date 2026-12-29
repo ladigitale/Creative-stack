@@ -25,3 +25,20 @@ describe("palettes de l'écran", () => {
     expect(paletteLab(FIRST_PALETTE + 96)).toBeNull();
   });
 });
+
+it("l'en-tête commun compile aussi pour les sommets : rien de propre aux pixels", async () => {
+  const { readFileSync } = await import("node:fs");
+  const src = readFileSync("src/addons/audio/modular/image.ts", "utf8");
+  const head = src.slice(src.indexOf("const float TAU"), src.indexOf("vec2 hash2")).replace(/^#define.*$|\/\/.*$/gm, "");
+  expect(head.length).toBeGreaterThan(500);
+  expect(head).not.toMatch(/gl_FragCoord|\bu\b|dFdx|dFdy|fwidth/);
+});
+
+it("un grand patch garde ses derniers câbles : l'écran reste relié", async () => {
+  const { readRack } = await import("./core");
+  const modules = [...Array.from({ length: 250 }, (_, i) => ({ id: String(i + 1), type: "mix" })), { id: "900", type: "iplas" }, { id: "901", type: "screen" }];
+  const cables = Array.from({ length: 249 }, (_, i) => ["1", "2"].map((k) => ({ from: `${i + 1}.oout`, to: `${i + 2}.${k}` }))).flat();
+  const rack = readRack({ modules, cables: [...cables, { from: "900.oimg", to: "901.img" }] });
+  expect(rack.cables.length).toBe(499);
+  expect(rack.cables.at(-1)).toMatchObject({ from: "900.oimg", to: "901.img" });
+});
