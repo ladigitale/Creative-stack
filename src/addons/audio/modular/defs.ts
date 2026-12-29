@@ -365,7 +365,7 @@ export const DEFS: ModuleDef[] = [
 export const MAX_IMAGES = 40;
 
 export const DEF = new Map(DEFS.map((d) => [d.type, d]));
-export const MAX_MODULES = 256;
+export const MAX_MODULES = 288;
 
 const num = (v: number, d: number) => v.toFixed(d).replace(".", ",").replace("-", "−");
 

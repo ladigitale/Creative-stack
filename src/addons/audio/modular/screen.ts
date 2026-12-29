@@ -17,6 +17,8 @@ export function framing(w: number, h: number, share: number): number {
   return Math.min(2.8, Math.max(1, 1.05 / (w / h)) * (1 + 0.4 * x));
 }
 
+/** Au-delà, l'image se montre même incomplète (ms). */
+const PATIENCE = 12000;
 /** L'appareil ne suit pas : moins de 25 images par seconde alors que la définition est déjà au plus bas. */
 export function struggling(count: number, slow: number, scale: number): boolean {
   return scale <= 0.3 && count > 180 && slow > 40;
@@ -149,15 +151,20 @@ export class SonicModularScreen extends LitElement {
     }
   }
 
+  /** Modules du nouveau patch, tant que leurs shaders se préparent ; l'image d'avant continue pendant ce temps. */
+  private coming: ImageNode[] | null = null;
+  private since = 0;
+
   /** Modules d'image du patch, sources d'abord ; recalculé quand le patch change. */
   private read(engine: SonicModular): void {
     const rack = engine.getRack();
     if (rack === this.patch) return;
     this.patch = rack;
+    this.since = this.last;
     const into = new Map(rack.cables.map((c) => [c.to, c.from]));
     const known = new Map(rack.modules.filter((m) => m.def.image).map((m) => [m.id, m]));
     const done = new Set<string>();
-    this.nodes = [];
+    const nodes: typeof this.nodes = [];
     const visit = (id: string) => {
       const m = known.get(id);
       if (!m || done.has(id)) return;
@@ -165,9 +172,10 @@ export class SonicModularScreen extends LitElement {
       const from = m.def.ins.filter((j) => j.kind === "image").map((j) => into.get(`${id}.${j.id}`) ?? null);
       for (const f of from) if (f) visit(nodeOf(f));
       const cvs = m.def.ins.filter((j) => j.kind !== "image");
-      this.nodes.push({ id, type: m.def.type, k: m.p, speed: m.def.knobs.findIndex((k) => k.id === "speed"), center: m.def.knobs.findIndex((k) => k.id === "cx"), from, cv: [], mask: cvs.reduce((s, j, i) => s | (into.has(`${id}.${j.id}`) ? 1 << i : 0), 0) });
+      nodes.push({ id, type: m.def.type, k: m.p, speed: m.def.knobs.findIndex((k) => k.id === "speed"), center: m.def.knobs.findIndex((k) => k.id === "cx"), from, cv: [], mask: cvs.reduce((s, j, i) => s | (into.has(`${id}.${j.id}`) ? 1 << i : 0), 0) });
     };
     for (const id of known.keys()) visit(id);
+    this.coming = nodes;
   }
 
   private frame = (now: number): void => {
@@ -210,9 +218,20 @@ export class SonicModularScreen extends LitElement {
     const W = this.held?.width ?? Math.round((H * w) / h / 2) * 2;
     this.fit(images, W, H, this.held ? framing(W, H, 0.5) : framing(w, h, h / (globalThis.innerHeight || h)));
     this.read(engine);
+    if (this.coming && (images.ready(this.coming) || now - this.since > PATIENCE)) {
+      this.nodes = this.coming;
+      this.coming = null;
+    }
+    this.tries = 0;
+    if (this.coming) {
+      // même numéro, autre module : ni tensions ni potards du nouveau patch pour l'ancienne image
+      if (!this.nodes.length) return;
+      images.render(this.nodes, this.patch!.playing ? gap / 1000 : 0, () => null);
+      images.show(this.nodes.find((n) => n.type === "screen")?.id ?? null, 0, 0, W, H);
+      return;
+    }
     for (const n of this.nodes) n.cv = engine.tension(n.id);
     for (const n of this.nodes) n.k = engine.knobs(n.id) ?? n.k;
-    this.tries = 0;
     images.render(this.nodes, this.patch!.playing ? gap / 1000 : 0, (id) => engine.trace(id));
     if (this.count % 2 === 0) for (const n of this.nodes) if (n.type === "luma") engine.sense(n.id, images.measure(n.id));
     this.thumbs(engine, images, W, H);

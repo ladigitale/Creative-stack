@@ -48,7 +48,7 @@ export const IMAGE_GLSL: Record<string, string> = {
   iecho: "o=max(A(u),self(uv(turn(p-ct,radians(k[2])*fr)/pow(k[1],fr)+ct))*pow(clamp(k[0]+c[0],0.,.995),fr)-.002*fr);",
   iblur: "vec3 s=vec3(0.);float z=(k[0]+max(0.,c[0]))*.12;for(int j=0;j<20;j++){float r=sqrt((float(j)+.5)/20.),a=float(j)*2.39996;s+=A(u+z*r*vec2(cos(a)*px.y/px.x,sin(a)));}o=s/20.;",
   iedge: "vec2 e=1.5/px;vec3 x=A(u+vec2(e.x,0.))-A(u-vec2(e.x,0.)),y=A(u+vec2(0.,e.y))-A(u-vec2(0.,e.y));o=sqrt(x*x+y*y)*k[0];",
-  screen: "o=k[0]<.5?A(u):k[0]>6.5?nuances(A(u),B(u),u,k[1]+c[0]*.03,k[2],k[3],k[0]>54.5):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
+  screen: "o=k[0]<.5?A(u):k[0]>6.5?nuances(A(u),B(u),u,k[1],c[0]*.03,k[2],k[3],k[0]>54.5):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
   // sans façade : recopie à l'écran
   icopy: "o=A(u);",
   luma: "o=A(u);",
@@ -82,12 +82,14 @@ if(o)n=(n%5+5)%5;else n=clamp(n,0,4);vec3 a=pal[n.x],b=pal[n.y],d=pal[n.z],e=pal
 return b+.5*f*(d-a+f*(2.*a-5.*b+4.*d-e+f*(3.*(b-d)+e-a)));}
 // La clarté avance dans la palette ; le fond et un dégradé lent en déplacent le départ, pour qu'aucune zone ne reste unie.
 // wide : le départ parcourt toute la palette, les cinq couleurs se voient ensemble.
-vec3 nuances(vec3 x,vec3 y,vec2 w,float hue,float viv,float keep,bool wide){float l=lum(x),mx=max(x.r,max(x.g,x.b)),v=pow(clamp(mix(l,mx,.3),0.,1.),.68),
+vec3 nuances(vec3 x,vec3 y,vec2 w,float hue,float drift,float viv,float keep,bool wide){float l=lum(x),mx=max(x.r,max(x.g,x.b)),v=pow(clamp(mix(l,mx,.3),0.,1.),.68),
 b=pow(clamp(mix(lum(y),max(y.r,max(y.g,y.b)),.3),0.,1.),.75);vec2 d=vec2(x.r-.5*(x.g+x.b),.866*(x.g-x.b)),z=vec2(y.r-.5*(y.g+y.b),.866*(y.g-y.b));
-float g=.5+.25*(sin(w.x*2.6+ph)+sin(w.y*2.9+w.x*1.3-ph*.7)),s=dot(d,vec2(.56,.83))*smoothstep(0.,.5,v)+.6*dot(z,vec2(.56,.83))*(1.-v),t;
-if(wide)t=2.3*v+1.5*b*(1.-.5*v)+2.6*g+1.3*s+.6*sin(w.x*5.1-w.y*3.7+ph*1.3);else t=clamp(3.*v+(1.-.55*v)*(1.05*b+.7*g)+1.1*s,0.,4.);
-vec3 c=ramp(t,wide);c.x+=.3*(l-v*v)*v+(wide?.2:.1)*(v-.45)+.06*(b-.5)*(1.-v);
-vec2 q=turn(c.yz*(.55+viv)+turn(d+.4*z*(1.-v),.5)*.2*viv,6.2832*hue);return mix(lab(clamp(c.x,0.,1.),q.x,q.y),x,keep);}
+// chaque réglage de VIVID et HUE donne son propre dessin au dégradé
+vec4 m=fract(sin(vec4(viv*91.7+hue*37.1,viv*53.3+hue*71.9,viv*17.9+hue*13.7,viv*71.1+hue*59.3))*4375.85);vec2 r=turn(w,6.2832*m.x);
+float g=.5+.25*(sin(r.x*(1.4+3.4*m.y)+ph+6.2832*m.z)+sin(r.y*(1.4+2.6*m.w)+w.x*1.3-ph*.7+6.2832*m.y)),s=dot(d,vec2(.56,.83))*smoothstep(0.,.5,v)+.6*dot(z,vec2(.56,.83))*(1.-.5*v),t;
+if(wide)t=2.3*v+1.6*b*(1.-.25*v)+2.6*g+1.3*s+.6*sin(r.x*5.1-r.y*3.7+ph*1.3);else t=4.-abs(4.-abs(2.4*v+(1.-.35*v)*(1.8*b+.6*g)+1.1*s));
+vec3 c=ramp(t,wide);c.x+=.3*(l-v*v)*v+(wide?.2:.1)*(v-.45)+.17*(b-.45)*(1.-.6*v);
+vec2 q=turn(c.yz*(.55+viv)+turn(d+.4*z*(1.-v),.5)*.2*viv,6.2832*(hue+drift));return mix(lab(clamp(c.x,0.,1.),q.x,q.y),x,keep)+(fract(52.9829*fract(dot(floor(w*px),vec2(.06711,.00584))))-.5)/200.;}
 vec2 hash2(vec2 q){return fract(sin(vec2(dot(q,vec2(127.1,311.7)),dot(q,vec2(269.5,183.3))))*43758.5453);}
 // place d'un dessin de côté z : n'importe où dans le cadre, à peine coupé par le bord
 vec2 spot(float z){return (hash2(vec2(ph,3.7))-.5)*(max(vec2(0.),vec2(px.x/px.y,1.)*zm-z)+.2*z);}
@@ -367,6 +369,28 @@ export class ImageRack {
     p.loc = {};
     for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px", "ct", "zm", "pal"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
     return p;
+  }
+
+  /**
+   * Tous les shaders de ces modules sont-ils prêts ? Lance la préparation de ceux qui manquent ; un appareil qui ne sait
+   * pas compiler en arrière-plan en prépare un par appel. Un shader en erreur ne fait pas attendre.
+   */
+  ready(nodes: readonly ImageNode[]): boolean {
+    const types = new Set<string>();
+    for (const { type } of nodes) {
+      if (SWITCHES.has(type) || !hasShader(type)) continue;
+      types.add(type);
+      const part = PARTS[type];
+      if (part) types.add(`${type}:dots`);
+      if (part?.step && this.deep) types.add(`${type}:step`);
+    }
+    let all = true;
+    for (const type of types) {
+      const fresh = !this.programs.has(type);
+      if (!this.program(type) && this.programs.get(type) !== null) all = false;
+      if (fresh && !this.later) return false;
+    }
+    return all;
   }
 
   /** Module dont l'image arrive vraiment par cette prise, à travers les aiguillages. */

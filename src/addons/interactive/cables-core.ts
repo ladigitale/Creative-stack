@@ -5,7 +5,7 @@ export type JackSide = "" | "left" | "right" | "up" | "down";
 export type Point = { x: number; y: number };
 
 /** Liaisons lues au plus dans le DataProvider (au-delà, ignorées). */
-export const MAX_LINKS = 400;
+export const MAX_LINKS = 1000;
 /** Distance (px) à laquelle le bout du câble s'accroche à une prise. */
 export const SNAP_RADIUS = 34;
 
