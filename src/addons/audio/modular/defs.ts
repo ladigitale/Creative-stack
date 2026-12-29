@@ -188,7 +188,7 @@ export const DEFS: ModuleDef[] = [
   def("dig", "th", "T&H", "Suivre puis garder", "IN GATE", [], "OUT:c"),
   def("dig", "asr", "ASR", "Registre à décalage de tensions", "IN CLK", [], "1:c 2:c 3:c 4:c"),
   def("dig", "quant", "QUANT", "Caler sur une gamme", "IN KEY", [{ ...lin("root", "ROOT", 0, 11, 0, 1), names: NOTES }, { ...lin("scale", "SCALE", 0, SCALE_NAMES.length - 1, 2, 1), names: SCALE_NAMES }], "V/OCT:p TRIG:g"),
-  def("dig", "near", "NEAR", "Poser une note sur l’accord", "IN TRIG ON 1 2 3 4", [lin("free", "FREE", 0, 1, 0)], "V/OCT:p"),
+  def("dig", "near", "NEAR", "Poser une note sur l’accord", "IN TRIG ON 1 2 3 4", [lin("free", "FREE", 0, 1, 0), lin("soft", "SOFT", 0, 1, 0)], "V/OCT:p"),
   def("dig", "stair", "STEPS", "Découper en marches", "IN", [lin("n", "STEPS", 2, 64, 8, 1)], "OUT:c"),
   def("dig", "rate", "RATE", "Baisser la fréquence d’échantillonnage", "IN CV", [log("hz", "RATE", 20, 48000, 6000, 0, "Hz")], "OUT:a"),
   def("dig", "bits", "BITS", "Réduire le nombre de bits", "IN", [lin("n", "BITS", 1, 12, 4)], "OUT:a"),

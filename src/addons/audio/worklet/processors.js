@@ -1332,6 +1332,7 @@ const MODULAR = {
     if (trig && up(m, 0, i[1])) {
       m.n = pulse(sr);
       m.b = (!(m.c & 4) || i[2] > 0.5) && Math.random() >= q[0] ? 1 : 0;
+      m.s = Math.random() < q[1] ? 1 : 0;
     }
     if (trig && m.w && m.n-- <= 0) {
       m.n = 0;
@@ -1350,6 +1351,20 @@ const MODULAR = {
           best = v;
         }
       }
+    } else if (trig && m.s) {
+      // note à éviter : tenue un demi-ton au-dessus d'une note de l'accord, elle y descend
+      let under = null;
+      for (let k = 3; k < 7; k++) {
+        if (!(m.c & (1 << k))) continue;
+        const v = i[k] + Math.round(i[0] - i[k]);
+        const gap = (i[0] - v) * 12;
+        if (Math.abs(gap) <= 0.6) {
+          under = null;
+          break;
+        }
+        if (gap > 0 && gap < 1.4) under = v;
+      }
+      if (under !== null) best = under;
     }
     o[0] = best;
   },
