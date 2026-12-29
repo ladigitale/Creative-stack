@@ -48,7 +48,7 @@ export const IMAGE_GLSL: Record<string, string> = {
   iecho: "o=max(A(u),self(uv(turn(p-ct,radians(k[2])*fr)/pow(k[1],fr)+ct))*pow(clamp(k[0]+c[0],0.,.995),fr)-.002*fr);",
   iblur: "vec3 s=vec3(0.);float z=(k[0]+max(0.,c[0]))*.12;for(int j=0;j<20;j++){float r=sqrt((float(j)+.5)/20.),a=float(j)*2.39996;s+=A(u+z*r*vec2(cos(a)*px.y/px.x,sin(a)));}o=s/20.;",
   iedge: "vec2 e=1.5/px;vec3 x=A(u+vec2(e.x,0.))-A(u-vec2(e.x,0.)),y=A(u+vec2(0.,e.y))-A(u-vec2(0.,e.y));o=sqrt(x*x+y*y)*k[0];",
-  screen: "o=k[0]<.5?A(u):k[0]>6.5?nuances(A(u),k[1]+c[0]*.03,k[2],k[3]):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
+  screen: "o=k[0]<.5?A(u):k[0]>6.5?nuances(A(u),u,k[1]+c[0]*.03,k[2],k[3]):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
   // sans façade : recopie à l'écran
   icopy: "o=A(u);",
   luma: "o=A(u);",
@@ -75,12 +75,16 @@ float s=mix(smoothstep(.25,.95,l),.5-.5*cos(hx-.6),ch*.8),a=6.2832*hue,w=m<1.5?0
 vec2 q=mix(mix(vec2(cos(a),sin(a)),vec2(cos(a+w),sin(a+w)),smoothstep(.45,.68,s)),vec2(cos(a-w),sin(a-w)),smoothstep(.72,.95,s));
 float t=clamp(mix(l,mx,.35),0.,1.),L=mix(.1,.955,pow(t,.85));q*=(.015+.17*clamp(viv,0.,1.))*pow(sin(3.1416*clamp(.06+t*.84,0.,1.)),.7)*(1.-.72*smoothstep(.72,1.,t));
 return mix(lab(L,q.x,q.y),x,keep);}
-// Palette à rôles : la clarté choisit entre fond, surfaces, accent et lumière ; une région très colorée glisse vers la couleur d'à côté.
-vec3 nuances(vec3 x,float hue,float viv,float keep){float l=lum(x),mx=max(x.r,max(x.g,x.b)),ch=mx-min(x.r,min(x.g,x.b));
-vec2 d=vec2(x.r-.5*(x.g+x.b),.866*(x.g-x.b));float hx=dot(d,d)>1e-6?atan(d.y,d.x):0.,v=clamp(mix(l,mx,.35),0.,1.);
-float t=clamp(pow(v,.8)*4.+1.3*ch*sin(hx+.6)*smoothstep(.08,.3,v),0.,3.999);int j=int(t);
-vec3 c=mix(pal[j],pal[j+1],smoothstep(.2,.8,fract(t)));vec2 q=turn(c.yz,6.2832*hue)*(.55+viv);
-return mix(lab(c.x,q.x,q.y),x,keep);}
+// Palette à rôles : un dégradé continu passe par les cinq couleurs (courbe lisse dans OKLab, sans palier) selon la clarté.
+// La teinte d'origine le décale, puis le nuance : l'image garde ses demi-teintes et des couleurs hors de la palette.
+vec3 ramp(float t){int j=int(min(t,3.999));float f=t-float(j);vec3 a=pal[max(j-1,0)],b=pal[j],d=pal[j+1],e=pal[min(j+2,4)];
+return b+.5*f*(d-a+f*(2.*a-5.*b+4.*d-e+f*(3.*(b-d)+e-a)));}
+vec3 nuances(vec3 x,vec2 w,float hue,float viv,float keep){float l=lum(x),mx=max(x.r,max(x.g,x.b)),v=clamp(mix(l,mx,.3),0.,1.);
+vec2 d=vec2(x.r-.5*(x.g+x.b),.866*(x.g-x.b));float t=clamp(4.*pow(v,.85)+1.1*dot(d,vec2(.56,.83))*smoothstep(0.,.5,v),0.,4.);
+// un fond noir ou blanc n'est pas un aplat : un dégradé lent y glisse d'une couleur à sa voisine
+t=t*.76+.96*(.5+.25*(sin(w.x*2.6+ph)+sin(w.y*2.9+w.x*1.3-ph*.7)));
+vec3 c=ramp(t);c.x+=.3*(l-v)+.05*(l-.5);vec2 q=turn(c.yz*(.55+viv)+turn(d,.5)*.22*viv,6.2832*hue);
+return mix(lab(clamp(c.x,0.,1.),q.x,q.y),x,keep);}
 vec2 hash2(vec2 q){return fract(sin(vec2(dot(q,vec2(127.1,311.7)),dot(q,vec2(269.5,183.3))))*43758.5453);}
 // place d'un dessin de côté z : n'importe où dans le cadre, à peine coupé par le bord
 vec2 spot(float z){return (hash2(vec2(ph,3.7))-.5)*(max(vec2(0.),vec2(px.x/px.y,1.)*zm-z)+.2*z);}
@@ -402,6 +406,7 @@ export class ImageRack {
         s.cv[j] += ((n.cv[j] ?? 0) - s.cv[j]) * jumpy;
         s.turns[j] = (s.turns[j] + (n.k[j] ?? 0) * dt) % 3600;
       }
+      if (n.type === "screen") s.phase = (s.phase + 0.12 * dt) % 1024;
       if (n.speed >= 0) s.phase = (s.phase + n.k[n.speed] * dt) % 1024;
       if (SWITCHES.has(n.type)) s.at = switched(n.type, n.k, s.cv[0], s.at);
     }
