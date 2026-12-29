@@ -1,5 +1,4 @@
 import { describe, expect, it } from "vitest";
-import { spread } from "./image";
 import { FIRST_PALETTE, PALETTES, PALETTE_NAMES, paletteLab, paletteTones } from "./palettes";
 
 describe("palettes de l'écran", () => {
@@ -27,27 +26,29 @@ describe("palettes de l'écran", () => {
   });
 });
 
-describe("trois tons au plus", () => {
-  it("vont du sombre au clair, sans noir ni blanc étranger à la palette", () => {
-    for (let i = 0; i < 144; i++) {
-      const t = paletteTones(FIRST_PALETTE + i)!;
-      expect(t).toHaveLength(9);
-      expect(t[0], PALETTE_NAMES[FIRST_PALETTE + i]).toBeLessThan(t[3]);
-      expect(t[3], PALETTE_NAMES[FIRST_PALETTE + i]).toBeLessThan(t[6]);
-      expect(t[6] - t[0]).toBeGreaterThan(0.3);
-      for (const k of [0, 6]) expect(Math.hypot(t[k + 1], t[k + 2]), PALETTE_NAMES[FIRST_PALETTE + i]).toBeGreaterThan(0.001);
-    }
+describe("trois couleurs par image", () => {
+  const all = Array.from({ length: 144 }, (_, i) => paletteTones(FIRST_PALETTE + i)!);
+  const three = (t: Float32Array) => [0, 3, 6].map((k) => [t[k], t[k + 1], t[k + 2]]);
+  it("viennent de la palette, se distinguent et gardent un écart de clarté", () => {
+    all.forEach((t, i) => {
+      const name = PALETTE_NAMES[FIRST_PALETTE + i];
+      const five = paletteLab(FIRST_PALETTE + i)!;
+      const c = three(t);
+      for (const x of c) expect([0, 3, 6, 9, 12].some((k) => x.every((v, j) => v === five[k + j])), name).toBe(true);
+      for (const [a, b] of [[0, 1], [1, 2], [0, 2]]) expect(Math.hypot(...c[a].map((v, j) => v - c[b][j])), name).toBeGreaterThan(0.1);
+      const l = c.map((x) => x[0]);
+      expect(Math.max(...l) - Math.min(...l), name).toBeGreaterThan(0.25);
+    });
     expect(paletteTones(3)).toBeNull();
   });
-  it("les niveaux étirent une image pâle ou sombre, pas une image unie", () => {
-    const px = (f: (i: number) => number) => Uint8Array.from({ length: 512 }, (_, i) => (i < 256 ? f(i >> 2) : 0));
-    const [lo, gain] = spread(px((i) => 160 + i));
-    expect(lo).toBeGreaterThan(0.55);
-    expect(gain).toBeGreaterThan(3.5);
-    expect(spread(px(() => 128))[1]).toBeCloseTo(5);
-    // surtout claire : la courbe redonne de la place aux tons sombres
-    expect(spread(px((i) => (i < 8 ? 0 : 230)))[2]).toBeGreaterThan(1);
-    expect(spread(px((i) => (i < 50 ? 10 : 250)))[2]).toBeLessThan(1);
+  it("sont sombres, claires ou moyennes à n'importe quelle place, et changent d'un tirage à l'autre", () => {
+    const black = all.map((t) => t[0]);
+    const white = all.map((t) => t[6]);
+    for (const l of [black, white]) {
+      expect(l.filter((v) => v < 0.45).length).toBeGreaterThan(15);
+      expect(l.filter((v) => v > 0.75).length).toBeGreaterThan(15);
+    }
+    for (let i = 0; i < 48; i++) expect(new Set([0, 48, 96].map((k) => all[i + k].join())).size).toBe(3);
   });
 });
 
