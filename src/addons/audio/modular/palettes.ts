@@ -1,5 +1,5 @@
 /**
- * Palettes de l'écran : cinq couleurs, dont `paletteTones` tire les trois couleurs d'une image ; six par famille :
+ * Palettes de l'écran : cinq couleurs, dont `paletteTones` tire les trois ou quatre couleurs d'une image ; six par famille :
  * pastels, bonbons, affiches, nuit, terres, encres, jardin, froids.
  */
 export const PALETTES: readonly string[] = `
@@ -54,8 +54,8 @@ Minuit 0b1026 2b2f77 8b5bd6 ff9bb8 fff0dc
 `.trim().split("\n");
 /** Premier rang des palettes au bouton PALETTE ; en dessous, les accords calculés. */
 export const FIRST_PALETTE = 7;
-/** Chaque palette trois fois : trois choix différents de trois de ses couleurs. */
-export const PALETTE_NAMES = ["Origine", "Une teinte", "Voisines", "Opposées", "Fendue", "Triade", "Carré", ...PALETTES.map((p) => p.split(" ")[0]), ...PALETTES.map((p) => `${p.split(" ")[0]} 2`), ...PALETTES.map((p) => `${p.split(" ")[0]} 3`)];
+/** Chaque palette six fois : trois choix de trois couleurs pour l'image entière, puis trois choix de deux couleurs par calque. */
+export const PALETTE_NAMES = ["Origine", "Une teinte", "Voisines", "Opposées", "Fendue", "Triade", "Carré", ...PALETTES.map((p) => p.split(" ")[0]), ...PALETTES.map((p) => `${p.split(" ")[0]} 2`), ...PALETTES.map((p) => `${p.split(" ")[0]} 3`), ...["calques", "calques 2", "calques 3"].flatMap((x) => PALETTES.map((p) => `${p.split(" ")[0]} ${x}`))];
 
 /** OKLab, avec le gamma 2,2 du shader (fonction `lab` de image.ts). */
 function oklab(hex: string): [number, number, number] {
@@ -70,7 +70,7 @@ const known = new Map<number, Float32Array>();
 /** Les cinq couleurs du rang `mode`, à plat (L, a, b), ou null si ce rang est un accord calculé. */
 export function paletteLab(mode: number): Float32Array | null {
   const rank = Math.round(mode) - FIRST_PALETTE;
-  if (!(rank >= 0 && rank < 3 * PALETTES.length)) return null;
+  if (!(rank >= 0 && rank < 6 * PALETTES.length)) return null;
   const at = rank % PALETTES.length;
   let p = known.get(at);
   if (!p) known.set(at, (p = Float32Array.from(PALETTES[at].split(" ").slice(1).flatMap(oklab))));
@@ -83,10 +83,40 @@ const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - 
 /** Tous les trios rangés de cinq couleurs. */
 const TRIOS = Array.from({ length: 125 }, (_, i) => [Math.floor(i / 25), Math.floor(i / 5) % 5, i % 5]).filter((t) => new Set(t).size === 3);
 
+/** Tous les quatuors rangés de cinq couleurs. */
+const QUADS = TRIOS.flatMap((t) => [0, 1, 2, 3, 4].filter((i) => !t.includes(i)).map((i) => [...t, i]));
+
+/**
+ * Deux couleurs pour le fond (noir, blanc) puis deux pour le premier plan. Un calque reste calme (tons proches), l'autre
+ * est contrasté ; la couleur claire et la couleur sombre du premier plan se détachent toutes deux du fond.
+ */
+function layers(c: readonly number[][], at: number, kind: number): number[][] {
+  const gap = (a: number[], b: number[]) => Math.abs(a[0] - b[0]);
+  const reads = (need: number) =>
+    QUADS.map((q) => q.map((i) => c[i])).filter(([a, b, d, e]) => {
+      const [back, front] = [gap(a, b), gap(d, e)];
+      const [calm, bold] = kind === 1 ? [front, back] : [back, front];
+      return bold >= 0.3 * need && bold - calm >= 0.12 * need && calm >= 0.06 * need && Math.min(gap(e, a), gap(e, b)) >= 0.2 * need && Math.min(apart(d, a), apart(d, b)) >= 0.14 * need;
+    });
+  let fit = reads(1);
+  for (let need = 0.9; fit.length < 3; need -= 0.1) fit = reads(need);
+  // le troisième choix change la couleur claire du premier plan, celle qu'on voit le plus
+  if (kind === 2) {
+    // (sans descendre sous un contraste lisible : à défaut, un autre arrangement des mêmes couleurs)
+    const first = layers(c, at, 0);
+    const other = (need: number) => reads(need).filter((q) => q[3] !== first[3]);
+    let far = other(1);
+    for (let need = 0.9; !far.length && need > 0.55; need -= 0.1) far = other(need);
+    fit = far.length ? far : fit.filter((q) => q.some((x, i) => x !== first[i]));
+  }
+  return fit[(at * 7) % fit.length];
+}
+
 /**
  * Les trois couleurs du rang `mode`, à plat (L, a, b) : celle du noir, celle du gris moyen, celle du blanc. Chacune peut
  * être sombre, claire ou entre les deux. Même règle que pour une interface : deux couleurs voisines se distinguent
  * nettement, clarté comprise, et le trio garde un vrai écart de clarté pour que l'image se lise.
+ * À partir du quatrième tour de palettes : quatre couleurs, deux par calque.
  */
 export function paletteTones(mode: number): Float32Array | null {
   const five = paletteLab(mode);
@@ -95,6 +125,12 @@ export function paletteTones(mode: number): Float32Array | null {
   let t = tones.get(rank);
   if (t) return t;
   const c = [0, 3, 6, 9, 12].map((i) => [five[i], five[i + 1], five[i + 2]]);
+  const at = rank % PALETTES.length;
+  const kind = Math.floor(rank / PALETTES.length);
+  if (kind > 2) {
+    tones.set(rank, (t = Float32Array.from(layers(c, at, kind - 3).flat())));
+    return t;
+  }
   const reads = (need: number) =>
     TRIOS.filter((trio) => {
       const [a, b, d] = trio.map((i) => c[i]);
@@ -104,8 +140,6 @@ export function paletteTones(mode: number): Float32Array | null {
   let fit = reads(1);
   for (let need = 0.9; fit.length < 3; need -= 0.1) fit = reads(need);
   // trois tirages éloignés dans la liste, un départ propre à chaque palette
-  const at = rank % PALETTES.length;
-  const kind = Math.floor(rank / PALETTES.length);
   const trio = fit[(at * 7 + Math.floor((kind * fit.length) / 3)) % fit.length];
   tones.set(rank, (t = Float32Array.from(trio.flatMap((i) => c[i]))));
   return t;
