@@ -203,7 +203,11 @@ export type ImageNode = {
 
 type Side = { tex: WebGLTexture; fbo: WebGLFramebuffer };
 /** Image d'un module ; `sides` en a deux s'il relit son image précédente. */
-type Target = { sides: Side[]; at: number; deep: boolean };
+type Target = { sides: Side[]; at: number; deep: boolean; share: number };
+/** Dessins lourds et doux (relief, nuages, fluides) : calculés en plus petit, agrandis ensuite sans que cela se voie. */
+const SOFT = new Set("igyr itor icube itempl isoie inebu imont icaus ifeu iecla iblur icloud".split(" "));
+const SOFT_SHARE = 0.65;
+
 /** Ce qu'un module garde d'une image à l'autre, même sans être calculé. */
 type State = { type: string; cv: Float32Array; phase: number; turns: Float32Array; at: number };
 type Program = { prog: WebGLProgram; vert: WebGLShader; frag: WebGLShader; loc: Record<string, WebGLUniformLocation | null> | null };
@@ -282,10 +286,11 @@ export class ImageRack {
     // les images en cours sont reprises à la nouvelle taille : traînées et mémoires ne s'éteignent pas
     for (const t of this.targets.values())
       t.sides = t.sides.map((old) => {
-        const side = this.side(t.deep);
+        const side = this.side(t.deep, t.share);
+        const [aw, ah, bw, bh] = [this.part(ow, t.share), this.part(oh, t.share), this.part(w, t.share), this.part(h, t.share)];
         gl.bindFramebuffer(gl.READ_FRAMEBUFFER, old.fbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, side.fbo);
-        gl.blitFramebuffer(0, 0, ow, oh, 0, 0, w, h, gl.COLOR_BUFFER_BIT, gl.LINEAR);
+        gl.blitFramebuffer(0, 0, aw, ah, 0, 0, bw, bh, gl.COLOR_BUFFER_BIT, gl.LINEAR);
         gl.deleteTexture(old.tex);
         gl.deleteFramebuffer(old.fbo);
         return side;
@@ -293,13 +298,17 @@ export class ImageRack {
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  private side(deep: boolean): Side {
-    const tex = this.texture(this.width, this.height, null, deep);
+  private part(size: number, share: number): number {
+    return Math.max(2, Math.round(size * share));
+  }
+
+  private side(deep: boolean, share: number): Side {
+    const tex = this.texture(this.part(this.width, share), this.part(this.height, share), null, deep);
     return { tex, fbo: this.frame(tex) };
   }
 
   /** Image d'un module ; `twice` : il se relit, il lui en faut deux, plus fines pour que les traînées s'éteignent. */
-  private target(id: string, twice: boolean): Target {
+  private target(id: string, twice: boolean, share: number): Target {
     let t = this.targets.get(id);
     if (t && t.sides.length < (twice ? 2 : 1)) {
       this.drop(id);
@@ -307,7 +316,7 @@ export class ImageRack {
     }
     if (!t) {
       const deep = twice && this.deep;
-      t = { sides: Array.from({ length: twice ? 2 : 1 }, () => this.side(deep)), at: 0, deep };
+      t = { sides: Array.from({ length: twice ? 2 : 1 }, () => this.side(deep, share)), at: 0, deep, share };
       this.targets.set(id, t);
     }
     return t;
@@ -448,7 +457,8 @@ export class ImageRack {
       if (SWITCHES.has(n.type) || (!wanted.has(n.id) && i % 8 !== this.turn)) return;
       const from = n.from.map((f) => this.source(f));
       const memory = MEMORY.has(n.type) || n.type in PARTS;
-      const t = this.target(n.id, memory || from.includes(n.id));
+      const t = this.target(n.id, memory || from.includes(n.id), SOFT.has(n.type) ? SOFT_SHARE : 1);
+      const [tw, th] = [this.part(this.width, t.share), this.part(this.height, t.share)];
       if (memory && !step) return;
       const pr = this.program(n.type);
       if (!pr?.loc) return;
@@ -470,7 +480,7 @@ export class ImageRack {
         gl.uniform1f(loc.ph, n.type in SHEETS ? wrap(s.at + Math.round(n.k[0] ?? 0), SHEETS[n.type]) : s.phase);
         gl.uniform1f(loc.fr, Math.min(6, Math.max(1, dt * 60)));
         gl.uniform1i(loc.mask, n.mask | more);
-        gl.uniform2f(loc.px, this.width, this.height);
+        gl.uniform2f(loc.px, tw, th);
         gl.uniform1f(loc.zm, this.field(n));
         const pal = n.type === "screen" ? paletteTones(n.k[0]) : null;
         if (pal) gl.uniform3fv(loc.pal, pal);
@@ -495,7 +505,7 @@ export class ImageRack {
         gl.drawArrays(gl.TRIANGLES, 0, 3);
       }
       feed(pr, t.sides.length > 1 ? t.sides[t.at].tex : this.black);
-      into(t.sides[next], this.width, this.height);
+      into(t.sides[next], tw, th);
       gl.drawArrays(gl.TRIANGLES, 0, 3);
       if (dots) {
         feed(dots, cloud ? cloud.sides[cloud.at].tex : this.black, cloud ? 512 : 0);

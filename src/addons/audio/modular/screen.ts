@@ -53,7 +53,10 @@ export class SonicModularScreen extends LitElement {
   private raf = 0;
   private last = 0;
   private count = 0;
-  private slow = 16;
+  /** Téléphone ou tablette : cadence et définition retenues, pour durer sans chauffer. */
+  private readonly touch = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
+  private readonly best = this.touch ? 0.7 : 1;
+  private slow = this.touch ? 33 : 16;
   private scale = 0.7;
   /** Définition qui a déjà fait ramer : on n'y remonte pas avant un moment. */
   private limit = { scale: 2, until: 0 };
@@ -186,8 +189,8 @@ export class SonicModularScreen extends LitElement {
     const w = this.clientWidth;
     const h = this.clientHeight;
     if (!engine || !w || !h || !this.boot()) return;
-    // écran à 90 ou 120 Hz : 60 images par seconde suffisent, l'appareil chauffe moins
-    if (now - this.last < 12) return;
+    // 60 images par seconde au plus, 30 sur un téléphone ou une tablette : régulier, et l'appareil ne chauffe pas
+    if (now - this.last < (this.touch ? 30 : 12)) return;
     const images = this.images!;
     const gap = Math.min(200, now - this.last);
     this.last = now;
@@ -197,15 +200,15 @@ export class SonicModularScreen extends LitElement {
       this.size = h;
       this.limit.scale = 2;
     }
-    // définition : baisse sous ~40 images par seconde, remonte par paliers quand il reste de la marge
+    // définition : baisse sous ~40 images par seconde (25 sur écran tactile), remonte par paliers quand il reste de la marge
     if (this.held) this.count = 0;
-    else if (++this.count > 60 && this.slow > 25 && this.scale > 0.3) {
+    else if (++this.count > 60 && this.slow > (this.touch ? 40 : 25) && this.scale > 0.3) {
       this.limit = { scale: this.scale, until: now + 60000 };
       this.scale = Math.max(0.3, this.scale * 0.8);
       this.count = 0;
-      this.slow = 16;
-    } else if (this.count > 120 && this.slow < 20 && this.scale < 1) {
-      const up = Math.min(1, this.scale * 1.2);
+      this.slow = this.touch ? 33 : 16;
+    } else if (this.count > 120 && this.slow < (this.touch ? 36 : 20) && this.scale < this.best) {
+      const up = Math.min(this.best, this.scale * 1.2);
       if (up < this.limit.scale || now > this.limit.until) {
         this.scale = up;
         this.count = 0;
