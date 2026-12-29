@@ -55,7 +55,8 @@ Minuit 0b1026 2b2f77 8b5bd6 ff9bb8 fff0dc
 `.trim().split("\n");
 /** Premier rang des palettes au bouton PALETTE ; en dessous, les accords calculés. */
 export const FIRST_PALETTE = 7;
-export const PALETTE_NAMES = ["Origine", "Une teinte", "Voisines", "Opposées", "Fendue", "Triade", "Carré", ...PALETTES.map((p) => p.split(" ")[0])];
+/** Chaque palette deux fois : dégradé du fond à la lumière, puis « + », les cinq couleurs à la fois. */
+export const PALETTE_NAMES = ["Origine", "Une teinte", "Voisines", "Opposées", "Fendue", "Triade", "Carré", ...PALETTES.map((p) => p.split(" ")[0]), ...PALETTES.map((p) => `${p.split(" ")[0]} +`)];
 
 /** OKLab, avec le gamma 2,2 du shader (fonction `lab` de image.ts). */
 function oklab(hex: string): [number, number, number] {
@@ -69,8 +70,9 @@ function oklab(hex: string): [number, number, number] {
 const known = new Map<number, Float32Array>();
 /** Les cinq couleurs du rang `mode`, à plat (L, a, b), ou null si ce rang est un accord calculé. */
 export function paletteLab(mode: number): Float32Array | null {
-  const at = Math.round(mode) - FIRST_PALETTE;
-  if (!(at >= 0) || !PALETTES[at]) return null;
+  const rank = Math.round(mode) - FIRST_PALETTE;
+  if (!(rank >= 0 && rank < 2 * PALETTES.length)) return null;
+  const at = rank % PALETTES.length;
   let p = known.get(at);
   if (!p) known.set(at, (p = Float32Array.from(PALETTES[at].split(" ").slice(1).flatMap(oklab))));
   return p;
