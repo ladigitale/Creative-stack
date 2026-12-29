@@ -193,6 +193,8 @@ export type ImageNode = {
   speed: number;
   /** Rang du potard X du centre (Y le suit), −1 sinon. */
   center?: number;
+  /** Rang du potard VIEW (échelle du dessin), −1 sinon. */
+  view?: number;
   /** Prise de sortie branchée sur chaque entrée d'image (`module.oimg`). */
   from: (string | null)[];
   cv: ArrayLike<number>;
@@ -469,7 +471,7 @@ export class ImageRack {
         gl.uniform1f(loc.fr, Math.min(6, Math.max(1, dt * 60)));
         gl.uniform1i(loc.mask, n.mask | more);
         gl.uniform2f(loc.px, this.width, this.height);
-        gl.uniform1f(loc.zm, this.framing);
+        gl.uniform1f(loc.zm, this.field(n));
         const pal = n.type === "screen" ? paletteTones(n.k[0]) : null;
         if (pal) gl.uniform3fv(loc.pal, pal);
         const [x, y] = this.center(n);
@@ -507,12 +509,17 @@ export class ImageRack {
     });
   }
 
+  /** Étendue du dessin montrée par un module : le cadre, vu de plus près ou de plus loin (potard VIEW). */
+  private field(n: ImageNode): number {
+    return this.framing / ((n.view ?? -1) < 0 ? 1 : Math.max(0.05, n.k[n.view!] ?? 1));
+  }
+
   /** Centre d'un module, autour duquel il erre lentement ; au milieu du cadre, il n'en bouge pas. */
   private center(n: ImageNode): [number, number] {
     if (n.center === undefined || n.center < 0) return [0, 0];
     const [x, y] = [n.k[n.center] ?? 0, n.k[n.center + 1] ?? 0];
     const [far, turn] = [Math.hypot(x, y) * 0.3, (this.clock / 3600) * 2 * Math.PI];
-    const half = this.framing / 2;
+    const half = this.field(n) / 2;
     return [(x + far * Math.sin(turn * 61)) * half * (this.width / this.height), (y + far * Math.cos(turn * 43)) * half];
   }
 
