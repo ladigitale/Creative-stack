@@ -1,5 +1,5 @@
 /**
- * Palettes de l'écran : cinq couleurs, dont `paletteTones` tire les trois (ou deux) tons d'une image ; six par famille :
+ * Palettes de l'écran : cinq couleurs, dont `paletteTones` tire les trois couleurs d'une image ; six par famille :
  * pastels, bonbons, affiches, nuit, terres, encres, jardin, froids.
  */
 export const PALETTES: readonly string[] = `
@@ -54,8 +54,8 @@ Minuit 0b1026 2b2f77 8b5bd6 ff9bb8 fff0dc
 `.trim().split("\n");
 /** Premier rang des palettes au bouton PALETTE ; en dessous, les accords calculés. */
 export const FIRST_PALETTE = 7;
-/** Chaque palette trois fois : trois tons, « 2 » (un autre choix de tons), « duo » (deux tons). */
-export const PALETTE_NAMES = ["Origine", "Une teinte", "Voisines", "Opposées", "Fendue", "Triade", "Carré", ...PALETTES.map((p) => p.split(" ")[0]), ...PALETTES.map((p) => `${p.split(" ")[0]} 2`), ...PALETTES.map((p) => `${p.split(" ")[0]} duo`)];
+/** Chaque palette trois fois : trois choix différents de trois de ses couleurs. */
+export const PALETTE_NAMES = ["Origine", "Une teinte", "Voisines", "Opposées", "Fendue", "Triade", "Carré", ...PALETTES.map((p) => p.split(" ")[0]), ...PALETTES.map((p) => `${p.split(" ")[0]} 2`), ...PALETTES.map((p) => `${p.split(" ")[0]} 3`)];
 
 /** OKLab, avec le gamma 2,2 du shader (fonction `lab` de image.ts). */
 function oklab(hex: string): [number, number, number] {
@@ -78,41 +78,35 @@ export function paletteLab(mode: number): Float32Array | null {
 }
 
 const tones = new Map<number, Float32Array>();
-const chroma = (x: readonly number[]) => Math.hypot(x[1], x[2]);
+const apart = (a: readonly number[], b: readonly number[]) => Math.hypot(a[0] - b[0], a[1] - b[1], a[2] - b[2]);
+
+/** Tous les trios rangés de cinq couleurs. */
+const TRIOS = Array.from({ length: 125 }, (_, i) => [Math.floor(i / 25), Math.floor(i / 5) % 5, i % 5]).filter((t) => new Set(t).size === 3);
+
 /**
- * Les trois tons du rang `mode`, à plat (L, a, b), du sombre au clair. Premier tirage : le plus sombre, le plus vif du
- * milieu, le plus clair ; « 2 » : deux autres couleurs, les plus éloignées l'une de l'autre ; « duo » : le sombre et la
- * plus vive des claires, sans troisième couleur. Un bout sans teinte en prend un peu au ton le plus vif : ni noir ni
- * blanc étranger à la palette.
+ * Les trois couleurs du rang `mode`, à plat (L, a, b) : celle du noir, celle du gris moyen, celle du blanc. Chacune peut
+ * être sombre, claire ou entre les deux. Même règle que pour une interface : deux couleurs voisines se distinguent
+ * nettement, clarté comprise, et le trio garde un vrai écart de clarté pour que l'image se lise.
  */
 export function paletteTones(mode: number): Float32Array | null {
   const five = paletteLab(mode);
   if (!five) return null;
-  const rank = Math.round(mode);
+  const rank = Math.round(mode) - FIRST_PALETTE;
   let t = tones.get(rank);
   if (t) return t;
-  const c = [0, 3, 6, 9, 12].map((i) => [five[i], five[i + 1], five[i + 2]]).sort((a, b) => a[0] - b[0]);
-  const vividest = (l: number[][]) => [...l].sort((a, b) => chroma(b) - chroma(a))[0];
-  const vivid = vividest(c.slice(1, 4));
-  const tint = (x: number[], by: number[]) => {
-    const k = Math.max(0, 1 - chroma(x) / 0.045);
-    const f = (0.045 / Math.max(0.045, chroma(by))) * k;
-    return [x[0], x[1] * (1 - k) + by[1] * f, x[2] * (1 - k) + by[2] * f];
-  };
-  let [mid, light] = [vivid, c[4]];
-  const kind = Math.floor((rank - FIRST_PALETTE) / PALETTES.length);
-  if (kind === 1) {
-    const rest = c.slice(1).filter((x) => x !== vivid);
-    const pairs = [[0, 1], [0, 2], [1, 2]].map(([i, j]) => [rest[i], rest[j]]);
-    const gap = ([a, b]: number[][]) => Math.hypot(a[1] - b[1], a[2] - b[2]) + 0.6 * Math.min(0.25, b[0] - a[0]);
-    [mid, light] = pairs.sort((a, b) => gap(b) - gap(a))[0];
-  } else if (kind === 2) light = vividest(c.slice(2));
-  // le clair reste clair, le milieu entre les deux
-  light = [Math.max(light[0], 0.8), light[1], light[2]];
-  const dark = tint([Math.min(c[0][0], 0.42), c[0][1], c[0][2]], vivid);
-  if (kind === 2) mid = dark.map((x, i) => (x + light[i]) / 2);
-  mid = [Math.min(Math.max(mid[0], dark[0] + 0.12), light[0] - 0.1), mid[1], mid[2]];
-  if (kind === 1) mid = tint(mid, vivid);
-  tones.set(rank, (t = Float32Array.from([...dark, ...mid, ...tint(light, vivid)])));
+  const c = [0, 3, 6, 9, 12].map((i) => [five[i], five[i + 1], five[i + 2]]);
+  const reads = (need: number) =>
+    TRIOS.filter((trio) => {
+      const [a, b, d] = trio.map((i) => c[i]);
+      const l = [a[0], b[0], d[0]];
+      return Math.min(apart(a, b), apart(b, d), apart(a, d)) >= 0.18 * need && Math.min(Math.abs(l[0] - l[1]), Math.abs(l[1] - l[2])) >= 0.17 * need && Math.max(...l) - Math.min(...l) >= 0.4 * need;
+    });
+  let fit = reads(1);
+  for (let need = 0.9; fit.length < 3; need -= 0.1) fit = reads(need);
+  // trois tirages éloignés dans la liste, un départ propre à chaque palette
+  const at = rank % PALETTES.length;
+  const kind = Math.floor(rank / PALETTES.length);
+  const trio = fit[(at * 7 + Math.floor((kind * fit.length) / 3)) % fit.length];
+  tones.set(rank, (t = Float32Array.from(trio.flatMap((i) => c[i]))));
   return t;
 }

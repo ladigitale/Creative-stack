@@ -57,7 +57,7 @@ export const IMAGE_GLSL: Record<string, string> = {
 const HEAD = `#version 300 es
 precision highp float;
 in vec2 u;out vec4 O;
-uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px,ct;uniform float zm;uniform vec3 pal[3],lv;
+uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px,ct;uniform float zm;uniform vec3 pal[3];
 const float TAU=6.2831853;
 #define p ((u-.5)*vec2(px.x/px.y,1.)*zm)
 vec2 uv(vec2 q){return q*vec2(px.y/px.x,1.)/zm+.5;}
@@ -75,13 +75,12 @@ float s=mix(smoothstep(.25,.95,l),.5-.5*cos(hx-.6),ch*.8),a=6.2832*hue,w=m<1.5?0
 vec2 q=mix(mix(vec2(cos(a),sin(a)),vec2(cos(a+w),sin(a+w)),smoothstep(.45,.68,s)),vec2(cos(a-w),sin(a-w)),smoothstep(.72,.95,s));
 float t=clamp(mix(l,mx,.35),0.,1.),L=mix(.1,.955,pow(t,.85));q*=(.015+.17*clamp(viv,0.,1.))*pow(sin(3.1416*clamp(.06+t*.84,0.,1.)),.7)*(1.-.72*smoothstep(.72,1.,t));
 return mix(lab(L,q.x,q.y),x,keep);}
-// Une image en gris, puis trois couleurs au plus : x l'image, y son fond, w la place dans le cadre.
+// Une image en gris, puis trois couleurs en ligne droite : noir, gris moyen, blanc. x l'image, y son fond, w la place dans le cadre.
 // Deux teintes de même clarté gardent un écart de gris.
 float gris(vec3 x){return clamp(mix(lum(x),max(x.r,max(x.g,x.b)),.25)+.12*dot(vec2(x.r-.5*(x.g+x.b),.866*(x.g-x.b)),vec2(.56,.83)),0.,1.);}
 // Le fond éclaire les zones sombres et creuse les zones claires : il se voit partout.
-// lv : noir, étendue et courbe relevés sur l'image (voir levels), pour que les trois couleurs servent toujours.
-vec3 tons(vec3 x,vec3 y,vec2 w,float hue,float viv,float keep){float a=gris(x),t=pow(clamp((a+gris(y)*(.5-.75*a)-lv.x)*lv.y,0.,1.),lv.z)*2.,f=t<1.?t:t-1.;
-f=mix(f,smoothstep(0.,1.,f),.6);vec3 c=t<1.?mix(pal[0],pal[1],f):mix(pal[1],pal[2],f);vec2 q=turn(c.yz*(.55+viv),6.2832*hue);
+vec3 tons(vec3 x,vec3 y,vec2 w,float hue,float viv,float keep){float a=gris(x),t=clamp(a+gris(y)*(.5-.75*a),0.,1.)*2.;
+vec3 c=t<1.?mix(pal[0],pal[1],t):mix(pal[1],pal[2],t-1.);vec2 q=turn(c.yz*(.55+viv),6.2832*hue);
 return mix(lab(c.x,q.x,q.y),x,keep)+(fract(52.9829*fract(dot(floor(w*px),vec2(.06711,.00584))))-.5)/200.;}
 vec2 hash2(vec2 q){return fract(sin(vec2(dot(q,vec2(127.1,311.7)),dot(q,vec2(269.5,183.3))))*43758.5453);}
 // place d'un dessin de côté z : n'importe où dans le cadre, à peine coupé par le bord
@@ -203,27 +202,6 @@ type State = { type: string; cv: Float32Array; phase: number; turns: Float32Arra
 type Program = { prog: WebGLProgram; vert: WebGLShader; frag: WebGLShader; loc: Record<string, WebGLUniformLocation | null> | null };
 
 /** Rendu WebGL2 des modules d'image. */
-/** Gris d'un point, comme `gris` et `tons` dans le shader. */
-function grey(px: ArrayLike<number>, at: number): number {
-  const [r, g, b] = [px[at] / 255, px[at + 1] / 255, px[at + 2] / 255];
-  const l = 0.75 * (0.299 * r + 0.587 * g + 0.114 * b) + 0.25 * Math.max(r, g, b);
-  return Math.min(1, Math.max(0, l + 0.12 * (0.56 * (r - 0.5 * (g + b)) + 0.83 * 0.866 * (g - b))));
-}
-
-/** 64 points de l'image puis 64 de son fond (RGBA) → [noir, 1 / étendue, courbe] : le ton médian tombe au milieu. */
-export function spread(px: ArrayLike<number>): [number, number, number] {
-  const v = Array.from({ length: 64 }, (_, i) => {
-    const a = grey(px, i * 4);
-    return a + grey(px, 256 + i * 4) * (0.5 - 0.75 * a);
-  }).sort((a, b) => a - b);
-  const [lo, hi] = [v[3], v[60]];
-  // une image presque unie n'est pas étirée jusqu'au bruit
-  const room = Math.max(0.2, hi - lo);
-  const low = Math.max(0, Math.min(lo, (lo + hi) / 2 - room / 2));
-  const mid = Math.min(0.85, Math.max(0.15, (v.reduce((s, x) => s + x, 0) / 64 - low) / room));
-  return [low, 1 / room, Math.min(1.8, Math.max(0.55, Math.log(0.47) / Math.log(mid)))];
-}
-
 export class ImageRack {
   private gl: WebGL2RenderingContext;
   private programs = new Map<string, Program | null>();
@@ -381,7 +359,7 @@ export class ImageRack {
       return null;
     }
     p.loc = {};
-    for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px", "ct", "zm", "pal", "lv"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
+    for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px", "ct", "zm", "pal"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
     return p;
   }
 
@@ -488,14 +466,7 @@ export class ImageRack {
         gl.uniform2f(loc.px, this.width, this.height);
         gl.uniform1f(loc.zm, this.framing);
         const pal = n.type === "screen" ? paletteTones(n.k[0]) : null;
-        if (pal) {
-          const seen = this.levels(from[0], from[1]);
-          gl.useProgram(pr.prog);
-          gl.uniform3fv(loc.pal, pal);
-          gl.uniform3fv(loc.lv, seen);
-          this.bind(pr, "tA", 0, this.image(from[0]));
-          this.bind(pr, "tB", 1, this.image(from[1]));
-        }
+        if (pal) gl.uniform3fv(loc.pal, pal);
         const [x, y] = this.center(n);
         gl.uniform2f(loc.ct, x, y);
       };
@@ -607,43 +578,6 @@ export class ImageRack {
     this.bind(pr, "tA", 0, this.image(id));
     gl.uniform2f(pr.loc.px, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
-  }
-
-  private range = Float32Array.of(0, 1, 1);
-  private probe: { buffer: WebGLBuffer; age: number } | null = null;
-
-  /**
-   * Noir, étendue et courbe de l'image à mettre en couleurs, relevés sur 64 points et lissés. La lecture passe par un
-   * tampon repris quinze images plus tard : elle n'arrête jamais la carte graphique.
-   */
-  private levels(front: string | null, back: string | null): Float32Array {
-    const gl = this.gl;
-    if (this.probe && ++this.probe.age < 15) return this.range;
-    if (!this.probe) {
-      this.probe = { buffer: gl.createBuffer()!, age: 0 };
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.probe.buffer);
-      gl.bufferData(gl.PIXEL_PACK_BUFFER, 512, gl.STREAM_READ);
-    } else {
-      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.probe.buffer);
-      const seen = new Uint8Array(512);
-      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, seen);
-      const next = spread(seen);
-      for (let i = 0; i < 3; i++) this.range[i] += (next[i] - this.range[i]) * 0.35;
-      this.probe.age = 0;
-    }
-    const pr = this.program("icopy");
-    if (pr?.loc) {
-      gl.useProgram(pr.prog);
-      gl.bindFramebuffer(gl.FRAMEBUFFER, this.eye.fbo);
-      gl.viewport(0, 0, 8, 8);
-      [front, back].forEach((id, i) => {
-        this.bind(pr, "tA", 0, this.image(id));
-        gl.drawArrays(gl.TRIANGLES, 0, 3);
-        gl.readPixels(0, 0, 8, 8, gl.RGBA, gl.UNSIGNED_BYTE, i * 256);
-      });
-    }
-    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
-    return this.range;
   }
 
   /** Couleur moyenne de l'image d'un module : [rouge, vert, bleu, clarté], 0..1. */

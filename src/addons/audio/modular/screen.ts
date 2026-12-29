@@ -186,6 +186,8 @@ export class SonicModularScreen extends LitElement {
     const w = this.clientWidth;
     const h = this.clientHeight;
     if (!engine || !w || !h || !this.boot()) return;
+    // écran à 90 ou 120 Hz : 60 images par seconde suffisent, l'appareil chauffe moins
+    if (now - this.last < 12) return;
     const images = this.images!;
     const gap = Math.min(200, now - this.last);
     this.last = now;
@@ -195,9 +197,9 @@ export class SonicModularScreen extends LitElement {
       this.size = h;
       this.limit.scale = 2;
     }
-    // définition : baisse sous ~32 images par seconde, remonte par paliers quand il reste de la marge
+    // définition : baisse sous ~40 images par seconde, remonte par paliers quand il reste de la marge
     if (this.held) this.count = 0;
-    else if (++this.count > 60 && this.slow > 31 && this.scale > 0.3) {
+    else if (++this.count > 60 && this.slow > 25 && this.scale > 0.3) {
       this.limit = { scale: this.scale, until: now + 60000 };
       this.scale = Math.max(0.3, this.scale * 0.8);
       this.count = 0;
@@ -234,7 +236,7 @@ export class SonicModularScreen extends LitElement {
     for (const n of this.nodes) n.k = engine.knobs(n.id) ?? n.k;
     images.render(this.nodes, this.patch!.playing ? gap / 1000 : 0, (id) => engine.trace(id));
     if (this.count % 2 === 0) for (const n of this.nodes) if (n.type === "luma") engine.sense(n.id, images.measure(n.id));
-    this.thumbs(engine, images, W, H);
+    if (this.count % 2 === 1) this.thumbs(engine, images, W, H);
     images.show(this.nodes.find((n) => n.type === "screen")?.id ?? null, 0, 0, W, H);
     if (images.error && !this.error) {
       this.error = images.error;
@@ -242,10 +244,10 @@ export class SonicModularScreen extends LitElement {
     }
   };
 
-  /** Vignettes des façades visibles, trois par image à tour de rôle. */
+  /** Vignettes des façades visibles, une à la fois à tour de rôle : chaque copie interrompt la carte graphique. */
   private thumbs(engine: SonicModular, images: ImageRack, W: number, H: number): void {
-    const due = [...engine.faces].filter(([, c]) => c.isConnected).sort(([a], [b]) => (this.ownThumbs.get(a) ?? 0) - (this.ownThumbs.get(b) ?? 0));
-    for (const [id, c] of due.slice(0, 3)) {
+    const due = [...engine.faces].filter(([, c]) => c.isConnected && c.checkVisibility?.() !== false).sort(([a], [b]) => (this.ownThumbs.get(a) ?? 0) - (this.ownThumbs.get(b) ?? 0));
+    for (const [id, c] of due.slice(0, 1)) {
       this.ownThumbs.set(id, this.last);
       const g = c.getContext("2d");
       const h = Math.min(c.height, H);
