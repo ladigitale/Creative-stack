@@ -83,6 +83,19 @@ describe("modular : harmonie et forme", () => {
     on.run(2, (o) => void (o("c", 1) > 0.5 && ![0, 4, 7].includes(((semis(o("n")) % 12) + 12) % 12) && bad++));
     expect(bad).toBeLessThan(4);
   });
+  it("NEAR : SOFT descend sur l’accord une note tenue un demi-ton au-dessus, et elle seule", () => {
+    const at = (v: number, soft: number) => {
+      const b = bench(
+        [{ id: "c", type: "clock", p: { bpm: 120 } }, { id: "h", type: "chord", p: { root: 0, scale: 1, type: 1, low: 0 } }, { id: "v", type: "dc", p: { v: v / 12 } }, { id: "n", type: "near", p: { free: 1, soft } }],
+        ["v.oout n.in", "h.oa n.1", "h.ob n.2", "h.oc n.3", "c.o116 n.trig"],
+      );
+      let last = 0;
+      b.run(1, (o) => void (last = Math.round(o("n") * 12)));
+      return last;
+    };
+    expect([5, 8, 2, 9, 11, 7].map((v) => at(v, 1))).toEqual([4, 7, 2, 9, 11, 7]);
+    expect(at(8, 0)).toBe(8);
+  });
   it("SECTION : les voies suivent les étapes, la première dès le départ", () => {
     const b = bench([{ id: "c", type: "clock", p: { bpm: 240 } }, { id: "k", type: "count", p: { n: 2 } }, { id: "s", type: "form", p: { s1: 2, s2: 15, s3: 0, n: 3 } }], ["c.obar k.clk", "k.ocar s.clk"]);
     const seen: string[] = [];
