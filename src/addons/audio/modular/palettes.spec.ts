@@ -5,7 +5,7 @@ describe("palettes de l'écran", () => {
   it("48 palettes de cinq couleurs, aux noms distincts", () => {
     expect(PALETTES).toHaveLength(48);
     for (const p of PALETTES) expect(p).toMatch(/^\S+( [0-9a-f]{6}){5}$/);
-    expect(new Set(PALETTE_NAMES).size).toBe(FIRST_PALETTE + 48);
+    expect(new Set(PALETTE_NAMES).size).toBe(FIRST_PALETTE + 96);
   });
   it("chaque palette garde un fort écart de clarté entre ses couleurs", () => {
     PALETTES.forEach((p, i) => {
@@ -21,6 +21,7 @@ describe("palettes de l'écran", () => {
     expect(snow[12]).toBeCloseTo(0.98, 1);
     expect(Math.abs(snow[13]) + Math.abs(snow[14])).toBeLessThan(0.01);
     expect(paletteLab(2)).toBeNull();
-    expect(paletteLab(99)).toBeNull();
+    expect(paletteLab(FIRST_PALETTE + 48)).toEqual(paletteLab(FIRST_PALETTE));
+    expect(paletteLab(FIRST_PALETTE + 96)).toBeNull();
   });
 });
