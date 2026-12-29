@@ -81,6 +81,33 @@ Une seule couleur choisie, une interface lisible et harmonieuse. `sonic-theme-co
 
 Les contrastes sont vérifiés par les tests sur un jeu de fonds (noir, blanc, gris, primaires, pastels, sombres saturés), dans les deux modes et les quatre règles. Fonctions pures exportées : `deriveTheme({ base, mode, rule })` (résultat : `mode`, `base` effectif, `vars`, `ratios`), `contrastRatio(a, b)`, `luminance(hex)`. Pour un outil de dessin, `deriveTheme` donne aussi les couleurs de l'interface (barres, boutons, états) à partir du fond de la toile.
 
+### Thème depuis un DESIGN.md
+
+Un `DESIGN.md` décrit l'identité visuelle d'une marque ; son en-tête YAML porte les jetons (`colors`, `typography`, `rounded`, `components`). Donné en `design` (ou `params.design`), il remplace le fond et la règle :
+
+```html
+<sonic-textarea formDataProvider="reglages" name="design" label="DESIGN.md"></sonic-textarea>
+<sonic-theme-colors params="reglages" out-data-provider="themeP"></sonic-theme-colors>
+<sonic-css-vars source="themeP"> … </sonic-css-vars>
+```
+
+| Jeton lu (premier trouvé) | Variable |
+|---|---|
+| `canvas`, `background`, `base`, `surface`, `neutral`, sinon `canvas-light` puis `canvas-dark` | `--sc-base`, repris tel quel |
+| `ink`, `on-background`, `on-canvas`, `on-surface`, `base-content`, `foreground`, `text` | `--sc-base-content` (7:1) |
+| `primary`, `accent`, `brand` ; `on-primary` | `--sc-primary` (`contrast`, 4,5:1 par défaut) ; `--sc-primary-content` (4,5:1) |
+| `secondary`, `accent` ; `on-secondary` | `--sc-secondary`, `--sc-secondary-content` |
+| `info`, `success`, `warning`, `danger` ou `error` (préfixe `semantic-` admis) | états (3:1) |
+| `rounded.md`, `rounded.lg`, `components.button-primary.rounded` | `--sc-rounded`, `--sc-rounded-lg`, `--sc-btn-rounded` |
+
+- **Lisibilité d'abord** : une couleur qui n'atteint pas le contraste garde sa teinte et change de clarté. Chaque retouche est listée dans `design.adjusted` (`{ token, from, to }`). `contrast="3"` garde plus souvent l'accent exact, à réserver aux aplats et aux grands titres.
+- **Couleurs absentes** : calculées comme sans DESIGN.md, à partir du fond.
+- **Mode opposé** à celui de la marque : sa surface alternative (`surface-dark`, `canvas-light`, `inverse-canvas`…), sinon un fond dérivé de sa teinte.
+- **Polices** : `design.fonts` donne les noms (`headings`, `body`, `mono`) sans les charger ni les appliquer ; beaucoup sont propriétaires. Déclarer la police, ou une proche, dans `fonts` ou `fontFiles` du document.
+- **Lecture** : couleurs `#rgb` ou `#rrggbb`, renvois `{colors.primary}`, clés en `kebab-case` ou `camelCase` ; un groupe par thème : le premier est pris. Un DESIGN.md en prose, sans en-tête de jetons, donne `design.status: "error"` et `design.error` ; le thème reste alors celui du fond.
+
+Fonctions pures : `parseDesignMd(texte)` puis `themeFromDesign(jetons, { mode, contrast })`.
+
 ## Texte lisible sur un fond (`$contrastColor`, `$contrastRatio`)
 
 Dans toute expression JSONata (`sonic-jsonata`, réducteurs de `sonic-store`), l'équivalent de la fonction CSS

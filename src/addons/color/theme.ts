@@ -10,6 +10,7 @@
  * - échelle `--sc-base-50..900` : du fond vers le texte, interpolée en OKLCH.
  */
 import { oklchToHex, parseHex, rgbToOklch, type Oklch } from "./core";
+import type { DesignTokens } from "./design-md";
 
 export type ThemeMode = "dark" | "light";
 export type ThemeRule = "split" | "complementary" | "analogous" | "triadic";
@@ -68,6 +69,96 @@ export type Theme = {
   /** Contrastes obtenus : texte / fond, accent / fond, texte d'accent / accent. */
   ratios: { text: number; primary: number; onPrimary: number };
 };
+
+/** Mélange de deux couleurs en OKLab : sans teinte intermédiaire parasite quand le fond et le texte n'ont pas la même. */
+function mixOklab(a: Oklch, b: Oklch, t: number): string {
+  const rad = Math.PI / 180;
+  const x = lerp(a.c * Math.cos(a.h * rad), b.c * Math.cos(b.h * rad), t);
+  const y = lerp(a.c * Math.sin(a.h * rad), b.c * Math.sin(b.h * rad), t);
+  return oklchToHex({ l: lerp(a.l, b.l, t), c: Math.hypot(x, y), h: mod360(Math.atan2(y, x) / rad) });
+}
+
+export type DesignTheme = Theme & {
+  name: string;
+  fonts: DesignTokens["fonts"];
+  /** Jetons de la marque retouchés pour rester lisibles : couleur demandée et couleur obtenue. */
+  adjusted: { token: string; from: string; to: string }[];
+};
+
+export type DesignThemeOptions = {
+  mode?: unknown;
+  /** Contraste minimal de l'accent sur le fond : 4,5 par défaut (l'accent sert aussi de couleur de texte), 3 au moins. */
+  contrast?: unknown;
+};
+
+/**
+ * Thème `--sc-*` aux couleurs d'un DESIGN.md. Le fond est repris tel quel ; texte, accents et états le sont aussi
+ * tant qu'ils sont lisibles, sinon leur clarté est poussée jusqu'au contraste (teinte gardée) et le changement est
+ * noté dans `adjusted`. Ce que la marque ne définit pas vient de `deriveTheme`. Un `mode` opposé à celui de la marque
+ * prend sa surface alternative si elle en a une, sinon un fond dérivé de sa teinte.
+ */
+export function themeFromDesign(d: DesignTokens, opts: DesignThemeOptions = {}): DesignTheme {
+  const own: ThemeMode = contrastRatio(d.canvas, "#000000") >= contrastRatio(d.canvas, "#ffffff") ? "light" : "dark";
+  const mode = sanitizeMode(opts.mode) ?? own;
+  const flipped = mode !== own;
+  const fallback = deriveTheme({ base: d.canvas, mode });
+  const base = flipped ? d.altCanvas ?? fallback.base : d.canvas;
+  const dir: 1 | -1 = mode === "dark" ? 1 : -1;
+  const wanted = Number(opts.contrast);
+  const min = Number.isFinite(wanted) && wanted > 0 ? clamp(wanted, 3, 7) : 4.5;
+  const adjusted: DesignTheme["adjusted"] = [];
+
+  /** La couleur de la marque si elle atteint `ratio` sur `bg`, sinon la même teinte à la clarté qu'il faut. */
+  const fit = (token: string, from: string | undefined, bg: string, ratio: number): string | undefined => {
+    if (!from) return undefined;
+    if (contrastRatio(from, bg) >= ratio) return from;
+    const to = reach(rgbToOklch(parseHex(from)!), bg, ratio, dir);
+    adjusted.push({ token, from, to });
+    return to;
+  };
+  /** Texte posé sur une couleur : celui de la marque s'il est lisible, sinon presque noir ou presque blanc. */
+  const on = (token: string, from: string | undefined, bg: string): string => {
+    if (from && contrastRatio(from, bg) >= 4.5) return from;
+    const to = readable(bg, rgbToOklch(parseHex(bg)!).h, 4.5);
+    if (from) adjusted.push({ token, from, to });
+    return to;
+  };
+
+  const content = fit("ink", flipped ? d.altInk : d.ink, base, 7) ?? reach(rgbToOklch(parseHex(fallback.vars["--sc-base-content"])!), base, 7, dir);
+  // Accent confondu avec le fond (marque en noir et blanc, mode opposé) : le texte sert d'accent, pas un gris.
+  const lost = !!d.primary && contrastRatio(d.primary, base) < 1.2;
+  if (lost) adjusted.push({ token: "primary", from: d.primary!, to: content });
+  const primary = (lost ? undefined : fit("primary", d.primary, base, min)) ?? content;
+  const secondary = fit("secondary", d.secondary, base, min) ?? reach(rgbToOklch(parseHex(fallback.vars["--sc-secondary"])!), base, 4.5, dir);
+  const vars: Record<string, string> = {
+    "color-scheme": mode,
+    "--sc-base": base,
+    "--sc-base-content": content,
+    "--sc-primary": primary,
+    "--sc-primary-content": on("on-primary", d.onPrimary, primary),
+    "--sc-secondary": secondary,
+    "--sc-secondary-content": on("on-secondary", d.onSecondary, secondary),
+  };
+  for (const name of ["info", "success", "warning", "danger"] as const) {
+    const c = fit(name, d[name], base, 3) ?? reach(rgbToOklch(parseHex(fallback.vars[`--sc-${name}`])!), base, 3, dir);
+    vars[`--sc-${name}`] = c;
+    vars[`--sc-${name}-content`] = readable(c, STATUS_HUES[name], 4.5);
+  }
+  const a = rgbToOklch(parseHex(base)!), b = rgbToOklch(parseHex(content)!);
+  for (const [n, pct] of SCALE) vars[`--sc-base-${n}`] = mixOklab(a, b, pct / 100);
+  if (d.rounded) vars["--sc-rounded"] = d.rounded;
+  if (d.roundedLg) vars["--sc-rounded-lg"] = d.roundedLg;
+  if (d.roundedButton) vars["--sc-btn-rounded"] = d.roundedButton;
+
+  return {
+    name: d.name, fonts: d.fonts, adjusted, mode, base, vars,
+    ratios: {
+      text: contrastRatio(content, base),
+      primary: contrastRatio(primary, base),
+      onPrimary: contrastRatio(vars["--sc-primary-content"], primary),
+    },
+  };
+}
 
 /** Thème complet depuis un fond (`#rrggbb`, sinon un fond par défaut du mode), un mode (`dark` | `light`, sinon selon la clarté du fond) et une règle d'harmonie. */
 export function deriveTheme(opts: ThemeOptions = {}): Theme {
