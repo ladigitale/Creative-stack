@@ -65,9 +65,13 @@ function def(family: string, type: string, name: string, hint: string, ins: stri
  */
 /** Images construites autour d'un point : X et Y le déplacent (±1 = bords du cadre). */
 const CENTERED = new Set("ishape ispir irayo ifleu ionde iquas iliss ifrac itor icube igyr itempl irot izoom ikalei ipolar itunl idros itour irond imiro iinve iplis iglob ivril iiris imire iecho".split(" "));
+/** Dessins sans échelle propre à changer : un mot, un signe, une couleur, un signal. */
+const FLAT = new Set("ishape iword isign icolor iramp iwave".split(" "));
 function img(family: string, type: string, name: string, hint: string, images: string, cvs: string, knobs: Knob[], outs: ModuleDef["outs"] = [{ id: "oimg", label: "IMG", kind: "image" }]): ModuleDef {
   const ins = images.split(" ").filter(Boolean).map((label, i) => ({ id: i ? `img${i + 1}` : "img", label, kind: "image" as const }));
-  const placed = CENTERED.has(type) ? [...knobs, lin("cx", "X", -1, 1, 0), lin("cy", "Y", -1, 1, 0)] : knobs;
+  const placed = CENTERED.has(type) ? [...knobs, lin("cx", "X", -1, 1, 0), lin("cy", "Y", -1, 1, 0)] : [...knobs];
+  // un dessin né sans image se rapproche ou s'éloigne : il est redessiné à cette échelle, sans flou
+  if (!images && !FLAT.has(type)) placed.push(log("view", "VIEW", 0.2, 8, 1, 0, "×"));
   return { type, name, hint, family, image: true, ins: [...ins, ...jacks(cvs)], knobs: placed, outs };
 }
 /** Module de image-lib.ts : `knobs` = « LIBELLÉ,min,max,défaut[,pas[,unité]] » séparés par |, ids p0..p3 ; `moves` : a une vitesse, donc une entrée MOVE. */

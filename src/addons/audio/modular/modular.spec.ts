@@ -184,10 +184,14 @@ describe("modular : centre des images", () => {
   const by = (t: string) => ALL.find((d) => d.type === t)!;
   it("se déplace pour les images construites autour d’un point", () => {
     for (const t of ["ikalei", "itunl", "imiro", "ispir", "iecho", "imire"]) {
-      expect(by(t).knobs.slice(-2).map((k) => [k.id, k.def]), t).toEqual([["cx", 0], ["cy", 0]]);
+      expect(by(t).knobs.filter((k) => k.id !== "view").slice(-2).map((k) => [k.id, k.def]), t).toEqual([["cx", 0], ["cy", 0]]);
       expect(fragment(t), t).toMatch(/p-ct/);
     }
     expect(by("ivagu").knobs.some((k) => k.id === "cx")).toBe(false);
+  });
+  it("règle l’échelle des dessins nés sans image, à la fin des potards", () => {
+    for (const t of ["icell", "itruch", "ispir", "ibars", "ifrac"]) expect(by(t).knobs.at(-1), t).toMatchObject({ id: "view", def: 1 });
+    for (const t of ["iword", "isign", "izoom", "ikalei", "icolor"]) expect(by(t).knobs.some((k) => k.id === "view"), t).toBe(false);
   });
 });
 
