@@ -1,6 +1,6 @@
 import { LIB, LIB_KINDS } from "./image-lib";
 import { SHEET, SIGNS, WORDS, WORD_FONTS, type WordFonts, drawSheet } from "./signs";
-import { paletteLab } from "./palettes";
+import { paletteTones } from "./palettes";
 import { DOT, GRAINS, PARTS, dotShader, stepShader } from "./image-parts";
 
 /**
@@ -48,7 +48,7 @@ export const IMAGE_GLSL: Record<string, string> = {
   iecho: "o=max(A(u),self(uv(turn(p-ct,radians(k[2])*fr)/pow(k[1],fr)+ct))*pow(clamp(k[0]+c[0],0.,.995),fr)-.002*fr);",
   iblur: "vec3 s=vec3(0.);float z=(k[0]+max(0.,c[0]))*.12;for(int j=0;j<20;j++){float r=sqrt((float(j)+.5)/20.),a=float(j)*2.39996;s+=A(u+z*r*vec2(cos(a)*px.y/px.x,sin(a)));}o=s/20.;",
   iedge: "vec2 e=1.5/px;vec3 x=A(u+vec2(e.x,0.))-A(u-vec2(e.x,0.)),y=A(u+vec2(0.,e.y))-A(u-vec2(0.,e.y));o=sqrt(x*x+y*y)*k[0];",
-  screen: "o=k[0]<.5?A(u):k[0]>6.5?nuances(A(u),B(u),u,k[1],c[0]*.03,k[2],k[3],k[0]>54.5):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
+  screen: "o=k[0]<.5?A(u):k[0]>6.5?tons(A(u),B(u),u,k[1]+c[0]*.03,k[2],k[3]):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
   // sans façade : recopie à l'écran
   icopy: "o=A(u);",
   luma: "o=A(u);",
@@ -57,7 +57,7 @@ export const IMAGE_GLSL: Record<string, string> = {
 const HEAD = `#version 300 es
 precision highp float;
 in vec2 u;out vec4 O;
-uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px,ct;uniform float zm;uniform vec3 pal[5];
+uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px,ct;uniform float zm;uniform vec3 pal[3],lv;
 const float TAU=6.2831853;
 #define p ((u-.5)*vec2(px.x/px.y,1.)*zm)
 vec2 uv(vec2 q){return q*vec2(px.y/px.x,1.)/zm+.5;}
@@ -75,21 +75,14 @@ float s=mix(smoothstep(.25,.95,l),.5-.5*cos(hx-.6),ch*.8),a=6.2832*hue,w=m<1.5?0
 vec2 q=mix(mix(vec2(cos(a),sin(a)),vec2(cos(a+w),sin(a+w)),smoothstep(.45,.68,s)),vec2(cos(a-w),sin(a-w)),smoothstep(.72,.95,s));
 float t=clamp(mix(l,mx,.35),0.,1.),L=mix(.1,.955,pow(t,.85));q*=(.015+.17*clamp(viv,0.,1.))*pow(sin(3.1416*clamp(.06+t*.84,0.,1.)),.7)*(1.-.72*smoothstep(.72,1.,t));
 return mix(lab(L,q.x,q.y),x,keep);}
-// Palette à rôles : un dégradé continu passe par les cinq couleurs (courbe lisse dans OKLab, sans palier).
-// o : bouclé, la dernière couleur rejoint la première. x l'image, y son fond, w la place dans le cadre.
-vec3 ramp(float t,bool o){int j=int(o?floor(t):min(t,3.999));float f=t-float(j);ivec4 n=ivec4(j-1,j,j+1,j+2);
-if(o)n=(n%5+5)%5;else n=clamp(n,0,4);vec3 a=pal[n.x],b=pal[n.y],d=pal[n.z],e=pal[n.w];
-return b+.5*f*(d-a+f*(2.*a-5.*b+4.*d-e+f*(3.*(b-d)+e-a)));}
-// La clarté avance dans la palette ; le fond et un dégradé lent en déplacent le départ, pour qu'aucune zone ne reste unie.
-// wide : le départ parcourt toute la palette, les cinq couleurs se voient ensemble.
-vec3 nuances(vec3 x,vec3 y,vec2 w,float hue,float drift,float viv,float keep,bool wide){float l=lum(x),mx=max(x.r,max(x.g,x.b)),v=pow(clamp(mix(l,mx,.3),0.,1.),.68),
-b=pow(clamp(mix(lum(y),max(y.r,max(y.g,y.b)),.3),0.,1.),.75);vec2 d=vec2(x.r-.5*(x.g+x.b),.866*(x.g-x.b)),z=vec2(y.r-.5*(y.g+y.b),.866*(y.g-y.b));
-// chaque réglage de VIVID et HUE donne son propre dessin au dégradé
-vec4 m=fract(sin(vec4(viv*91.7+hue*37.1,viv*53.3+hue*71.9,viv*17.9+hue*13.7,viv*71.1+hue*59.3))*4375.85);vec2 r=turn(w,6.2832*m.x);
-float g=.5+.25*(sin(r.x*(1.4+3.4*m.y)+ph+6.2832*m.z)+sin(r.y*(1.4+2.6*m.w)+w.x*1.3-ph*.7+6.2832*m.y)),s=dot(d,vec2(.56,.83))*smoothstep(0.,.5,v)+.6*dot(z,vec2(.56,.83))*(1.-.5*v),t;
-if(wide)t=2.3*v+1.6*b*(1.-.25*v)+2.6*g+1.3*s+.6*sin(r.x*5.1-r.y*3.7+ph*1.3);else t=4.-abs(4.-abs(2.4*v+(1.-.35*v)*(1.8*b+.6*g)+1.1*s));
-vec3 c=ramp(t,wide);c.x+=.3*(l-v*v)*v+(wide?.2:.1)*(v-.45)+.17*(b-.45)*(1.-.6*v);
-vec2 q=turn(c.yz*(.55+viv)+turn(d+.4*z*(1.-v),.5)*.2*viv,6.2832*(hue+drift));return mix(lab(clamp(c.x,0.,1.),q.x,q.y),x,keep)+(fract(52.9829*fract(dot(floor(w*px),vec2(.06711,.00584))))-.5)/200.;}
+// Une image en gris, puis trois couleurs au plus : x l'image, y son fond, w la place dans le cadre.
+// Deux teintes de même clarté gardent un écart de gris.
+float gris(vec3 x){return clamp(mix(lum(x),max(x.r,max(x.g,x.b)),.25)+.12*dot(vec2(x.r-.5*(x.g+x.b),.866*(x.g-x.b)),vec2(.56,.83)),0.,1.);}
+// Le fond éclaire les zones sombres et creuse les zones claires : il se voit partout.
+// lv : noir, étendue et courbe relevés sur l'image (voir levels), pour que les trois couleurs servent toujours.
+vec3 tons(vec3 x,vec3 y,vec2 w,float hue,float viv,float keep){float a=gris(x),t=pow(clamp((a+gris(y)*(.5-.75*a)-lv.x)*lv.y,0.,1.),lv.z)*2.,f=t<1.?t:t-1.;
+f=mix(f,smoothstep(0.,1.,f),.6);vec3 c=t<1.?mix(pal[0],pal[1],f):mix(pal[1],pal[2],f);vec2 q=turn(c.yz*(.55+viv),6.2832*hue);
+return mix(lab(c.x,q.x,q.y),x,keep)+(fract(52.9829*fract(dot(floor(w*px),vec2(.06711,.00584))))-.5)/200.;}
 vec2 hash2(vec2 q){return fract(sin(vec2(dot(q,vec2(127.1,311.7)),dot(q,vec2(269.5,183.3))))*43758.5453);}
 // place d'un dessin de côté z : n'importe où dans le cadre, à peine coupé par le bord
 vec2 spot(float z){return (hash2(vec2(ph,3.7))-.5)*(max(vec2(0.),vec2(px.x/px.y,1.)*zm-z)+.2*z);}
@@ -210,6 +203,27 @@ type State = { type: string; cv: Float32Array; phase: number; turns: Float32Arra
 type Program = { prog: WebGLProgram; vert: WebGLShader; frag: WebGLShader; loc: Record<string, WebGLUniformLocation | null> | null };
 
 /** Rendu WebGL2 des modules d'image. */
+/** Gris d'un point, comme `gris` et `tons` dans le shader. */
+function grey(px: ArrayLike<number>, at: number): number {
+  const [r, g, b] = [px[at] / 255, px[at + 1] / 255, px[at + 2] / 255];
+  const l = 0.75 * (0.299 * r + 0.587 * g + 0.114 * b) + 0.25 * Math.max(r, g, b);
+  return Math.min(1, Math.max(0, l + 0.12 * (0.56 * (r - 0.5 * (g + b)) + 0.83 * 0.866 * (g - b))));
+}
+
+/** 64 points de l'image puis 64 de son fond (RGBA) → [noir, 1 / étendue, courbe] : le ton médian tombe au milieu. */
+export function spread(px: ArrayLike<number>): [number, number, number] {
+  const v = Array.from({ length: 64 }, (_, i) => {
+    const a = grey(px, i * 4);
+    return a + grey(px, 256 + i * 4) * (0.5 - 0.75 * a);
+  }).sort((a, b) => a - b);
+  const [lo, hi] = [v[3], v[60]];
+  // une image presque unie n'est pas étirée jusqu'au bruit
+  const room = Math.max(0.2, hi - lo);
+  const low = Math.max(0, Math.min(lo, (lo + hi) / 2 - room / 2));
+  const mid = Math.min(0.85, Math.max(0.15, (v.reduce((s, x) => s + x, 0) / 64 - low) / room));
+  return [low, 1 / room, Math.min(1.8, Math.max(0.55, Math.log(0.47) / Math.log(mid)))];
+}
+
 export class ImageRack {
   private gl: WebGL2RenderingContext;
   private programs = new Map<string, Program | null>();
@@ -367,7 +381,7 @@ export class ImageRack {
       return null;
     }
     p.loc = {};
-    for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px", "ct", "zm", "pal"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
+    for (const n of ["tA", "tB", "tC", "tS", "W", "k", "c", "h", "tm", "ph", "fr", "mask", "px", "ct", "zm", "pal", "lv"]) p.loc[n] = gl.getUniformLocation(p.prog, n) ?? gl.getUniformLocation(p.prog, `${n.toUpperCase()}_`);
     return p;
   }
 
@@ -473,8 +487,15 @@ export class ImageRack {
         gl.uniform1i(loc.mask, n.mask | more);
         gl.uniform2f(loc.px, this.width, this.height);
         gl.uniform1f(loc.zm, this.framing);
-        const pal = n.type === "screen" ? paletteLab(n.k[0]) : null;
-        if (pal) gl.uniform3fv(loc.pal, pal);
+        const pal = n.type === "screen" ? paletteTones(n.k[0]) : null;
+        if (pal) {
+          const seen = this.levels(from[0], from[1]);
+          gl.useProgram(pr.prog);
+          gl.uniform3fv(loc.pal, pal);
+          gl.uniform3fv(loc.lv, seen);
+          this.bind(pr, "tA", 0, this.image(from[0]));
+          this.bind(pr, "tB", 1, this.image(from[1]));
+        }
         const [x, y] = this.center(n);
         gl.uniform2f(loc.ct, x, y);
       };
@@ -586,6 +607,43 @@ export class ImageRack {
     this.bind(pr, "tA", 0, this.image(id));
     gl.uniform2f(pr.loc.px, w, h);
     gl.drawArrays(gl.TRIANGLES, 0, 3);
+  }
+
+  private range = Float32Array.of(0, 1, 1);
+  private probe: { buffer: WebGLBuffer; age: number } | null = null;
+
+  /**
+   * Noir, étendue et courbe de l'image à mettre en couleurs, relevés sur 64 points et lissés. La lecture passe par un
+   * tampon repris quinze images plus tard : elle n'arrête jamais la carte graphique.
+   */
+  private levels(front: string | null, back: string | null): Float32Array {
+    const gl = this.gl;
+    if (this.probe && ++this.probe.age < 15) return this.range;
+    if (!this.probe) {
+      this.probe = { buffer: gl.createBuffer()!, age: 0 };
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.probe.buffer);
+      gl.bufferData(gl.PIXEL_PACK_BUFFER, 512, gl.STREAM_READ);
+    } else {
+      gl.bindBuffer(gl.PIXEL_PACK_BUFFER, this.probe.buffer);
+      const seen = new Uint8Array(512);
+      gl.getBufferSubData(gl.PIXEL_PACK_BUFFER, 0, seen);
+      const next = spread(seen);
+      for (let i = 0; i < 3; i++) this.range[i] += (next[i] - this.range[i]) * 0.35;
+      this.probe.age = 0;
+    }
+    const pr = this.program("icopy");
+    if (pr?.loc) {
+      gl.useProgram(pr.prog);
+      gl.bindFramebuffer(gl.FRAMEBUFFER, this.eye.fbo);
+      gl.viewport(0, 0, 8, 8);
+      [front, back].forEach((id, i) => {
+        this.bind(pr, "tA", 0, this.image(id));
+        gl.drawArrays(gl.TRIANGLES, 0, 3);
+        gl.readPixels(0, 0, 8, 8, gl.RGBA, gl.UNSIGNED_BYTE, i * 256);
+      });
+    }
+    gl.bindBuffer(gl.PIXEL_PACK_BUFFER, null);
+    return this.range;
   }
 
   /** Couleur moyenne de l'image d'un module : [rouge, vert, bleu, clarté], 0..1. */
