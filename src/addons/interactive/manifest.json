@@ -465,6 +465,41 @@
       }
     },
     {
+      "name": "sonic-split-view",
+      "description": "Vue partagée entre un visuel et son édition : split (les deux), edit (édition seule) ou visual (visuel seul, pleine hauteur), lue dans mode-from. Indépendant du plein écran du navigateur (sonic-fullscreen). Enfants placés par slot : visual (canvas, vidéo, shader en position absolute, inset 0), title, tools (barre de commandes, gardée dans les trois modes), head (outils d'édition, collés en haut avec le visuel), sans slot : l'édition qui défile. En visual, titre et outils s'effacent après idle-ms sans geste et reviennent à l'appui ou au clavier (ils restent tant qu'un sonic-pop y est ouvert) ; un changement de flash-from remontre le titre seul pendant flash-ms. En edit, le visuel reste monté à sa taille, caché (enregistrement et diffusion continuent). État <id>State {mode, idle}.",
+      "props": {
+        "mode": {
+          "type": "string",
+          "values": [
+            "split",
+            "edit",
+            "visual"
+          ],
+          "description": "mode de départ (défaut split), et repli si mode-from est vide"
+        },
+        "mode-from": {
+          "type": "string",
+          "description": "chemin DP du mode, ex. pref.vue écrit par des sonic-button radio"
+        },
+        "idle-ms": {
+          "type": "number",
+          "description": "repos avant effacement, en ms (défaut 3500, 0 : jamais)"
+        },
+        "flash-from": {
+          "type": "string",
+          "description": "chemin DP dont chaque changement remontre le titre, ex. titre.nom"
+        },
+        "flash-ms": {
+          "type": "number",
+          "description": "durée du titre remontré, en ms (défaut 5000)"
+        },
+        "out-data-provider": {
+          "type": "string",
+          "description": "DP d'état (défaut <id>State)"
+        }
+      }
+    },
+    {
       "name": "sonic-css-vars",
       "description": "Thème de l'artefact : applique à ses enfants des variables --sc-* lues dans le DP source, par héritage CSS (display: contents). Pour un thème sombre / clair / perso choisi dans des réglages. Seuls les noms --sc-* et des valeurs de couleur (#hex, rgb, hsl, nom, var(--sc-*), color-mix(in srgb, …)) sont appliqués, ainsi que les arrondis (--sc-rounded, --sc-rounded-md, --sc-btn-rounded, --sc-toast-rounded… : 0, px, rem, em, %), jamais de style libre ni d'URL. global : aussi sur le sonic-theme de la page, pour les toasts affichés hors de l'artefact.",
       "props": {

@@ -293,3 +293,30 @@ $action.type = "matrix:cell"
 - `jack-id` vide : la prise garde sa place sans s'afficher (alignement dans une liste).
 - La page ne défile pas depuis une prise (`touch-action: none` sur elle seule) ; près des bords, défilement automatique.
 - Événements `sonic-plug` / `sonic-unplug` avec le même contenu.
+
+## sonic-split-view — visuel et édition : les deux, ou l'un seul
+
+```html
+<sonic-split-view id="vue" mode-from="pref.vue" flash-from="titre.nom">
+  <sonic-shader slot="visual" style="position:absolute;inset:0"></sonic-shader>
+  <h1 slot="title" style="position:absolute;left:14px;bottom:60px"><sonic-value dataProvider="titre" key="nom"></sonic-value></h1>
+  <div slot="tools" style="display:flex;gap:6px;padding:8px">
+    <sonic-pop>
+      <sonic-button size="sm">Vue</sonic-button>
+      <div slot="content" formDataProvider="pref">
+        <sonic-button radio name="vue" value="split">Les deux</sonic-button>
+        <sonic-button radio name="vue" value="edit">Édition</sonic-button>
+        <sonic-button radio name="vue" value="visual">Visuel</sonic-button>
+      </div>
+    </sonic-pop>
+  </div>
+  <div slot="head">outils d'édition</div>
+  <div>édition</div>
+</sonic-split-view>
+```
+
+- Le mode est distinct du plein écran : `sonic-fullscreen` (sans `target`, donc toute la page) s'ajoute dans les trois.
+- `visual` : titre et outils s'effacent après `idle-ms` et reviennent à l'appui ; ils restent tant qu'un `sonic-pop` y est ouvert. Un changement de `flash-from` remontre le titre seul pendant `flash-ms`.
+- `edit` : le visuel reste monté, à sa taille, caché. Rien n'est recréé d'un mode à l'autre.
+- Retour de `visual` : la position de défilement de l'édition est rendue.
+- Hauteur du visuel partagé : `--split-height` ; empilement : `--split-z`.
