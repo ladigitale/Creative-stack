@@ -39,3 +39,25 @@ export function lifeOf(m: RackModule, tuned: ReadonlySet<string>): number[] | un
   });
   return h.some(Boolean) ? h : undefined;
 }
+
+const seed = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7);
+const STRUCK = new Set(["ad", "adsr", "touch", "play"]);
+
+/**
+ * Main : les enveloppes, TOUCH et JOUÉ qu'une même frappe déclenche partagent la même force et la même durée, note par note.
+ * [graine de la frappe, part de l'enveloppe qui suit la force] ; seulement pour les notes tenues par un module NOTE, donc jamais la batterie.
+ */
+export function handOf(m: RackModule, modules: ReadonlyMap<string, RackModule>, cables: readonly CableLink[]): [number, number] | undefined {
+  if (!STRUCK.has(m.def.type)) return undefined;
+  let from = cables.find((c) => c.to === `${m.id}.trig` || c.to === `${m.id}.gate`)?.from;
+  // un accord égrené : la frappe passe par un petit retard
+  for (let k = 0; k < 4 && from && modules.get(nodeOf(from))?.def.type === "tdel"; k++) {
+    const id: string = nodeOf(from);
+    from = cables.find((c) => nodeOf(c.to) === id)?.from;
+  }
+  if (!from || modules.get(nodeOf(from))?.def.type !== "note") return undefined;
+  const goals = cables.filter((c) => nodeOf(c.from) === m.id).map((c) => modules.get(nodeOf(c.to))?.def);
+  const opens = goals.some((d) => d?.family === "flt");
+  // une enveloppe qui n'ouvre que le filtre suit franchement la force ; celle du volume, un peu
+  return [seed(from), opens ? (goals.every((d) => d?.family === "flt") ? 0.55 : 0.3) : 0.2];
+}

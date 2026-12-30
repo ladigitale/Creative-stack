@@ -480,6 +480,24 @@ function hi(m, k, v) {
   return m.g[k];
 }
 const pulse = (sr) => (sr * 0.002) | 0;
+/**
+ * Une note de la main : [graine, part, compte, force, durée, tenue (part du temps jusqu'à la suivante)]. Un motif de 8 notes qui revient, retouché toutes les 32,
+ * plus une part toujours neuve ; la première note du motif est appuyée, une note forte est aussi un peu plus longue.
+ */
+function strike(h) {
+  const n = h[2]++;
+  const luck = (k) => frac(Math.sin((h[0] + k) * 12.9898) * 43758.5453);
+  const at = n % 8;
+  const motif = Math.floor(n / 32) * (luck(at + 71) < 0.3 ? 1 : 0);
+  const own = luck(at * 3.1 + motif * 17.3);
+  const fresh = luck(200 + n * 1.37);
+  h[3] = clamp(0.36 + 0.42 * own + 0.18 * fresh + (at ? 0 : 0.12), 0.2, 1);
+  const x = fresh < 0.2 ? luck(400 + n * 2.11) : luck(at * 5.7 + 33 + motif * 9.1);
+  const fine = (0.88 + 0.24 * fresh) * (0.8 + 0.32 * h[3]);
+  h[4] = (x < 0.34 ? 0.35 : x < 0.72 ? 0.75 : 1.4) * fine;
+  h[5] = (x < 0.34 ? 0.2 : x < 0.72 ? 0.5 : 1) * fine;
+  return h[3];
+}
 /** Extinction des instruments accordés du module JOUÉ, en secondes, par rang. */
 const RING = { 12: 0.17, 13: 0.32, 14: 0.4, 15: 0.8, 16: 0.45, 17: 0.3 };
 /** 2^x mémorisé tant que x ne bouge pas. */
@@ -844,9 +862,23 @@ const MODULAR = {
     o[0] = q[0];
   },
   adsr(m, i, q, o, sr) {
-    const g = hi(m, 0, i[0]);
-    if (g && !m.a) m.b = 1;
+    let g = hi(m, 0, i[0]);
+    if (g && !m.a) {
+      m.b = 1;
+      if (m.hand) {
+        strike(m.hand);
+        // piquée, posée ou liée : une part de l'écart avec la note d'avant ; un son qui monte lentement garde sa longueur
+        const hold = q[0] > 0.08 ? 0.65 + 0.4 * m.hand[5] : m.hand[5];
+        m.w = m.n > 0 ? clamp(m.n * hold, sr * 0.05, sr * 6) : 0;
+        m.n = 0;
+      }
+    }
     m.a = g;
+    if (m.hand) {
+      m.n++;
+      // tenue au-delà de la porte, une seconde et demie au plus : après un silence, rien ne s'éternise
+      if (m.w > 0) g = m.n < m.w && (g || m.n < sr * 1.5) ? 1 : 0;
+    }
     if (!g) m.e += (0 - m.e) * coef(m, 2, q[3] / 4, sr);
     else if (m.b) {
       m.e += (1.25 - m.e) * coef(m, 0, q[0] / 1.6, sr);
@@ -856,11 +888,14 @@ const MODULAR = {
       }
     } else m.e += (q[2] - m.e) * coef(m, 1, q[1] / 4, sr);
     if (m.e < 1e-6) m.e = 0;
-    o[0] = m.e;
-    o[1] = 1 - m.e;
+    o[0] = m.hand ? m.e * (1 - m.hand[1] * (1 - m.hand[3])) : m.e;
+    o[1] = 1 - o[0];
   },
   ad(m, i, q, o, sr) {
-    if (up(m, 0, i[0])) m.b = 1;
+    if (up(m, 0, i[0])) {
+      m.b = 1;
+      if (m.hand) strike(m.hand);
+    }
     if (m.b === 1) {
       m.e += (1.25 - m.e) * coef(m, 0, q[0] / 1.6, sr);
       if (m.e >= 1) {
@@ -868,13 +903,13 @@ const MODULAR = {
         m.b = 2;
       }
     } else if (m.b === 2) {
-      m.e -= m.e * coef(m, 1, q[1] / 5, sr);
+      m.e -= m.e * coef(m, 1, m.hand ? (q[1] * m.hand[4]) / 5 : q[1] / 5, sr);
       if (m.e < 0.004) {
         m.b = 0;
         m.n = pulse(sr);
       }
     } else m.e -= m.e * coef(m, 2, 0.002, sr);
-    o[0] = m.e;
+    o[0] = m.hand ? m.e * (1 - m.hand[1] * (1 - m.hand[3])) : m.e;
     o[1] = m.n > 0 ? (m.n--, 1) : 0;
   },
   slew(m, i, q, o, sr) {
@@ -1253,7 +1288,7 @@ const MODULAR = {
       const x = 1 - m.n / l[6];
       const arc = x < l[7] ? x / l[7] : (1 - x) / (1 - l[7] + 1e-6);
       const soft = Math.random() < 0.14 ? 0.4 : 0;
-      const v = clamp(0.3 + 0.6 * arc + (Math.random() - 0.5) * 0.35 - soft, 0.05, 1);
+      const v = m.hand ? strike(m.hand) : clamp(0.3 + 0.6 * arc + (Math.random() - 0.5) * 0.35 - soft, 0.05, 1);
       l[0] = 1 - q[0] * (1 - v);
       l[2] = 1 - Math.exp(-1 / (sr * (0.0004 + 0.006 * (1 - l[0]))));
       l[3] = 1.25;
@@ -1601,12 +1636,14 @@ const MODULAR = {
     // attente, écart de hauteur, force, éclat, deux pôles, réglage du filtre, prochain réglage
     const g = m.l || (m.l = [0, 0, 0, 0, 0, 0, 0, 0]);
     // rien ne tient : chaque instrument accordé s'éteint de lui-même, au plus tard à son rythme (basse, guitare, claviers, vibraphone, saxophone)
-    const fall = RING[q[0]] || 9;
+    // une note forte sonne plus longtemps, et chacune a sa durée
+    const fall = RING[q[0]] ? RING[q[0]] * (m.hand ? m.hand[4] * (0.55 + 0.6 * g[2]) : 1) : 9;
     // la hauteur arrive parfois un bloc après la frappe : une note accordée l'attend 3 ms
     if (up(m, 0, i[0])) g[0] = m.c & 2 ? BLOCK + 1 : 1;
     if (g[0] > 0 && --g[0] === 0) {
       const free = (Math.random() - 0.5) * q[4];
-      const force = clamp((m.c & 4 ? i[2] * (0.4 + 0.6 * q[3]) : q[3]) + free * 0.5, 0.05, 1);
+      if (m.hand && !(m.c & 4)) strike(m.hand);
+      const force = clamp((m.c & 4 ? i[2] * (0.4 + 0.6 * q[3]) : m.hand ? q[3] + (m.hand[3] - 0.6) * 0.8 : q[3]) + free * 0.5, 0.05, 1);
       const pitch = m.c & 2 ? i[1] + q[1] / 12 : null;
       let best = 1e9;
       let k = 0;
@@ -1649,7 +1686,7 @@ const MODULAR = {
     if (--g[7] <= 0) {
       g[7] = 16;
       if (fall < 9) g[3] *= 1 - Math.min(0.5, 16 / (sr * fall * 1.5));
-      g[6] = 1 - Math.exp((-TAU * Math.min(sr * 0.4, q[6] * (0.45 + 0.55 * g[2]) * (0.25 + 0.75 * g[3]))) / sr);
+      g[6] = 1 - Math.exp((-TAU * Math.min(sr * 0.4, q[6] * (0.3 + 0.75 * Math.pow(g[2], 1.3)) * (0.25 + 0.75 * g[3]))) / sr);
     }
     g[4] += (x / Math.pow(push, 0.7) - g[4]) * g[6];
     g[5] += (g[4] - g[5]) * g[6];
@@ -2791,6 +2828,9 @@ class CsModular extends AudioWorkletProcessor {
       m.v = s.v || 0;
       // petites variations : cible de chaque réglage, puis son écart du moment
       m.h = s.h || null;
+      // main : graine de la frappe et part de la force ; le compte des notes recommence avec le morceau
+      if (!keep || !m.hand || !s.s || m.hand[0] !== s.s[0]) m.hand = s.s ? [s.s[0], s.s[1], 0, 1, 1, 0.5] : null;
+      else m.hand[1] = s.s[1];
       if (!keep) m.seed = [...(this.take + s.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) * 0.61;
       if (!m.h) m.fine = null;
       else {
