@@ -111,3 +111,25 @@ describe("platine", () => {
     expect(run(p, 800).rms).toBeGreaterThan(0.05);
   });
 });
+
+describe("scratch : la main libre", () => {
+  const SR = 48000;
+  it("enchaîne des gestes variés, lents et vifs, avec des silences", () => {
+    const proc = boot();
+    const data = Float32Array.from({ length: SR * 4 }, (_, i) => 0.5 * Math.sin((2 * Math.PI * 400 * i) / SR));
+    proc.receive({ k: "bank", key: 0, data, cuts: new Float32Array([0]) });
+    proc.receive(toGraph(readRack({ modules: [{ id: "c", type: "clock", p: { bpm: 100 } }, { id: "s", type: "scrat", p: { kind: 0, n: 0, pos: 0.3, wide: 0.4, hand: 1 } }, { id: "o", type: "out" }], cables: [{ from: "c.o116", to: "s.tick" }, { from: "s.oout", to: "o.l" }] })));
+    const speed: number[] = [];
+    let was = 0;
+    for (let n = 0; n < (SR * 40) / 128; n++) {
+      proc.process([[]], [[new Float32Array(128), new Float32Array(128)]]);
+      const d = (proc.byId.get("s") as unknown as { d: number }).d;
+      speed.push(Math.abs(d - was) / 128);
+      was = d;
+    }
+    const share = (f: (v: number) => boolean) => speed.filter(f).length / speed.length;
+    expect(share((v) => v < 0.05)).toBeGreaterThan(0.05);
+    expect(share((v) => v >= 0.05 && v < 0.6)).toBeGreaterThan(0.12);
+    expect(share((v) => v > 1.2)).toBeGreaterThan(0.05);
+  });
+});

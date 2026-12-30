@@ -1,6 +1,6 @@
 import { LIB, LIB_KINDS } from "./image-lib";
 import { SHEET, SIGNS, WORDS, WORD_FONTS, type WordFonts, drawSheet } from "./signs";
-import { NEWS_COUNT, newsFrame, type Photo } from "./news";
+import { ART_COUNT, artFrame, type Photo } from "./art";
 import { paletteTones } from "./palettes";
 import { DOT, GRAINS, PARTS, dotShader, stepShader } from "./image-parts";
 
@@ -235,7 +235,7 @@ export class ImageRack {
   private black: WebGLTexture;
   private wave: WebGLTexture;
   private sheets = new Map<string, WebGLTexture>();
-  /** Photos du module ACTU : textures par numéro, et ce que montre chaque module. */
+  /** Tableaux du module ART : textures par numéro, et ce que montre chaque module. */
   private photos = new Map<number, { tex: WebGLTexture | null; photo: Photo | null }>();
   private seen = new Map<string, number>();
   private gone = false;
@@ -500,8 +500,8 @@ export class ImageRack {
         this.bind(pr, "tS", 3, memo);
         if (n.type === "iwave") this.scope(pr, trace(n.id));
         if (n.type in SHEETS) this.bind(pr, "W", 4, this.sheet(n.type, wrap(s.at + Math.round(n.k[0] ?? 0), SHEETS[n.type]), n.type === "iword" ? Math.round(n.k[1] ?? 0) : 0));
-        const news = n.type === "iactu" ? this.news(n.id, wrap(s.at + Math.round(n.k[0] ?? 1) - 1, NEWS_COUNT)) : null;
-        if (n.type === "iactu") this.bind(pr, "W", 4, news ?? this.black);
+        const art = n.type === "iactu" ? this.art(n.id, wrap(s.at + Math.round(n.k[0] ?? 1) - 1, ART_COUNT)) : null;
+        if (n.type === "iactu") this.bind(pr, "W", 4, art ?? this.black);
         const loc = pr.loc!;
         gl.uniform1fv(loc.k, Float32Array.from({ length: 4 }, (_, j) => n.k[j] ?? 0));
         gl.uniform1fv(loc.c, s.cv);
@@ -509,7 +509,7 @@ export class ImageRack {
         gl.uniform1f(loc.tm, this.clock);
         gl.uniform1f(loc.ph, n.type in SHEETS ? wrap(s.at + Math.round(n.k[0] ?? 0), SHEETS[n.type]) : s.phase);
         gl.uniform1f(loc.fr, Math.min(6, Math.max(1, dt * 60)));
-        gl.uniform1i(loc.mask, n.mask | more | (news ? 1024 : 0));
+        gl.uniform1i(loc.mask, n.mask | more | (art ? 1024 : 0));
         gl.uniform2f(loc.px, tw, th);
         gl.uniform1f(loc.zm, this.field(n));
         const pal = n.type === "screen" ? paletteTones(n.k[0]) : null;
@@ -612,8 +612,8 @@ export class ImageRack {
     return tex;
   }
 
-  /** Photo d'un numéro ; tant qu'elle arrive, le module garde celle qu'il montrait. */
-  private news(id: string, at: number): WebGLTexture | null {
+  /** Tableau d'un numéro ; tant qu'il arrive, le module garde celui qu'il montrait. */
+  private art(id: string, at: number): WebGLTexture | null {
     const gl = this.gl;
     let slot = this.photos.get(at);
     if (slot) {
@@ -622,7 +622,7 @@ export class ImageRack {
     } else {
       const mine: { tex: WebGLTexture | null; photo: Photo | null } = { tex: null, photo: null };
       this.photos.set(at, (slot = mine));
-      void newsFrame(at).then((f) => {
+      void artFrame(at).then((f) => {
         if (this.gone || this.photos.get(at) !== mine) return;
         if (!f) {
           // pas de photo : nouvel essai dans une minute

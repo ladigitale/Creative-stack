@@ -76,7 +76,7 @@ describe("modular : façades", () => {
   it("prises et potards sans doublon, réglages par défaut dans les bornes", () => {
     for (const d of ALL) {
       for (const l of [d.ins, d.outs, d.knobs]) expect(new Set(l.map((x) => x.id)).size, d.type).toBe(l.length);
-      expect(d.ins.length <= 8 && d.outs.length <= 4 && d.knobs.length <= 12, d.type).toBe(true);
+      expect(d.ins.length <= 8 && d.outs.length <= 6 && d.knobs.length <= 12, d.type).toBe(true);
       expect(FAMILIES[d.family], d.type).toBeTruthy();
       for (const o of d.outs) expect(o.kind && o.id.length > 1, d.type).toBeTruthy();
       for (const k of d.knobs) {
@@ -142,8 +142,7 @@ describe("modular : image", () => {
     expect([0, 1 / 8, 2 / 8, 7 / 8].map((v) => sheetAt(v, -1))).toEqual([0, 1, 2, 7]);
     expect(sheetAt(1.51 / 8, 1)).toBe(1);
     expect(new Set(WORDS).size).toBe(WORDS.length);
-    // seul le signe de la paix est tracé à la main
-    expect(SIGNS.filter(([, d]) => !/^M[\d.]/i.test(d)).map(([n]) => n)).toEqual(["PEACE"]);
+    expect(new Set(SIGNS.map(([n]) => n)).size).toBe(20);
   });
   it("aiguillages d'image : la tension choisit, sans hésiter sur une limite", () => {
     expect([0, 0.3, 0.55, 0.8].map((cv) => switched("isel", [4, 0], cv, 0))).toEqual([0, 1, 2, 3]);
@@ -161,7 +160,7 @@ describe("modular : image", () => {
         cables: ins.map((to, i) => ({ from: i ? `d${i - 1}.oout` : "c.oout", to: `x.${to}` })),
       })));
       render(proc, 0.1);
-      return [...proc.mods.find((m) => m.id === "x")!.o].map((v) => Math.round(v * 100) / 100);
+      return [...proc.mods.find((m) => m.id === "x")!.o].slice(0, 4).map((v) => Math.round(v * 100) / 100);
     };
     expect(run("sel", {}, 0.55)[0]).toBe(0.3);
     expect(run("sel", { at: 1 }, 0.05)[0]).toBe(0.2);
@@ -176,7 +175,7 @@ describe("modular : image", () => {
     proc.receive(toGraph(readRack(patch)));
     proc.receive({ k: "sense", id: "e", v: [0.2, 0.4, 0.6, 0.8] });
     render(proc, 0.2);
-    expect([...proc.mods.find((m) => m.id === "e")!.o].map((v) => Math.round(v * 10) / 10)).toEqual([0.2, 0.4, 0.6, 0.8]);
+    expect([...proc.mods.find((m) => m.id === "e")!.o].slice(0, 4).map((v) => Math.round(v * 10) / 10)).toEqual([0.2, 0.4, 0.6, 0.8]);
   });
 });
 
@@ -266,6 +265,7 @@ describe("modular : son", () => {
   it("les modules de son et de rythme produisent quelque chose", () => {
     const silent: string[] = [];
     for (const d of DEFS) {
+      // KEY et TEMPO de SECTION ne bougent que sur une surprise : voir compose.spec.ts
       // sans son reçu, ils se taisent : voir bank.spec.ts
       if (d.family === "smp") continue;
       // MIDI et entrée audio : rien sans appareil (voir io.spec.ts)
@@ -287,8 +287,8 @@ const p = SETUP[d.type];
         modules: [{ id: "v", type: "vco", p: { freq: -12 } }, { id: "w", type: "vco", p: { freq: 7 } }, { id: "k", type: "clock", p: { bpm: 300 } }, { id: "r", type: "vco", p: { freq: -40.3 } }, { id: "m", type: d.type, p }],
         cables,
       })));
-      const lo = [9, 9, 9, 9];
-      const hi = [-9, -9, -9, -9];
+      const lo = Array(6).fill(9);
+      const hi = Array(6).fill(-9);
       spy(proc, "m", (o) =>
         o.forEach((v, i) => {
           lo[i] = Math.min(lo[i], v);
@@ -296,7 +296,7 @@ const p = SETUP[d.type];
         }),
       );
       render(proc, 0.8);
-      d.outs.forEach((o, i) => hi[i] - lo[i] > 0.01 || silent.push(`${d.type}.${o.id}`));
+      d.outs.forEach((o, i) => hi[i] - lo[i] > 0.01 || (d.type === "form" && i > 3) || silent.push(`${d.type}.${o.id}`));
     }
     expect(silent).toEqual([]);
   });

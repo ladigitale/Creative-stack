@@ -294,6 +294,14 @@ $action.type = "matrix:cell"
 - La page ne défile pas depuis une prise (`touch-action: none` sur elle seule) ; près des bords, défilement automatique.
 - Événements `sonic-plug` / `sonic-unplug` avec le même contenu.
 
+## sonic-page-title — le titre de l'onglet suit une valeur
+
+```html
+<sonic-page-title from="titre.nom" name="Oleg Tintamarre"></sonic-page-title>
+```
+
+« Bossa · filtre — Oleg Tintamarre ». Une seule fois par page ; l'ancien titre revient au retrait.
+
 ## sonic-split-view — visuel et édition : les deux, ou l'un seul
 
 ```html

@@ -22,7 +22,7 @@ export type ModularState = {
   playing: boolean;
   /** Sons chargés pour ce patch (modules SAMPLE, GRAINS SON, SCRATCH) : à citer. */
   samples: { title: string; by: string; url: string }[];
-  /** Photos montrées par le module ACTU : auteur et licence à citer. */
+  /** Tableaux montrés par le module ART : auteur et licence à citer. */
   photos: { title: string; by: string; license: string; url: string }[];
   /** Sons encore en route. */
   loading: number;
