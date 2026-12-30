@@ -64,7 +64,8 @@ export class SonicModularRack extends LitElement {
     /* sur le cadran le doigt tourne, sur le nom il fait défiler */
     .knob svg { width: 100%; height: 28px; display: block; touch-action: none; }
     .knob span { font-size: calc(9px * var(--sonic-text-scale, 1)); line-height: 13px; white-space: nowrap; }
-    .knob.turning span { font-weight: 700; font-size: calc(11px * var(--sonic-text-scale, 1)); color: var(--sc-primary, #ff7a45); background: var(--sc-base, #111); padding: 0 3px; border-radius: 3px; z-index: 5; position: relative; }
+    .knob span.nom { max-width: 100%; overflow: hidden; text-overflow: ellipsis; }
+    .knob.turning span { max-width: none; font-weight: 700; font-size: calc(11px * var(--sonic-text-scale, 1)); color: var(--sc-primary, #ff7a45); background: var(--sc-base, #111); padding: 0 3px; border-radius: 3px; z-index: 5; position: relative; }
     .knob.held .cap { stroke: var(--sc-primary, #ff7a45); stroke-width: 2; }
     .knob.mine { background: color-mix(in srgb, var(--sc-primary, #ff7a45) 26%, transparent); border-radius: 4px; }
     .picking .knob { cursor: pointer; }
@@ -448,7 +449,7 @@ export class SonicModularRack extends LitElement {
     return html`<div class=${`knob${held ? " turning" : ""}${manual ? " held" : ""}${by && by.x.id === this.source?.focused ? " mine" : ""}`} role="slider" tabindex="0" title=${`${this.tr(k.label)} : ${text}${manual ? ` · macro ${by.x.id}` : ""}`}
       aria-label=${`${this.tr(m.def.name)} ${this.tr(k.label)}`} aria-valuemin=${k.min} aria-valuemax=${k.max} aria-valuenow=${v} aria-valuetext=${text}
       @pointerdown=${(e: PointerEvent) => this.press(e, m, i)} @dblclick=${() => this.step(m, i, k.def)} @keydown=${(e: KeyboardEvent) => this.onKey(e, m, i)}
-    >${svg`<svg viewBox="0 0 32 32" aria-hidden="true"><path class="track" d=${arc(-2.356, 2.356)}></path><path class="arc" d=${arc(zero, a)}></path><circle class="cap" cx="16" cy="16" r="9.5"></circle><path class="hand" d=${`M${pt(a, 3)}L${pt(a, 9)}`}></path></svg>`}<span>${held || k.names ? text : this.tr(k.label)}</span></div>`;
+    >${svg`<svg viewBox="0 0 32 32" aria-hidden="true"><path class="track" d=${arc(-2.356, 2.356)}></path><path class="arc" d=${arc(zero, a)}></path><circle class="cap" cx="16" cy="16" r="9.5"></circle><path class="hand" d=${`M${pt(a, 3)}L${pt(a, 9)}`}></path></svg>`}<span class=${k.names && !held ? "nom" : ""}>${held || k.names ? text : this.tr(k.label)}</span></div>`;
   }
 
   private face(m: RackModule) {

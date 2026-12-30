@@ -52,7 +52,9 @@ describe("JOUÉ : instruments enregistrés", () => {
   });
 
   it("sans note, la prise se joue telle quelle", () => {
-    expect([220, 440].some((f) => Math.abs(hertz(run(0, false)) - f) < 6)).toBe(true);
+    // la prise est tirée au hasard : une seule mesure pour les deux comparaisons
+    const f = hertz(run(0, false));
+    expect([220, 440].some((g) => Math.abs(f - g) < 6)).toBe(true);
   });
 
   it("chaque instrument a ses prises, dans l'ordre et sans chevauchement", () => {
