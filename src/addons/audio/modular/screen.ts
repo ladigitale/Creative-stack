@@ -53,11 +53,14 @@ export class SonicModularScreen extends LitElement {
   private raf = 0;
   private last = 0;
   private count = 0;
-  /** Téléphone ou tablette : cadence et définition retenues, pour durer sans chauffer. */
+  /** Téléphone ou tablette : écran très dense, définition retenue. */
   private readonly touch = globalThis.matchMedia?.("(pointer: coarse)").matches ?? false;
-  private readonly best = this.touch ? 0.7 : 1;
-  private slow = this.touch ? 33 : 16;
-  private scale = 0.7;
+  private readonly best = this.touch ? 0.8 : 1;
+  private slow = 16;
+  /** Définition des calques ; celle de l'écran ne suit qu'en dernier recours (voir `frame`). */
+  private scale = this.touch ? 0.5 : 0.7;
+  /** Même au plus léger, l'appareil ne tient pas 60 images par seconde : 30 régulières valent mieux que 40 en dents de scie. */
+  private calmUntil = 0;
   /** Définition qui a déjà fait ramer : on n'y remonte pas avant un moment. */
   private limit = { scale: 2, until: 0 };
   private size = 0;
@@ -141,12 +144,12 @@ export class SonicModularScreen extends LitElement {
     this.toggleAttribute("held", !!this.held);
     this.count = 0;
     this.slow = 16;
-    if (this.held && this.images) this.fit(this.images, this.held.width, this.held.height, framing(this.held.width, this.held.height, 0.5));
+    if (this.held && this.images) this.fit(this.images, this.held.width, this.held.height, 1, framing(this.held.width, this.held.height, 0.5));
   }
 
-  private fit(images: ImageRack, W: number, H: number, back: number): void {
+  private fit(images: ImageRack, W: number, H: number, inner: number, back: number): void {
     images.framing = back;
-    images.resize(W, H);
+    images.resize(W, H, inner);
     const canvas = images.canvas;
     if (canvas.width !== W || canvas.height !== H) {
       canvas.width = W;
@@ -189,8 +192,9 @@ export class SonicModularScreen extends LitElement {
     const w = this.clientWidth;
     const h = this.clientHeight;
     if (!engine || !w || !h || !this.boot()) return;
-    // 60 images par seconde au plus, 30 sur un téléphone ou une tablette : régulier, et l'appareil ne chauffe pas
-    if (now - this.last < (this.touch ? 30 : 12)) return;
+    // 60 images par seconde au plus, même sur un écran plus rapide
+    const calm = now < this.calmUntil && !this.held;
+    if (now - this.last < (calm ? 30 : 12)) return;
     const images = this.images!;
     const gap = Math.min(200, now - this.last);
     this.last = now;
@@ -200,14 +204,17 @@ export class SonicModularScreen extends LitElement {
       this.size = h;
       this.limit.scale = 2;
     }
-    // définition : baisse sous ~40 images par seconde (25 sur écran tactile), remonte par paliers quand il reste de la marge
+    // définition des calques : baisse sous ~48 images par seconde, remonte par paliers quand il reste de la marge
     if (this.held) this.count = 0;
-    else if (++this.count > 60 && this.slow > (this.touch ? 40 : 25) && this.scale > 0.3) {
+    else if (++this.count > 50 && this.slow > (calm ? 40 : 21) && this.scale > 0.3) {
       this.limit = { scale: this.scale, until: now + 60000 };
       this.scale = Math.max(0.3, this.scale * 0.8);
       this.count = 0;
-      this.slow = this.touch ? 33 : 16;
-    } else if (this.count > 120 && this.slow < (this.touch ? 36 : 20) && this.scale < this.best) {
+      this.slow = 16;
+    } else if (this.count > 90 && !calm && this.slow > 23 && this.scale <= 0.3) {
+      this.calmUntil = now + 60000;
+      this.count = 0;
+    } else if (this.count > 120 && this.slow < 18.5 && this.scale < this.best) {
       const up = Math.min(this.best, this.scale * 1.2);
       if (up < this.limit.scale || now > this.limit.until) {
         this.scale = up;
@@ -218,10 +225,12 @@ export class SonicModularScreen extends LitElement {
       this.told = true;
       set(`${this.id}State`, { slow: true });
     }
-    const max = Math.min(this.maxSize, h * Math.min(2, devicePixelRatio || 1)) * this.scale;
+    // l'écran garde sa définition (et sa toile) ; seuls les calques s'allègent, sauf au plus bas
+    const sharp = this.scale > 0.4 ? 1 : 0.75;
+    const max = Math.min(this.maxSize, h * Math.min(2, devicePixelRatio || 1)) * this.best * sharp;
     const H = this.held?.height ?? Math.max(90, Math.round(Math.min(max, (2560 * h) / w) / 2) * 2);
     const W = this.held?.width ?? Math.round((H * w) / h / 2) * 2;
-    this.fit(images, W, H, this.held ? framing(W, H, 0.5) : framing(w, h, h / (globalThis.innerHeight || h)));
+    this.fit(images, W, H, this.held ? 1 : Math.min(1, this.scale / this.best / sharp), this.held ? framing(W, H, 0.5) : framing(w, h, h / (globalThis.innerHeight || h)));
     this.read(engine);
     if (this.coming && (images.ready(this.coming) || now - this.since > PATIENCE)) {
       this.nodes = this.coming;
@@ -239,7 +248,7 @@ export class SonicModularScreen extends LitElement {
     for (const n of this.nodes) n.k = engine.knobs(n.id) ?? n.k;
     images.render(this.nodes, this.patch!.playing ? gap / 1000 : 0, (id) => engine.trace(id));
     if (this.count % 2 === 0) for (const n of this.nodes) if (n.type === "luma") engine.sense(n.id, images.measure(n.id));
-    if (this.count % 2 === 1) this.thumbs(engine, images, W, H);
+    if (this.count % 6 === 1) this.thumbs(engine, images, W, H);
     images.show(this.nodes.find((n) => n.type === "screen")?.id ?? null, 0, 0, W, H);
     if (images.error && !this.error) {
       this.error = images.error;
