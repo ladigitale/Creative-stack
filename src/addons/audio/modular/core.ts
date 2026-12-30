@@ -1,20 +1,24 @@
 /** Logique pure du rack modulaire : lecture du patch, graphe envoyé au processeur, rangement des façades. */
 import { nodeOf, readLinks, type CableLink } from "../../interactive";
 import { readMacros, wire, type Macro, type MacroTarget } from "./macro";
+import { lifeOf, pitched } from "./life";
 import { DEF, MAX_IMAGES, MAX_MODULES, type ModuleDef } from "./defs";
 
 /** `p` réglages entendus, `base` réglages propres (sans macro), `by` macro qui tient chaque potard. */
 export type RackModule = { id: string; def: ModuleDef; p: number[]; base: number[]; by: ({ x: Macro; t: MacroTarget } | undefined)[] };
 /** Horloge MIDI suivie par les modules CLOCK, et appareils choisis (noms, `all` ou `first` ; micro : identifiant). */
 export type RackPorts = { sync: boolean; in: string; out: string; mic: string };
-export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolean; selected: string; macros: Macro[]; ports: RackPorts; take: string };
+export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolean; selected: string; macros: Macro[]; ports: RackPorts; take: string;
+  /** Petites variations de tous les réglages : vide, aucune ; sinon le module dont la première sortie dit l'intensité du morceau (ou `on`). */
+  life: string };
 export type Graph = {
   k: "graph";
-  mods: { id: string; t: string; p: number[]; v: number }[];
+  mods: { id: string; t: string; p: number[]; v: number; h?: number[] }[];
   /** [module source, sortie, module cible, entrée] */
   cab: [string, number, string, number][];
   /** Prise : quand elle change, aucun module ne garde sa mémoire. */
   take: string;
+  life: string;
 };
 
 const ID = /^[a-z0-9_-]{1,24}$/i;
@@ -22,6 +26,7 @@ const ID = /^[a-z0-9_-]{1,24}$/i;
 /**
  * Patch lu dans un DataProvider : `{modules: [{id, type, p: {potard: valeur}}], cables: [{from: "id.sortie", to: "id.entrée"}], playing, selected}`.
  * `take` (texte ou nombre) : quand il change, tout repart de zéro (compteurs, échos), même les modules de même identifiant.
+ * `life` (true, ou l'identifiant d'un module) : tous les réglages continus bougent un tout petit peu, tout le temps, en suivant l'arc du morceau (voir life.ts).
  * Types, prises et potards inconnus ignorés ; valeurs bornées ; une entrée ne garde que son dernier câble.
  */
 export function readRack(v: unknown): Rack {
@@ -56,7 +61,7 @@ export function readRack(v: unknown): Rack {
   const io = (r.ports && typeof r.ports === "object" ? r.ports : {}) as Record<string, unknown>;
   const text = (x: unknown, or: string) => (typeof x === "string" && x ? x.slice(0, 200) : or);
   const ports = { sync: io.sync === true, in: text(io.in, "all"), out: text(io.out, "all"), mic: text(io.mic, "") };
-  return { ports, modules, macros, cables: [...last.values()], playing: r.playing !== false, selected: String(r.selected ?? ""), take: String(r.take ?? "") };
+  return { ports, modules, macros, cables: [...last.values()], playing: r.playing !== false, selected: String(r.selected ?? ""), take: String(r.take ?? ""), life: r.life === true ? "on" : typeof r.life === "string" ? r.life.slice(0, 24) : "" };
 }
 
 const part = (jack: string) => jack.slice(nodeOf(jack).length + 1);
@@ -84,13 +89,16 @@ export function toGraph(rack: Rack): Graph {
       const b = byId.get(nodeOf(c.to))!;
       return [a.id, indexOut(a, c.from), b.id, indexIn(b, c.to) - b.def.ins.filter((j) => j.kind === "image").length];
     });
+  const tuned = rack.life ? pitched(rack.modules, rack.cables) : new Set<string>();
   return {
     k: "graph",
     take: rack.take,
+    life: rack.life,
     // l'écran de façade montre la première sortie branchée ; un module d'image n'a ici que ses tensions
     mods: sorted.map((m) => ({
       id: m.id, t: m.def.image && m.def.type !== "luma" ? "img" : m.def.type, p: m.def.image ? [] : m.p,
       v: cab.filter((c) => c[0] === m.id).reduce((x, c) => Math.min(x, c[1]), 9) % 9,
+      h: rack.life ? lifeOf(m, tuned) : undefined,
     })),
     cab,
   };

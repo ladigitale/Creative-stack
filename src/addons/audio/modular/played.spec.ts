@@ -70,6 +70,13 @@ describe("JOUÉ : instruments enregistrés", () => {
     }
   });
 
+  it("une note accordée s'éteint d'elle-même, même si la prise tient", () => {
+    const x = run(0, true);
+    const loud = (a: number) => Math.max(...x.subarray(Math.round(a * SR), Math.round((a + 0.05) * SR)).map(Math.abs));
+    expect(loud(2.05)).toBeGreaterThan(0.1);
+    expect(loud(2.65) / loud(2.05)).toBeLessThan(0.08);
+  });
+
   it("retrouve le déclic, donc le décalage du décodeur", () => {
     const x = new Float32Array(SR);
     x[1234] = 0.9;
