@@ -480,6 +480,8 @@ function hi(m, k, v) {
   return m.g[k];
 }
 const pulse = (sr) => (sr * 0.002) | 0;
+/** Extinction des instruments accordés du module JOUÉ, en secondes, par rang. */
+const RING = { 12: 0.17, 13: 0.32, 14: 0.4, 15: 0.8, 16: 0.45, 17: 0.3 };
 /** 2^x mémorisé tant que x ne bouge pas. */
 function p2(m, k, x) {
   if (m.kx[k] !== x) {
@@ -1596,8 +1598,10 @@ const MODULAR = {
     const t = m.io.bank.get(900000 + q[0]);
     if (!t) return (o[0] = o[1] = 0);
     const z = t.cuts;
-    // attente, écart de hauteur, force
-    const g = m.l || (m.l = [0, 0, 0]);
+    // attente, écart de hauteur, force, éclat, deux pôles, réglage du filtre, prochain réglage
+    const g = m.l || (m.l = [0, 0, 0, 0, 0, 0, 0, 0]);
+    // rien ne tient : chaque instrument accordé s'éteint de lui-même, au plus tard à son rythme (basse, guitare, claviers, vibraphone, saxophone)
+    const fall = RING[q[0]] || 9;
     // la hauteur arrive parfois un bloc après la frappe : une note accordée l'attend 3 ms
     if (up(m, 0, i[0])) g[0] = m.c & 2 ? BLOCK + 1 : 1;
     if (g[0] > 0 && --g[0] === 0) {
@@ -1621,6 +1625,8 @@ const MODULAR = {
       g[1] = pitch === null ? (q[1] + free * 0.5) / 12 : q[1] / 12 - z[k + 2] + (free * 0.1) / 12;
       m.a = 0.25 + 0.75 * Math.pow(force, 1.4) / Math.pow(Math.max(0.4, z[k + 3]), 0.7);
       g[2] = force;
+      g[3] = 1;
+      g[7] = 0;
       m.ph = 0;
       m.b = 1;
       m.d = m.e;
@@ -1632,12 +1638,22 @@ const MODULAR = {
       y = (t.data[j] + (t.data[j + 1] - t.data[j]) * (x - j)) * m.a;
       // la hauteur suit le câble : une note liée ou glissée glisse vraiment
       m.ph += p2(m, 1, m.c & 2 ? i[1] + g[1] : g[1]);
-      if (q[2] < 5.9) m.a *= 1 - coef(m, 0, q[2] * 0.33, sr);
+      m.a *= 1 - coef(m, 0, Math.min(q[2] < 5.9 ? q[2] * 0.33 : 9, fall), sr);
     }
     // la note d'avant s'étouffe en 5 ms, comme sous la main
     m.d *= 1 - 200 / sr;
     m.e = y + m.d;
-    o[0] = m.e * q[5];
+    // saturation douce, puis un passe-bas qui se ferme avec la note : la corde perd d'abord ses aigus
+    const push = 1 + 4 * q[7];
+    const x = Math.tanh(m.e * push + 0.12 * q[7]) - Math.tanh(0.12 * q[7]);
+    if (--g[7] <= 0) {
+      g[7] = 16;
+      if (fall < 9) g[3] *= 1 - Math.min(0.5, 16 / (sr * fall * 1.5));
+      g[6] = 1 - Math.exp((-TAU * Math.min(sr * 0.4, q[6] * (0.45 + 0.55 * g[2]) * (0.25 + 0.75 * g[3]))) / sr);
+    }
+    g[4] += (x / Math.pow(push, 0.7) - g[4]) * g[6];
+    g[5] += (g[4] - g[5]) * g[6];
+    o[0] = g[5] * q[5];
     o[1] = g[2];
   },
   cloud(m, i, q, o, sr) {
@@ -1840,10 +1856,13 @@ const MODULAR = {
     o[1] = i[0] * (1 - q[2]) + R * 0.5 * q[2];
   },
   op(m, i, q, o, sr) {
-    m.ph += Math.min(0.45, (C4 * Math.round(q[0] * 2) * 0.5 * p2(m, 0, i[0])) / sr);
+    const f = C4 * Math.round(q[0] * 2) * 0.5 * p2(m, 0, i[0]);
+    m.ph += Math.min(0.45, f / sr);
     if (m.ph >= 1) m.ph -= 1;
     m.a = (m.a + o[0]) * 0.5;
-    o[0] = Math.sin(TAU * (m.ph + i[1] * Math.max(0, q[1] + i[2] * 2) + m.a * clamp(q[2] + i[3], 0, 1) * 0.25));
+    // plus la note est haute, moins on la module, comme sur les synthés FM : sinon l'aigu devient métallique
+    const soft = f > 330 ? Math.pow(330 / f, 0.6) : 1;
+    o[0] = Math.sin(TAU * (m.ph + i[1] * clamp(q[1] + i[2] * 2, 0, 1.4) * soft + m.a * clamp(q[2] + i[3], 0, 1) * 0.25 * soft));
   },
   harm(m, i, q, o, sr) {
     const f = C4 * p2(m, 0, i[0]);
@@ -2654,6 +2673,10 @@ class CsModular extends AudioWorkletProcessor {
     this.next = null;
     this.queue = [];
     this.dip = 1;
+    this.life = "";
+    this.beats = 0;
+    this.lit = 0;
+    this.arc = 0;
     this.io = { bank: new Map(), in: null, out: [], link: { on: false, seen: false, run: false, starts: 0, beat: 0, at: 0, bpm: 120, ph: 0, step: 0 } };
     this.port.onmessage = (e) => this.receive(e.data);
     const first = options && options.processorOptions && options.processorOptions.graph;
@@ -2685,6 +2708,7 @@ class CsModular extends AudioWorkletProcessor {
       const m = this.byId.get(d.id);
       if (m && d.i < 12 && Number.isFinite(d.v)) {
         m.p[d.i] = d.v;
+        if (m.fine) m.fine[d.i] = d.v * m.fine[d.i + 12];
         m.turning = true;
       }
     } else if (d.k === "sense") {
@@ -2749,6 +2773,8 @@ class CsModular extends AudioWorkletProcessor {
   graph(d, made) {
     const anew = (d.take || "") !== this.take;
     this.take = d.take || "";
+    this.life = d.life || "";
+    if (anew) this.beats = this.lit = 0;
     // une note tenue sur une machine externe s'arrête avec l'ancien circuit
     if (anew) for (const m of this.mods) if (m.t === "nout" && m.a) emit(m, 0, m.e, m.a - 1);
     const byId = new Map();
@@ -2763,6 +2789,14 @@ class CsModular extends AudioWorkletProcessor {
         if (!keep) m.q[k] = v;
       });
       m.v = s.v || 0;
+      // petites variations : cible de chaque réglage, puis son écart du moment
+      m.h = s.h || null;
+      if (!keep) m.seed = [...(this.take + s.id)].reduce((a, c) => (a * 31 + c.charCodeAt(0)) % 9973, 7) * 0.61;
+      if (!m.h) m.fine = null;
+      else {
+        if (!m.fine) (m.fine = new Float64Array(24)).fill(1, 12);
+        for (let k = 0; k < 12; k++) m.fine[k] = m.p[k] * (m.fine[k + 12] = m.h[k] ? m.fine[k + 12] : 1);
+      }
       m.turning = m.fading = true;
       m.want = new Array(8).fill(null);
       byId.set(s.id, m);
@@ -3032,6 +3066,7 @@ class CsModular extends AudioWorkletProcessor {
     this.io.in = inputs[0] && inputs[0].length ? inputs[0] : null;
     this.follow(out[0].length);
     for (const m of this.counted) m.k = 0;
+    if (this.life) this.breathe(out[0].length);
     if (this.next) this.prepare();
     const L = out[0];
     const R = out[1] || out[0];
@@ -3092,12 +3127,45 @@ class CsModular extends AudioWorkletProcessor {
     return this.alive;
   }
 
+  /**
+   * Jeu : chaque réglage s'écarte un peu de sa valeur, sans arrêt. Deux ondes lentes et propres à lui (quelques secondes),
+   * et un arc commun : la phrase de 8 mesures, la section de 32, et l'intensité du morceau quand un module la donne.
+   * Un module sur 24 à chaque appel (2,7 ms) : chacun est revu une quinzaine de fois par seconde.
+   */
+  breathe(n) {
+    const mods = this.mods;
+    const clock = mods.find((m) => m.t === "clock");
+    this.beats += ((clock ? clock.q[0] : 90) / 60) * (n / sampleRate);
+    const swell = (x, top) => (x < top ? 0.5 - 0.5 * Math.cos((Math.PI * x) / top) : 0.5 + 0.5 * Math.cos((Math.PI * (x - top)) / (1 - top))) * 2 - 1;
+    const from = this.byId.get(this.life);
+    const phrase = swell((this.beats / 32) % 1, 0.65);
+    const part = swell((this.beats / 128) % 1, 0.75);
+    this.arc = from ? 0.45 * (clamp(from.y[BLOCK - 1], 0, 1) * 2 - 1) + 0.33 * phrase + 0.22 * part : 0.6 * phrase + 0.4 * part;
+    const t = this.beats * 0.65;
+    const turn = this.lit++ % 24;
+    for (let j = turn; j < mods.length; j += 24) {
+      const m = mods[j];
+      if (!m.h || m.asleep) continue;
+      for (let k = 0; k < m.h.length; k++) {
+        const w = m.h[k];
+        if (!w) continue;
+        const s = m.seed + k * 1.713;
+        const own = 0.6 * Math.sin(t * (0.31 + 0.23 * frac(s)) + s * 5) + 0.4 * Math.sin(t * (1.3 + 0.9 * frac(s * 3.7)) + s * 9);
+        const z = 1 + 0.065 * (w - 2) * this.arc + 0.032 * own;
+        m.fine[k + 12] = z;
+        m.fine[k] = m.p[k] * z;
+      }
+      m.turning = true;
+    }
+  }
+
   smooth(m) {
     let left = false;
+    const goal = m.fine || m.p;
     for (let k = 0; k < 12; k++) {
-      const e = m.p[k] - m.q[k];
+      const e = goal[k] - m.q[k];
       if (e === 0) continue;
-      if (Math.abs(e) < 1e-5) m.q[k] = m.p[k];
+      if (Math.abs(e) < (m.fine ? 1e-5 + 1e-4 * Math.abs(goal[k]) : 1e-5)) m.q[k] = goal[k];
       else {
         m.q[k] += e * 0.154;
         left = true;
