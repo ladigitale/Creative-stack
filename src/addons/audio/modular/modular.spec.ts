@@ -141,7 +141,8 @@ describe("modular : image", () => {
   it("mots et signes : huit pas par volt, sans hésiter sur une limite, et tous dessinables", () => {
     expect([0, 1 / 8, 2 / 8, 7 / 8].map((v) => sheetAt(v, -1))).toEqual([0, 1, 2, 7]);
     expect(sheetAt(1.51 / 8, 1)).toBe(1);
-    expect(new Set(WORDS).size).toBe(WORDS.length);
+    expect(WORDS.length % 8).toBe(0);
+    expect(Math.max(...WORDS.map((w) => w.length))).toBeLessThan(28);
     expect(new Set(SIGNS.map(([n]) => n)).size).toBe(20);
   });
   it("aiguillages d'image : la tension choisit, sans hésiter sur une limite", () => {

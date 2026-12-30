@@ -7,7 +7,7 @@ import { dispatch } from "../../interactive";
 import { SonicMidi } from "../midi";
 import type { MidiMessage } from "../midi/core";
 import { DEF, aim, formatKnob, fromTurn, toTurn } from "./defs";
-import { curve, CURVES, macroName, MAX_MACROS, MAX_TARGETS, midiName, type Macro, type MacroTarget } from "./macro";
+import { curve, CURVES, ENDS, macroName, MAX_MACROS, MAX_TARGETS, midiName, type Macro, type MacroTarget } from "./macro";
 import { SonicModular } from "./modular";
 import { Words } from "./words";
 
@@ -15,7 +15,8 @@ import { Words } from "./words";
 
 /**
  * Macros d'un `sonic-modular` : une rangée de potards qui règlent chacun plusieurs potards du rack (minimum, maximum
- * et courbe par réglage) et suivent n'importe quel contrôle MIDI appris. Envoie `macros` (liste complète) au store `target`.
+ * et courbe par réglage) et suivent n'importe quel contrôle MIDI appris. `focus` : une seule macro à la fois, en grand,
+ * avec ce qu'elle donne à chaque bout ; à ouvrir au moment de modeler le son, dans un menu ou une modale. Envoie `macros` (liste complète) au store `target`.
  */
 @customElement("sonic-modular-macros")
 export class SonicModularMacros extends LitElement {
@@ -46,6 +47,14 @@ export class SonicModularMacros extends LitElement {
     .shape svg { width: 100%; height: 100%; display: block; }
     .shape path { fill: none; stroke: var(--sc-primary, #ff7a45); stroke-width: 1.8; }
     .shape circle { fill: var(--sc-base-content, #eee); }
+    .one { padding: 10px 12px 8px; }
+    .chips { display: flex; flex-wrap: wrap; gap: 4px; }
+    .big { display: grid; grid-template-columns: 1fr auto 1fr; align-items: center; gap: 10px; margin: 8px 0 4px; font-size: calc(14px * var(--sonic-text-scale, 1)); }
+    .big > span:first-child { text-align: right; }
+    .big .knob { touch-action: none; padding: 0; }
+    .big .knob svg { width: min(38vw, 150px); height: auto; aspect-ratio: 1; }
+    .big .track, .big .arc { stroke-width: 2; }
+    .foot { display: flex; justify-content: space-between; gap: 6px; }
     .x { height: 34px; font-size: 18px; line-height: 34px; text-align: center; }
   `;
 
@@ -61,6 +70,10 @@ export class SonicModularMacros extends LitElement {
   /** DataProvider des textes traduits `{"texte français": "traduction"}` ; absent = français. */
   @property({ type: String }) words = "";
 
+  /** Une macro à la fois, en grand. */
+  @property({ type: Boolean, attribute: "focus" }) single = false;
+
+  @state() private chosen = "";
   @state() private open = "";
   @state() private learning = false;
   @state() private picking = false;
@@ -329,8 +342,30 @@ export class SonicModularMacros extends LitElement {
     this.show(String(list.length + 1));
   }
 
+  /** Vue concentrée : le choix, puis un seul grand potard entre ses deux extrêmes. */
+  private one(list: Macro[]) {
+    const useful = list.filter((x) => x.on.length);
+    const x = useful.find((m) => m.id === this.chosen) ?? useful[0];
+    if (!x) return nothing;
+    const name = macroName(x);
+    const [low, high] = x.auto ? (ENDS[name] ?? ["", ""]) : ["", ""];
+    const home = x.auto ? 0.5 : 0;
+    return html`<div class="one">
+      <div class="chips">${useful.map((m) => html`<sonic-button size="xs" variant=${m === x ? "default" : "ghost"} type=${m === x ? "primary" : "default"} aria-pressed=${m === x ? "true" : "false"} @click=${() => ((this.chosen = m.id), this.open && this.show(m.id))}>${this.tr(macroName(m))}</sonic-button>`)}</div>
+      <div class="big"><span>${this.tr(low)}</span>${this.knob(x.v, this.tr(name), `${Math.round(x.v * 100)} %`, home, (v) => this.source?.moveMacro(x.id, v), home)}<span>${this.tr(high)}</span></div>
+      <div class="foot">
+        <sonic-button size="xs" variant="ghost" ?disabled=${Math.abs(x.v - home) < 0.005} @click=${() => this.source?.moveMacro(x.id, home)}>${this.tr("Revenir au départ")}</sonic-button>
+        <sonic-button size="xs" variant="ghost" @click=${() => this.show(x.id)}>${this.tr("Réglages")}</sonic-button>
+      </div>
+    </div>`;
+  }
+
   render() {
     const list = this.list();
+    if (this.single) {
+      const x = list.find((m) => m.id === this.open);
+      return html`${this.one(list)}${x ? this.editor(x) : nothing}`;
+    }
     const open = list.find((x) => x.id === this.open);
     return html`<div class="strip">${repeat(list, (x) => x.id, (x) => {
         const name = this.tr(macroName(x));

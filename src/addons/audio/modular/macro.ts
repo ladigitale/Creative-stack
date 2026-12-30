@@ -57,6 +57,18 @@ const GROUPS: { name: string; find: (m: RackModule) => string }[] = [
   { name: "Liberté", find: ({ def: d }) => ({ turing: "p", near: "free" })[d.type] ?? "" },
 ];
 
+/** Ce que donne une macro à chaque bout, pour la vue concentrée. */
+export const ENDS: Record<string, [low: string, high: string]> = {
+  Filtre: ["Sourd", "Clair"],
+  Mordant: ["Doux", "Rugueux"],
+  Durée: ["Sec", "Long"],
+  Espace: ["Proche", "Loin"],
+  Vitesse: ["Lent", "Vif"],
+  Motif: ["Vide", "Chargé"],
+  Matière: ["Lisse", "Brut"],
+  Liberté: ["Sage", "Libre"],
+};
+
 /** Potards d'une macro automatique. */
 function suggest(i: number, modules: RackModule[]): MacroTarget[] {
   const out: MacroTarget[] = [];

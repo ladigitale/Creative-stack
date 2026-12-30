@@ -144,3 +144,20 @@ it("un potard vise le doigt et ne saute pas d'une butée à l'autre par le bas",
   expect(aim(110, 160, 100, 100, 0.1)).toBe(0);
   expect(aim(102, 101, 100, 100, 0.3)).toBe(0.3);
 });
+
+it("vue concentrée : un seul potard, entre ses deux extrêmes, et seulement les macros utiles", async () => {
+  const source = Object.assign(new SonicModular(), { id: "foc" });
+  document.body.append(source);
+  const rack = readRack(patch());
+  vi.spyOn(source, "getRack").mockReturnValue(rack);
+  const el = Object.assign(new SonicModularMacros(), { engine: "#foc", single: true });
+  document.body.append(el);
+  await vi.waitFor(() => expect(el.shadowRoot!.querySelector(".big")).not.toBeNull());
+  expect(el.shadowRoot!.querySelectorAll(".knob")).toHaveLength(1);
+  expect(el.shadowRoot!.querySelector(".big")!.textContent!.replace(/\s+/g, "")).toBe("SourdClair");
+  const names = [...el.shadowRoot!.querySelectorAll(".chips sonic-button")].map((b) => b.textContent!.trim());
+  expect(names).toContain("Couleur");
+  expect(names).not.toContain("Liberté");
+  el.remove();
+  source.remove();
+});
