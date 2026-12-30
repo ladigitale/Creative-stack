@@ -5,7 +5,7 @@
 import { KINDS, TAKES } from "./bank";
 import { PALETTE_NAMES } from "./palettes";
 import { PLAYED } from "./played";
-import { NEWS_COUNT } from "./news";
+import { ART_COUNT } from "./art";
 import { FACES, SIGNS, WORDS } from "./signs";
 
 /** Nature du signal : couleur du câble qui part d'une sortie. */
@@ -131,7 +131,7 @@ export const DEFS: ModuleDef[] = [
   def("src", "harm", "HARMO", "Somme de huit harmoniques", "V/OCT", [1, 0.5, 0.33, 0.25, 0, 0, 0, 0].map((v, i) => lin(`h${i + 1}`, String(i + 1), 0, 1, v)), "OUT:a"),
   def("smp", "smp", "SAMPLE", "Un son du dehors, coupé sur ses attaques", "TRIG V/OCT POS SPEED", [...TAKE, lin("pos", "START", 0, 1, 0), log("len", "LEN", 0.002, 20, 1, 0, "s"), lin("speed", "SPEED", -2, 2, 1), lin("lvl", "LEVEL", 0, 1.5, 0.8)], "OUT:a POS:c"),
   def("smp", "cloud", "GRAINS SON", "Un son du dehors en nuage de grains", "POS V/OCT DENS", [...TAKE, lin("pos", "POS", 0, 1, 0.3), log("size", "SIZE", 0.01, 0.6, 0.12, 0, "s"), log("dens", "DENS", 0.5, 80, 12, 0, "Hz"), lin("spray", "SPRAY", 0, 1, 0.15), lin("semi", "½T", -24, 24, 0, 1)], "L:a R:a"),
-  def("smp", "scrat", "SCRATCH", "Un son du dehors sous la main", "MOVE CUT", [...TAKE, lin("pos", "START", 0, 1, 0.2), log("wide", "WIDTH", 0.02, 3, 0.4, 0, "s"), log("heft", "WEIGHT", 0.002, 0.4, 0.02, 0, "s")], "OUT:a"),
+  def("smp", "scrat", "SCRATCH", "Un son du dehors sous la main", "MOVE CUT TICK", [...TAKE, lin("pos", "START", 0, 1, 0.2), log("wide", "WIDTH", 0.02, 3, 0.4, 0, "s"), log("heft", "WEIGHT", 0.002, 0.4, 0.02, 0, "s"), { ...lin("hand", "HAND", 0, 1, 0, 1), names: ["MOVE", "Libre"] }], "OUT:a"),
   def("smp", "play", "JOUÉ", "Un instrument enregistré, plusieurs prises par coup", "TRIG V/OCT VEL", [{ ...lin("inst", "SOUND", 0, PLAYED.length - 1, 0, 1), names: PLAYED.map((p) => p[0]) }, lin("semi", "TUNE", -24, 24, 0, 0.01, "½t"), log("d", "DECAY", 0.02, 6, 6, 0, "s"), lin("vel", "FORCE", 0, 1, 0.8), lin("human", "HUMAN", 0, 1, 0.3), lin("lvl", "LEVEL", 0, 1.5, 0.8), log("tone", "TONE", 200, 16000, 4500, 0, "Hz"), lin("shape", "SHAPE", 0, 1, 0.2)], "OUT:a FORCE:c"),
   def("lfo", "lfo", "LFO", "Oscillateur lent", "FM RST", [log("rate", "RATE", 0.01, 60, 1, 0, "Hz"), lin("pw", "PW", 0.03, 0.97, 0.5)], "SIN:c TRI:c SAW:c SQR:g"),
   def("lfo", "quad", "LFO QUAD", "Quatre phases", "FM RST", [log("rate", "RATE", 0.01, 60, 0.5, 0, "Hz")], "0°:c 90°:c 180°:c 270°:c"),
@@ -211,7 +211,7 @@ export const DEFS: ModuleDef[] = [
   def("clk", "count", "COUNT", "Compteur", "CLK RST", [lin("n", "N", 2, 64, 8, 1)], "CV:c CAR:g"),
   def("seq", "seq", "SEQ 8", "Séquenceur à huit pas", "CLK RST", [...[0, 7, 3, -1, 12, 10, 7, 3].map((v, i) => lin(`s${i + 1}`, String(i + 1), -1, 24, v, 1)), lin("n", "LEN", 1, 8, 8, 1)], "V/OCT:p GATE:g"),
   def("seq", "chord", "CHORD", "Les notes d’un accord de la gamme", "IN KEY", [{ ...lin("root", "ROOT", 0, 11, 0, 1), names: NOTES }, { ...lin("scale", "SCALE", 0, SCALE_NAMES.length - 1, 2, 1), names: SCALE_NAMES }, { ...lin("type", "TYPE", 0, 8, 1, 1), names: ["Quinte", "Triade", "Sus2", "Sus4", "7e", "9e", "Quartes", "11e", "13e"] }, lin("low", "LOW", -24, 12, -5, 1, "½t")], "BASS:p A:p B:p C:p"),
-  def("seq", "form", "SECTION", "Quelles voies jouent, étape par étape", "CLK RST", [...[10, 11, 15, 15, 6, 7, 15, 13].map((v, i) => ({ ...lin(`s${i + 1}`, String(i + 1), 0, 15, v, 1), names: VOICES })), lin("n", "LEN", 1, 8, 8, 1), lin("var", "VAR", 0, 1, 0), lin("die", "TIRAGE", 0, 99, 1, 1)], "1:g 2:g 3:g 4:g"),
+  def("seq", "form", "SECTION", "Quelles voies jouent, étape par étape", "CLK RST TICK BAR", [...[10, 11, 15, 15, 6, 7, 15, 13].map((v, i) => ({ ...lin(`s${i + 1}`, String(i + 1), 0, 15, v, 1), names: VOICES })), lin("n", "LEN", 1, 8, 8, 1), lin("var", "VAR", 0, 1, 0), lin("die", "TIRAGE", 0, 99, 1, 1), lin("odd", "SURPRISE", 0, 1, 0)], "1:g 2:g 3:g 4:g KEY:p TEMPO:c"),
   def("seq", "euclid", "EUCLID", "Rythme réparti", "CLK RST", [lin("n", "LEN", 1, 32, 16, 1), lin("hits", "HITS", 0, 32, 5, 1), lin("rot", "ROT", 0, 31, 0, 1)], "GATE:g"),
   def("seq", "turing", "TURING", "Boucle qui se transforme", "CLK", [lin("p", "CHANCE", 0, 1, 0.1), lin("n", "LEN", 2, 16, 8, 1)], "CV:c GATE:g"),
   def("seq", "sseq", "SWITCH 4", "Passer d’une entrée à l’autre", "CLK RST 1 2 3 4", [lin("n", "LEN", 1, 4, 4, 1)], "OUT:c"),
@@ -229,12 +229,12 @@ export const DEFS: ModuleDef[] = [
   def("log", "sw", "SWITCH", "Choisir A ou B", "A B SEL", [], "OUT:c"),
   def("log", "route", "ROUTE", "Envoyer vers A ou B", "IN SEL", [], "A:c B:c"),
   def("fx", "delay", "DELAY", "Retard", "IN CV", [log("t", "TIME", 0.0005, 2.7, 0.35, 0, "s"), lin("fb", "FDBK", 0, 1.1, 0.4), lin("mix", "MIX", 0, 1, 0.35)], "WET:a MIX:a"),
-  def("fx", "jet", "JET", "Un seul coup part dans l’écho, à un endroit qui change", "IN TRIG BAR", [log("t", "TIME", 0.02, 2.7, 0.35, 0, "s"), lin("fb", "FDBK", 0, 0.9, 0.55), lin("lvl", "ECHO", 0, 1.5, 0.7), lin("n", "BARS", 1, 16, 4, 1), log("tone", "TONE", 300, 9000, 2400, 0, "Hz")], "OUT:a SEND:c"),
+  def("fx", "jet", "JET", "Un seul coup part dans l’écho, à un endroit qui change", "IN TRIG BAR", [log("t", "TIME", 0.02, 2.7, 0.35, 0, "s"), lin("fb", "FDBK", 0, 0.9, 0.55), lin("lvl", "ECHO", 0, 1.5, 0.7), lin("n", "BARS", 1, 16, 4, 1), log("tone", "TONE", 300, 9000, 2400, 0, "Hz"), lin("tint", "TINT", 0, 1, 0), lin("dry", "DRY BP", 0, 1, 0)], "OUT:a SEND:c"),
   def("fx", "ping", "PING PONG", "Retard gauche-droite", "IN", [log("t", "TIME", 0.01, 2.7, 0.3, 0, "s"), lin("fb", "FDBK", 0, 0.98, 0.5), lin("mix", "MIX", 0, 1, 0.4)], "L:a R:a"),
   def("fx", "taps", "4 TAPS", "Retard à quatre têtes", "IN", [log("t", "TIME", 0.004, 2.7, 0.6, 0, "s")], "1:a 2:a 3:a 4:a"),
   def("fx", "flang", "FLANGER", "Peigne qui balaie", "IN", [log("rate", "RATE", 0.02, 10, 0.2, 0, "Hz"), lin("depth", "DEPTH", 0, 1, 0.6), lin("fb", "FDBK", -1, 1, 0.6)], "OUT:a"),
   def("fx", "grano", "GRAINS LIVE", "Le son qui entre, relu en grains", "L R POS V/OCT DENS GEL TRIG", [lin("pos", "POS", 0, 1, 0.1), log("size", "SIZE", 0.01, 1.5, 0.15, 0, "s"), log("dens", "DENS", 0.5, 100, 14, 0, "Hz"), lin("shape", "SHAPE", 0, 1, 0.5), lin("spray", "SPRAY", 0, 1, 0.1), lin("semi", "½T", -24, 24, 0, 1), lin("jump", "JUMP", 0, 1, 0), lin("back", "REVERSE", 0, 1, 0), lin("fb", "FDBK", 0, 1, 0.2), lin("mix", "MIX", 0, 1, 0.5), lin("wide", "WIDTH", 0, 1, 0.7)], "L:a R:a"),
-  def("fx", "platin", "PLATINE", "Scratche le son qui entre", "IN MOVE MAIN CUT", [log("wide", "WIDTH", 0.02, 2, 0.4, 0, "s"), log("heft", "WEIGHT", 0.002, 0.4, 0.012, 0, "s")], "OUT:a"),
+  def("fx", "platin", "PLATINE", "Scratche le son qui entre", "IN MOVE MAIN CUT TICK", [log("wide", "WIDTH", 0.02, 2, 0.4, 0, "s"), log("heft", "WEIGHT", 0.002, 0.4, 0.012, 0, "s"), { ...lin("hand", "HAND", 0, 1, 0, 1), names: ["MOVE", "Libre"] }], "OUT:a"),
   def("fx", "freeze", "FREEZE", "Figer un instant de son", "IN HOLD", [log("t", "SIZE", 0.005, 2, 0.12, 0, "s")], "OUT:a"),
   def("fx", "verb", "REVERB", "Réverbération", "IN", [lin("size", "SIZE", 0, 1, 0.6), lin("damp", "DAMP", 0, 1, 0.4), lin("mix", "MIX", 0, 1, 0.35)], "L:a R:a"),
   def("fx", "chorus", "CHORUS", "Chœur stéréo", "IN", [log("rate", "RATE", 0.05, 10, 0.6, 0, "Hz"), lin("depth", "DEPTH", 0, 1, 0.5)], "L:a R:a"),
@@ -258,8 +258,8 @@ export const DEFS: ModuleDef[] = [
   img("isrc", "iramp", "RAMP", "Dégradé", "", "SHIFT", [lin("a", "ANGLE", -180, 180, 0, 1, "°")]),
   img("isrc", "iwave", "WAVE", "Dessine le signal reçu", "", "IN", [log("gain", "GAIN", 0.1, 8, 1), lin("fat", "THICK", 0, 1, 0.05)]),
   img("isrc", "iword", "WORDS", "Un mot, choisi par la tension", "", "WORD SIZE", [{ ...lin("at", "WORD", 0, WORDS.length - 1, 0, 1), names: WORDS }, { ...lin("face", "FACE", 0, FACES.length - 1, 0, 1), names: FACES }, lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
-  img("isrc", "isign", "SIGNS", "Un signe de paix ou de guerre, choisi par la tension (silhouettes : game-icons.net, CC BY 3.0)", "", "SIGN SIZE", [{ ...lin("at", "SIGN", 0, SIGNS.length - 1, 0, 1), names: SIGNS.map((x) => x[0]) }, lin("n", "TILE", 1, 6, 1, 1), lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
-  img("isrc", "iactu", "ACTU", "Une photo de l'actualité du jour, choisie par la tension (Wikimedia Commons, sans portraits)", "", "PHOTO ZOOM", [lin("at", "PHOTO", 1, NEWS_COUNT, 1, 1), log("zoom", "ZOOM", 1, 8, 1.2, 0, "×"), SPEED(0.3), lin("sharp", "SHARP", 0, 1, 0.2)]),
+  img("isrc", "isign", "SIGNS", "Un symbole ancien ou de lutte, choisi par la tension", "", "SIGN SIZE", [{ ...lin("at", "SIGN", 0, SIGNS.length - 1, 0, 1), names: SIGNS.map((x) => x[0]) }, lin("n", "TILE", 1, 6, 1, 1), lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
+  img("isrc", "iactu", "ART", "Un tableau du domaine public, choisi par la tension (Wikimedia Commons)", "", "PHOTO ZOOM", [lin("at", "WORK", 1, ART_COUNT, 1, 1), log("zoom", "ZOOM", 1, 8, 1.2, 0, "×"), SPEED(0.3), lin("sharp", "SHARP", 0, 1, 0.2)]),
   img("isrc", "icolor", "COLOR", "Couleur unie", "", "HUE VAL", [lin("h", "HUE", 0, 1, 0.05), lin("s", "SAT", 0, 1, 0.8), lin("v", "VAL", 0, 1, 1)]),
   img("igeo", "irot", "ROTATE", "Tourner", "IMG", "CV", [lin("a", "ANGLE", -180, 180, 0, 1, "°"), SPEED(0)]),
   img("igeo", "izoom", "ZOOM", "Agrandir", "IMG", "CV", [log("z", "ZOOM", 0.1, 10, 1)]),

@@ -694,6 +694,68 @@ const warp = (ph, knee) => (knee === 0.5 ? ph : ph < knee ? (0.5 * ph) / knee : 
 /** Dent de scie et sa jumelle, un demi-cycle plus loin. */
 const teeth = (ph, twin, size) => (twin ? size * (ph - 0.5 - twin * (ph < 0.5 ? ph : ph - 1)) : 2 * ph - 1);
 /** Pas suivant d'un compteur 0..n-1 (part de -1 pour que la première horloge joue le pas 0). */
+/**
+ * Accidents de SECTION, posés sur les phrases : un trou avant la reprise, la batterie qui s'arrête, une voix seule, un
+ * arrêt net, une entrée en avance, un écart de tonalité, un tempo retenu. Rares au milieu d'une phrase, fréquents à la
+ * fin, jamais deux fois de suite les mêmes, et rien au premier passage : il faut un cours pour en dévier.
+ * m.l : 0 croches de mesure écoulées, 1 croches par mesure, 2 mesure dans l'étape, 3 mesures par étape, 4 mesures en
+ * tout, 5 accident, 6 et 7 les deux précédents, 8 longueur ou voie, 9 mesures restantes, 10 repos, 11 étape
+ */
+function detour(m, i, q, o, s, at) {
+  const l = m.l || (m.l = Object.assign(new Float64Array(12), { 1: 16, 3: 4, 5: -1, 6: -1, 7: -1, 11: -1 }));
+  const dice = (z) => ((z = Math.sin((l[4] + 1) * 78.233 + q[10] * 12.9898 + z * 37.719) * 43758.5453), z - Math.floor(z));
+  const all = (() => {
+    let x = 0;
+    for (let k = 0; k < Math.round(q[8]); k++) x |= Math.round(q[k]);
+    return x;
+  })();
+  const bar = up(m, 3, i[3]);
+  if (up(m, 2, i[2]) && !bar) l[0]++;
+  if (bar) {
+    if (l[4] > 0 && l[0] > 2) l[1] = l[0] + 1;
+    l[0] = 0;
+    l[4]++;
+    if (at !== l[11]) {
+      if (l[2] > 0) l[3] = l[2] + 1;
+      l[11] = at;
+      l[2] = 0;
+    } else l[2]++;
+    if (l[9] > 1) l[9]--;
+    else {
+      if (l[5] >= 0) (l[7] = l[6]), (l[6] = l[5]);
+      l[5] = -1;
+      l[9] = 0;
+      if (l[10] > 0) l[10]--;
+      const last = l[2] >= l[3] - 1;
+      const half = l[2] % 4 === 3;
+      if (l[4] > 6 && !l[10] && dice(1) < q[11] * (last ? 0.72 : half ? 0.3 : 0.07)) {
+        const n = [1, 2, 4, 8].filter((b) => s & b).length;
+        // à la fin d'une étape, ce qui coupe et relance ; au milieu, ce qui dévie
+        const bag = last ? [0, 0, 1, 2, 3, 6, 6] : [0, 1, 2, 4, 5, 5];
+        const can = bag.filter((k) => k !== l[6] && k !== l[7] && (k !== 1 || (s & 8 && n > 1)) && (k !== 2 || n > 2) && (k !== 4 || all & ~s));
+        if (can.length) {
+          const k = (l[5] = can[(dice(2) * can.length) | 0]);
+          l[9] = k === 5 && dice(3) < 0.5 ? 2 : 1;
+          l[10] = 2;
+          if (k === 0) l[8] = [2, 3, 4, 6][(dice(4) * 4) | 0];
+          if (k === 2) l[8] = [4, 4, 2, 1].filter((b) => s & b)[(dice(4) * [4, 4, 2, 1].filter((b) => s & b).length) | 0];
+          if (k === 4) l[8] = [1, 2, 4, 8].filter((b) => all & ~s & b)[(dice(4) * [1, 2, 4, 8].filter((b) => all & ~s & b).length) | 0];
+          if (k === 5) l[8] = [5, -2, 3, -4, -5, 2][(dice(4) * 6) | 0];
+        }
+      }
+    }
+  }
+  const left = l[1] - l[0];
+  o[4] = l[5] === 5 ? l[8] / 12 : 0;
+  // le tempo se retient sur les deux derniers temps, moins quand la batterie tient le pas
+  o[5] = l[5] === 6 && left <= 8 ? (-(9 - left) / 8) * (s & 8 ? 0.22 : 0.55) : 0;
+  if (l[5] === 0) return left <= l[8] ? 0 : s;
+  if (l[5] === 1) return s & 7;
+  if (l[5] === 2) return l[8];
+  if (l[5] === 3) return l[0] < 2 ? s : 0;
+  if (l[5] === 4) return left <= l[1] / 2 ? s | l[8] : s;
+  return s;
+}
 function stepper(m, clk, rst, n) {
   if (up(m, 1, rst)) m.a = -1;
   if (!up(m, 0, clk)) return false;
@@ -701,6 +763,56 @@ function stepper(m, clk, rst, n) {
   return true;
 }
 
+/**
+ * La main d'un scratch : des gestes différents, d'une à seize doubles croches, qui commencent et finissent au même
+ * endroit du disque. L'humeur dérive lentement du traînant au nerveux ; jamais deux fois de suite le même geste.
+ * Rend l'avance (1 = WIDTH) et, dans h[8], l'ouverture. h : 0 durée d'une double, 1 depuis la dernière, 2 doubles
+ * restantes, 3 geste, 4 écoulé, 5 durée, 6 ampleur, 7 humeur, 8 ouverture, 9 place, 10 déjà frappé
+ */
+function hand(m, tick, wide, sr) {
+  const h = m.hand2 || (m.hand2 = Object.assign(new Float64Array(12), { 0: 6000, 3: -1, 7: 0.35 }));
+  h[1]++;
+  h[4]++;
+  if (up(m, 3, tick)) {
+    if (h[10]) h[0] = clamp(h[1], 0.03 * sr, 0.6 * sr);
+    h[10] = 1;
+    h[1] = 0;
+    if (--h[2] <= 0) {
+      h[7] = clamp(h[7] + (Math.random() - 0.5) * 0.6 + (0.4 - h[7]) * 0.15, 0, 1);
+      const bag = h[7] < 0.38 ? [0, 0, 1, 1, 2, 4] : h[7] < 0.72 ? [0, 1, 2, 3, 4, 5] : [2, 3, 5, 5, 6, 7];
+      let k = bag[(Math.random() * bag.length) | 0];
+      if (k === h[3]) k = bag.find((x) => x !== k);
+      h[3] = k;
+      h[2] = [[8, 12, 16], [4, 8, 8], [2, 3, 4], [4, 4, 6], [4, 6, 8], [2, 2, 4], [2, 4], [4, 8]][k][(Math.random() * 3) | 0] || 4;
+      h[4] = 0;
+      h[5] = h[2] * h[0];
+      h[6] = 0.35 + 0.65 * Math.random();
+    }
+  }
+  const u = Math.min(1, h[4] / Math.max(1, h[5]));
+  const k = h[3];
+  let x = 0;
+  let open = 1;
+  if (k === 0) x = Math.sin(Math.PI * u ** 0.75) ** 2 * h[6] * 1.4; // traîné
+  else if (k === 1) x = u < 0.8 ? h[4] / (wide * sr) : (h[5] * 0.8 * (1 - ((u - 0.8) / 0.2) ** 2)) / (wide * sr); // lâché : le son joue, puis revient d'un coup
+  else if (k === 2) open = 0; // la main se tait
+  else if (k === 3) x = ((1 - Math.cos(TAU * u)) / 2) * h[6]; // aller-retour
+  else if (k === 4) x = (u < 0.35 ? u / 0.35 : u < 0.55 ? 1 - (u - 0.35) * 2 : u < 0.68 ? 0.6 : (0.6 * (1 - u)) / 0.32) * h[6]; // déchiré : le retour s'arrête en route
+  else if (k === 5) (x = (1 - Math.abs(2 * u - 1)) * h[6]), (open = Math.abs(u - 0.5) > 0.08 ? 1 : 0); // coupé au tournant
+  else if (k === 6) x = 0.16 * h[6] * (1 - Math.cos(TAU * u * h[2] * 1.5)); // tremblé
+  else if (k === 7) (x = Math.sin(Math.PI * u) * h[6]), (open = (h[4] / h[0]) % 0.5 < 0.27 ? 1 : 0); // haché
+  h[8] = open;
+  return x;
+}
+/** Hauteur tirée pour un passe-bande, en réglage de filtre, autour de la moitié de TONE. */
+const band = (tone, sr) => 2 * Math.sin((Math.PI * clamp(tone * 0.5 * 2 ** (Math.random() * 2.6 - 1.4), 180, 3600)) / sr);
+/** Passe-bande à quatre cases de `l` : réglage, visée, deux mémoires. */
+function tuned(l, k, x, damp) {
+  l[k] += ((l[k + 1] || 0.1) - l[k]) * 0.004;
+  l[k + 2] += l[k] * l[k + 3];
+  l[k + 3] += l[k] * (x - l[k + 2] - damp * l[k + 3]);
+  return l[k + 3] * damp * 1.6;
+}
 const VOWELS = [
   [730, 1090, 2440],
   [530, 1840, 2480],
@@ -971,8 +1083,8 @@ const MODULAR = {
   // jet d'écho : une fois par phrase, une seule frappe part dans l'écho, à un endroit choisi de la mesure ;
   // l'endroit change à chaque phrase, le reste passe sec et l'écho s'éteint tout seul
   jet(m, i, q, o, sr) {
-    if (!m.l) m.l = Object.assign(new Float64Array(12), { 3: -1, 5: 1, 6: 2 });
-    const l = m.l; // 0 durée de mesure, 1 temps dans la mesure, 2 mesure de la phrase, 3 endroit précédent, 4 envoi, 5 mesure visée, 6 endroit visé (2 : aucun), 7 reste d'envoi, 8 et 9 filtres de l'écho, 10 a déjà compté
+    if (!m.l) m.l = Object.assign(new Float64Array(20), { 3: -1, 5: 1, 6: 2, 12: 0.1, 13: 0.1 });
+    const l = m.l; // 12 à 15 couleur de l'écho (accord, visée, deux mémoires), 16 à 19 celle du coup 0 durée de mesure, 1 temps dans la mesure, 2 mesure de la phrase, 3 endroit précédent, 4 envoi, 5 mesure visée, 6 endroit visé (2 : aucun), 7 reste d'envoi, 8 et 9 filtres de l'écho, 10 a déjà compté
     const b = buf(m, 131072);
     l[1]++;
     if (up(m, 0, i[2])) {
@@ -991,10 +1103,13 @@ const MODULAR = {
     }
     if (up(m, 1, i[1])) {
       l[7] = 0;
+      // un passe-bande tiré à chaque coup, qui ne bouge plus jusqu'au suivant
+      if (q[6] > 0) l[17] = band(q[4], sr);
       if (l[0] > 0 && (l[2] > l[5] || (l[2] === l[5] && l[1] >= (l[6] - 0.03) * l[0]))) {
         l[7] = Math.min(q[0] * 0.9, 0.6) * sr;
         l[6] = 2;
         l[5] = 99;
+        if (q[5] > 0) l[13] = band(q[4], sr);
       }
     }
     l[4] += ((l[7] > 0 ? (l[7]--, 1) : 0) - l[4]) * (150 / sr);
@@ -1002,10 +1117,12 @@ const MODULAR = {
     // la boucle s'assombrit et s'allège à chaque répétition
     l[8] += (y - l[8]) * Math.min(1, (6.283 * q[4]) / sr);
     l[9] += (l[8] - l[9]) * (1100 / sr);
-    const w = l[8] - l[9];
+    let w = l[8] - l[9];
+    if (q[5] > 0) w += (tuned(l, 12, y, 0.32) - w) * q[5];
+    const x = q[6] > 0 ? i[0] + (tuned(l, 16, i[0], 0.5) * 1.5 - i[0]) * q[6] : i[0];
     b[m.w] = softClip((i[0] * l[4] + w * q[1]) * 0.5) * 2;
     if (++m.w >= 131072) m.w = 0;
-    o[0] = i[0] + w * q[2];
+    o[0] = x + w * q[2];
     o[1] = l[4];
   },
   retour(m, i, q, o, sr) {
@@ -1422,6 +1539,7 @@ const MODULAR = {
         s = s & b ? (thin ? all : s ^ b) : s | b;
       }
     }
+    if (q[11] > 0 && m.c & 12) s = detour(m, i, q, o, s, at);
     for (let k = 0; k < 4; k++) o[k] = (s >> k) & 1;
   },
   turing(m, i, q, o) {
@@ -1736,13 +1854,14 @@ const MODULAR = {
     if (!t) return (o[0] = 0);
     const b = t.data;
     const k = coef(m, 0, q[4], sr);
-    m.a += (i[0] * q[3] * sr - m.a) * k;
+    const alive = q[5] > 0.5 && m.c & 4;
+    m.a += ((alive ? hand(m, i[2], q[3], sr) : i[0]) * q[3] * sr - m.a) * k;
     const was = m.d;
     m.d += (m.a - m.d) * k;
     const n = b.length;
     const v = Math.abs(m.d - was);
     const x = q[2] * n + m.d;
-    const open = m.c & 2 ? hi(m, 1, i[1]) : 1;
+    const open = (m.c & 2 ? hi(m, 1, i[1]) : 1) && (alive ? m.hand2[8] : 1) ? 1 : 0;
     m.e += (open * Math.min(1, v * 5) - m.e) * coef(m, 1, 0.002, sr);
     // au bout du son, le disque glisse dans le silence au lieu de sauter à l'autre bout
     o[0] = grain(m, b, x, v) * m.e * clamp(Math.min(x, n - x) / 240, 0, 1);
@@ -1753,6 +1872,9 @@ const MODULAR = {
     const b = buf(m, N);
     const held = hi(m, 0, i[2]);
     const wide = clamp(q[0], 0.02, 2) * sr;
+    const alive = q[2] > 0.5 && m.c & 16;
+    // le geste part du passage pris et recule d'abord : devant, il n'y a plus de son gravé
+    const move = alive ? -2 * hand(m, i[4], q[0], sr) : i[1];
     if (held && !m.b) {
       // départ sur le passage le plus fort des deux dernières secondes : la main prend une frappe, pas un silence
       const span = Math.min(m.k, 2 * sr) | 0;
@@ -1766,7 +1888,7 @@ const MODULAR = {
           m.n = at;
         }
       }
-      m.d = m.a = i[1] * wide * 0.5;
+      m.d = m.a = move * wide * 0.5;
     }
     m.b = held;
     if (!held) {
@@ -1775,10 +1897,10 @@ const MODULAR = {
       if (m.k < N) m.k++;
     }
     const c = coef(m, 0, q[1], sr);
-    m.a += (i[1] * wide * 0.5 - m.a) * c;
+    m.a += (move * wide * 0.5 - m.a) * c;
     const was = m.d;
     m.d += (m.a - m.d) * c;
-    const open = held && (m.c & 8 ? hi(m, 1, i[3]) : true) ? 1 : 0;
+    const open = held && (m.c & 8 ? hi(m, 1, i[3]) : true) && (alive ? m.hand2[8] : true) ? 1 : 0;
     m.e += (open * Math.min(1, Math.abs(m.d - was) * 4) - m.e) * coef(m, 1, 0.002, sr);
     if (m.e < 1e-5) return void (o[0] = 0);
     // jamais par-dessus la tête d'écriture : le plus ancien et le plus récent s'y touchent
@@ -2681,7 +2803,7 @@ const LOOPS = Object.fromEntries(Object.keys(MODULAR).map((t) => [t, looper(MODU
 function newModule(id, t, io) {
   const m = {
     id, t, io, f: MODULAR[t], loop: LOOPS[t], steady: STEADY.has(t), whole: WHOLE[t] || null, block: BLOCKS[t] || null, calm: false, beat: 3, still: false, c: 0, hop: 1, to: [], ti: [], need: true, shut: false, asleep: false,
-    i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(4), y: new Float64Array(4 * BLOCK), outs: 0, lag: new Uint8Array(8), at: 0, group: 0, cut: false, dry: null,
+    i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(6), y: new Float64Array(6 * BLOCK), outs: 0, lag: new Uint8Array(8), at: 0, group: 0, cut: false, dry: null,
     src: new Array(8).fill(null), so: new Uint8Array(8), sg: new Float64Array(8), nsrc: new Array(8).fill(null), nso: new Uint8Array(8), nin: 0, from: new Array(8).fill(NONE), fading: true, turning: true,
     g: new Uint8Array(4), kx: new Float64Array(4).fill(NaN), ky: new Float64Array(4),
     ph: 0, a: t === "div" || t === "count" || t === "seq" || t === "euclid" || t === "sseq" || t === "form" || t === "slfo" ? -1 : 0, b: 0, d: 0, e: 0, n: 0, k: 0, w: 0, buf: null, l: null,
@@ -2860,7 +2982,7 @@ class CsModular extends AudioWorkletProcessor {
       while (m.nin && !m.nsrc[m.nin - 1] && !m.src[m.nin - 1]) m.nin--;
     }
     // module retiré : sa dernière valeur tient le temps du fondu
-    for (const m of this.mods) if (byId.get(m.id) !== m) for (let k = 0; k < 4; k++) m.y.fill(m.y[(k + 1) * BLOCK - 1], k * BLOCK, (k + 1) * BLOCK);
+    for (const m of this.mods) if (byId.get(m.id) !== m) for (let k = 0; k < 6; k++) m.y.fill(m.y[(k + 1) * BLOCK - 1], k * BLOCK, (k + 1) * BLOCK);
     this.byId = byId;
     this.arrange(mods);
     this.seq = d.n || 0;
@@ -3012,6 +3134,7 @@ class CsModular extends AudioWorkletProcessor {
       if (outs & 2) y[BLOCK + s] = o[1];
       if (outs & 4) y[2 * BLOCK + s] = o[2];
       if (outs & 8) y[3 * BLOCK + s] = o[3];
+      if (outs > 15) for (let k = 4; k < 6; k++) y[k * BLOCK + s] = o[k];
     }
   }
 
@@ -3066,7 +3189,7 @@ class CsModular extends AudioWorkletProcessor {
     let moved = m.fading || m.turning;
     m.f(m, x, m.q, o, sampleRate / BLOCK);
     if (!(Math.abs(o[0]) + Math.abs(o[1]) + Math.abs(o[2]) + Math.abs(o[3]) < 8)) this.tame(m);
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 6; k++) {
       if (!(outs & (1 << k))) continue;
       const at = k * BLOCK;
       const v = o[k];
@@ -3238,7 +3361,7 @@ class CsModular extends AudioWorkletProcessor {
   }
 
   tame(m) {
-    for (let k = 0; k < 4; k++) {
+    for (let k = 0; k < 6; k++) {
       const v = m.o[k];
       if (v > -8 && v < 8) continue;
       m.o[k] = v > 0 ? 8 : v < 0 ? -8 : 0;

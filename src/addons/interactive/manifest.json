@@ -465,6 +465,20 @@
       }
     },
     {
+      "name": "sonic-page-title",
+      "description": "Le titre de l'onglet suit un DataProvider : morceau en cours, score, nombre d'alertes. Invisible, à poser une fois dans la page. L'ancien titre revient quand le composant est retiré.",
+      "props": {
+        "from": {
+          "type": "string",
+          "description": "chemin DP du titre, ex. titre.nom"
+        },
+        "name": {
+          "type": "string",
+          "description": "nom de la page, ajouté après un tiret (défaut : le titre qu'elle avait)"
+        }
+      }
+    },
+    {
       "name": "sonic-split-view",
       "description": "Vue partagée entre un visuel et son édition : split (les deux), edit (édition seule) ou visual (visuel seul, pleine hauteur), lue dans mode-from. Indépendant du plein écran du navigateur (sonic-fullscreen). Enfants placés par slot : visual (canvas, vidéo, shader en position absolute, inset 0), title, tools (barre de commandes, gardée dans les trois modes), head (outils d'édition, collés en haut avec le visuel), sans slot : l'édition qui défile. En visual, titre et outils s'effacent après idle-ms sans geste et reviennent à l'appui ou au clavier (ils restent tant qu'un sonic-pop y est ouvert) ; un changement de flash-from remontre le titre seul pendant flash-ms. En edit, le visuel reste monté à sa taille, caché (enregistrement et diffusion continuent). État <id>State {mode, idle}.",
       "props": {

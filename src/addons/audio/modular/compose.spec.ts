@@ -111,6 +111,40 @@ describe("modular : harmonie et forme", () => {
     expect(rest.some((v) => !["1010", "1111", "1001"].includes(v as string))).toBe(true);
     expect(rest.every((v) => (v as string).includes("1"))).toBe(true);
   });
+  it("SECTION : des surprises posées sur les phrases, toujours suivies d'un retour, et rien sans SURPRISE", () => {
+    const run = (odd: number, die = 7) => {
+      const b = bench([{ id: "c", type: "clock", p: { bpm: 300 } }, { id: "k", type: "count", p: { n: 4 } }, { id: "s", type: "form", p: { s1: 15, s2: 7, s3: 15, n: 3, odd, die } }], ["c.obar k.clk", "k.ocar s.clk", "c.o116 s.tick", "c.obar s.bar"]);
+      const seen = new Set<string>();
+      const keys = new Set<number>();
+      let quiet = 0, longest = 0, early = false, slow = 0, t = 0;
+      b.run(60, (o) => {
+        t++;
+        const v = [0, 1, 2, 3].map((k) => (o("s", k) > 0.5 ? 1 : 0)).join("");
+        if (v !== "1111" && v !== "1110") {
+          if (t < (48000 / 128) * 4.5) early ||= v !== "0000";
+          seen.add(v);
+        }
+        quiet = v === "0000" ? quiet + 1 : 0;
+        longest = Math.max(longest, quiet);
+        keys.add(Math.round(o("s", 4) * 12));
+        slow = Math.min(slow, o("s", 5));
+      });
+      return { seen, keys, longest: (longest * 128) / 48000, early, slow };
+    };
+    const none = run(0);
+    expect([...none.keys]).toEqual([0]);
+    expect(none.slow).toBe(0);
+    const all = [1, 7, 23, 41].map((die) => run(1, die));
+    for (const r of all) {
+      expect(r.early).toBe(false);
+      // jamais plus d'une mesure sans rien (0,8 s ici)
+      expect(r.longest).toBeLessThan(0.9);
+      expect(r.keys.has(0)).toBe(true);
+    }
+    expect(new Set(all.flatMap((r) => [...r.seen])).size).toBeGreaterThan(2);
+    expect(new Set(all.flatMap((r) => [...r.keys])).size).toBeGreaterThan(1);
+    expect(Math.min(...all.map((r) => r.slow))).toBeLessThan(-0.1);
+  });
   it("NOTE : la hauteur attend la frappe, un changement tenu refrappe", () => {
     const b = bench([{ id: "c", type: "clock", p: { bpm: 120 } }, { id: "q", type: "seq", p: { s1: 0, s2: 12, n: 2 } }, { id: "g", type: "dc", p: { v: 1 } }, { id: "n", type: "note", p: {} }, { id: "k", type: "count", p: { n: 64 } }, { id: "m", type: "note", p: {} }], ["c.o14 q.clk", "q.ovoct n.a", "g.oout n.gate", "n.ogate k.clk", "q.ovoct m.a", "c.obar m.gate"]);
     let hits = 0, moves = 0;

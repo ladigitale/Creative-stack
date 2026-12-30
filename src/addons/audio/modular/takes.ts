@@ -1,7 +1,7 @@
 /**
  * Enregistrements du domaine public d'archive.org vérifiés un par un (lisibles, courts, vivants), par famille de `KINDS` :
  * identifiant, fichier, titre. L'ordre compte : le numéro de prise y renvoie. Ajouter à la fin d'une famille change les prises.
- * Discours : octet de départ et taille du passage choisi en plus, puis début et fin de la phrase, en secondes. Les phrases vont par deux : un numéro pair, et la suite du même texte juste après.
+ * Discours : octet de départ et taille du passage choisi en plus, puis début et fin de la phrase, en secondes. Les phrases vont par deux : un numéro pair, et la suite du même texte juste après. Parlées seulement : les chansons (Pottier, Puibusque, Toussaint-Samson) ont été remplacées.
  */
 export type Listed = [id: string, file: string, title: string, from?: number, size?: number, start?: number, end?: number];
 export const TAKEN: Listed[][] = [
@@ -484,10 +484,10 @@ export const TAKEN: Listed[][] = [
     ["compilationpoemes013_2011_librivox", "poemes013_nuage_nad_64kb.mp3", "Louise Ackermann – Le Nuage", 868000, 95440, 1.32, 10.05],
     ["compilationpoemes013_2011_librivox", "poemes013_pygmalion_ss_64kb.mp3", "Louise Ackermann – Pygmalion", 123000, 150559, 1.32, 16.94],
     ["compilationpoemes013_2011_librivox", "poemes013_pygmalion_ss_64kb.mp3", "Louise Ackermann – Pygmalion", 253000, 114799, 1.35, 12.5],
-    ["compilationpoemes_003_1108_librivox", "poemes003_madeleinemarie_ezwa_64kb.mp3", "Eugène Pottier – Madeleine et Marie", 443000, 112960, 1.34, 12.26],
-    ["compilationpoemes_003_1108_librivox", "poemes003_madeleinemarie_ezwa_64kb.mp3", "Eugène Pottier – Madeleine et Marie", 533000, 113680, 1.29, 12.3],
-    ["compilationpoemes_003_1108_librivox", "poemes003_madeleinemarie_ezwa_64kb.mp3", "Eugène Pottier – Madeleine et Marie", 626000, 109600, 1.29, 11.79],
-    ["compilationpoemes_003_1108_librivox", "poemes003_madeleinemarie_ezwa_64kb.mp3", "Eugène Pottier – Madeleine et Marie", 713000, 117520, 1.35, 12.84],
+    ["jaccuse_librivox", "jaccuse_zola_64kb.mp3", "Émile Zola – J’accuse…! (1898)", 704000, 150480, 1.29, 16.9],
+    ["jaccuse_librivox", "jaccuse_zola_64kb.mp3", "Émile Zola – J’accuse…! (1898)", 834000, 87120, 1.34, 9.03],
+    ["dernierjour_2203_librivox", "dernierjour_00_hugo_64kb.mp3", "Victor Hugo – Contre la peine de mort (1832)", 685000, 110960, 1.36, 12.03],
+    ["dernierjour_2203_librivox", "dernierjour_00_hugo_64kb.mp3", "Victor Hugo – Contre la peine de mort (1832)", 893000, 117600, 1.37, 12.87],
     ["compilationpoemes006_1609_librivox", "poemes006_ceuxviventsontceuxluttent_la_64kb.mp3", "Victor Hugo – Ceux qui vivent, ce sont ceux qui luttent", 155000, 129600, 1.32, 14.32],
     ["compilationpoemes006_1609_librivox", "poemes006_ceuxviventsontceuxluttent_la_64kb.mp3", "Victor Hugo – Ceux qui vivent, ce sont ceux qui luttent", 332000, 150640, 1.3, 16.93],
     ["claude_gueux_1902_librivox", "claudegueux_5_hugo_64kb.mp3", "Victor Hugo – Claude Gueux", 479000, 110000, 1.29, 11.84],
@@ -536,8 +536,8 @@ export const TAKEN: Listed[][] = [
     ["compilationdepoemes005_1602_librivox", "poemes005_harmoniesoir_kn_64kb.mp3", "Charles Baudelaire – Harmonie du soir", 405000, 144480, 1.35, 16.21],
     ["compilationpoemes014_2105_librivox", "poemes014_hiernouslisionsensemble_ezwa_64kb.mp3", "Hélène Picard – Hier, nous lisions ensemble", 52000, 87440, 1.34, 9.07],
     ["compilationpoemes014_2105_librivox", "poemes014_hiernouslisionsensemble_ezwa_64kb.mp3", "Hélène Picard – Hier, nous lisions ensemble", 179000, 110640, 1.23, 11.86],
-    ["compilationdepoemes005_1602_librivox", "poemes005_laissezdormir_ezwa_64kb.mp3", "Adèle Toussaint-Samson – Laissez dormir mon cœur", 46000, 81360, 1.35, 8.32],
-    ["compilationdepoemes005_1602_librivox", "poemes005_laissezdormir_ezwa_64kb.mp3", "Adèle Toussaint-Samson – Laissez dormir mon cœur", 208000, 109280, 1.31, 11.77],
+    ["discours_sur_les_sciences_et_les_arts_aldr_0812_librivox", "discourssciencesetarts_2_rousseau_64kb.mp3", "Jean-Jacques Rousseau – Discours sur les sciences et les arts (1750)", 227000, 172240, 1.33, 19.66],
+    ["discours_sur_les_sciences_et_les_arts_aldr_0812_librivox", "discourssciencesetarts_2_rousseau_64kb.mp3", "Jean-Jacques Rousseau – Discours sur les sciences et les arts (1750)", 575000, 121280, 1.36, 13.32],
     ["compilationpoemes_002_1011_librivox", "poemes002_hymneabeaute_nm_64kb.mp3", "Charles Baudelaire – Hymne à la Beauté", 272000, 120240, 1.34, 13.17],
     ["compilationpoemes_002_1011_librivox", "poemes002_hymneabeaute_nm_64kb.mp3", "Charles Baudelaire – Hymne à la Beauté", 371000, 125440, 1.32, 13.8],
     ["compilationdepoemes005_1602_librivox", "poemes005_colloquesentimental_ph_64kb.mp3", "Paul Verlaine – Colloque sentimental", 214000, 129280, 1.33, 14.29],
@@ -554,8 +554,8 @@ export const TAKEN: Listed[][] = [
     ["discours_sur_les_sciences_et_les_arts_aldr_0812_librivox", "discourssciencesetarts_2_rousseau_64kb.mp3", "Jean-Jacques Rousseau – Discours sur les sciences et les arts (1750)", 575000, 121280, 1.36, 13.32],
     ["compilationpoemes015_2212_librivox", "poemes015_liberte_chj_64kb.mp3", "Victor Hugo – La Liberté", 670000, 112000, 1.27, 12.07],
     ["compilationpoemes015_2212_librivox", "poemes015_liberte_chj_64kb.mp3", "Victor Hugo – La Liberté", 966000, 100880, 1.26, 10.67],
-    ["compilationpoemes012_1910_librivox", "poemes012_unionpeuples_my_64kb.mp3", "Adolphe de Puibusque – L’Union des peuples", 47000, 116400, 1.28, 12.63],
-    ["compilationpoemes012_1910_librivox", "poemes012_unionpeuples_my_64kb.mp3", "Adolphe de Puibusque – L’Union des peuples", 264000, 128880, 1.34, 14.25],
+    ["pour_l_abolition_de_la_traite_des_noirs_ezwa_librivox", "abolitiontraitenoirs_amisdesnoirs_64kb.mp3", "Les Amis des Noirs – Contre la traite (1790)", 502000, 74240, 1.24, 7.32],
+    ["pour_l_abolition_de_la_traite_des_noirs_ezwa_librivox", "abolitiontraitenoirs_amisdesnoirs_64kb.mp3", "Les Amis des Noirs – Contre la traite (1790)", 555000, 70720, 1.31, 6.96],
   ],
   [
     ["aporee_38611_44124", "215141felixblumeacoyoteishowlingduringthenightinthetallgrassprairieoklahomausa.mp3", "Tall Grass Prairie - A coyote is howling during the night, in the Tall Grass Prairie, Okla"],
