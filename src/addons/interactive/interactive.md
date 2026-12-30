@@ -319,4 +319,5 @@ $action.type = "matrix:cell"
 - `visual` : titre et outils s'effacent après `idle-ms` et reviennent à l'appui ; ils restent tant qu'un `sonic-pop` y est ouvert. Un changement de `flash-from` remontre le titre seul pendant `flash-ms`.
 - `edit` : le visuel reste monté, à sa taille, caché. Rien n'est recréé d'un mode à l'autre.
 - Retour de `visual` : la position de défilement de l'édition est rendue.
+- `size-from="pref.part"` : une poignée sépare visuel et édition. La tirer règle la place du visuel ; jusqu'en bas, visuel seul ; jusqu'en haut, édition seule ; elle reste au bord pour revenir. Flèches au clavier, double appui pour la taille de départ. Plus parlant qu'un menu de modes ; un bouton « cacher l'édition » suffit à côté.
 - Hauteur du visuel partagé : `--split-height` ; empilement : `--split-z`.

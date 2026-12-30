@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
-import { splitMode, type SonicSplitView } from "./split-view";
+import { splitAt, splitMode, type SonicSplitView } from "./split-view";
 
 const mount = async (attrs = "") => {
   document.body.innerHTML = `<sonic-split-view id="vue" mode-from="tpref.vue" flash-from="ttitre.nom" idle-ms="1000" flash-ms="2000" ${attrs}>
@@ -92,5 +92,74 @@ describe("sonic-split-view", () => {
     expect([off(el, "title"), off(el, "tools")]).toEqual([false, true]);
     await pass(el, 2100);
     expect(off(el, "title")).toBe(true);
+  });
+
+  describe("poignée", () => {
+    const grip = (el: SonicSplitView) => el.shadowRoot!.querySelector(".grip") as HTMLElement;
+    const drag = async (el: SonicSplitView, from: number, to: number, end = "pointerup") => {
+      const at = (type: string, y: number) => new MouseEvent(type, { bubbles: true, composed: true, clientY: y * window.innerHeight });
+      grip(el).dispatchEvent(at("pointerdown", from));
+      grip(el).dispatchEvent(at("pointermove", to));
+      await el.updateComplete;
+      const during = el.dataset.mode;
+      grip(el).dispatchEvent(at(end, to));
+      await el.updateComplete;
+      await el.updateComplete;
+      return during;
+    };
+
+    it("n'existe qu'avec size-from", async () => {
+      expect(grip(await mount())).toBeNull();
+      expect(grip(await mount('size-from="tpref.part"'))).not.toBeNull();
+    });
+
+    it("choisit le mode selon l'endroit où on la lâche", () => {
+      expect([0, 0.13, 0.5, 0.8, 0.95].map((x) => splitAt(x))).toEqual([
+        { mode: "edit", share: 0.16 },
+        { mode: "split", share: 0.16 },
+        { mode: "split", share: 0.5 },
+        { mode: "split", share: 0.75 },
+        { mode: "visual", share: 0.75 },
+      ]);
+    });
+
+    it("règle la taille, va jusqu'à chaque bord et en revient", async () => {
+      set("tpref", { vue: "split", part: 0.3 });
+      const el = await mount('size-from="tpref.part"');
+      await drag(el, 0.3, 0.5);
+      expect(get("tpref")).toEqual({ vue: "split", part: 0.5 });
+      expect(el.shadowRoot!.querySelector(".scene")!.getAttribute("style")).toContain("50.00svh");
+      await drag(el, 0.5, 0.95);
+      expect(get("tpref")).toEqual({ vue: "visual", part: 0.5 });
+      expect(await drag(el, 1, 0.4)).toBe("split");
+      expect(get("tpref")).toEqual({ vue: "split", part: 0.4 });
+      await drag(el, 0.4, 0.02);
+      expect(get("tpref")).toEqual({ vue: "edit", part: 0.4 });
+    });
+
+    it("ne change rien sur un simple appui ni un geste interrompu", async () => {
+      set("tpref", { vue: "split", part: 0.3 });
+      const el = await mount('size-from="tpref.part"');
+      await drag(el, 0.3, 0.3);
+      await drag(el, 0.3, 0.9, "pointercancel");
+      expect(get("tpref")).toEqual({ vue: "split", part: 0.3 });
+      expect(el.dataset.mode).toBe("split");
+    });
+
+    it("suit les flèches du clavier", async () => {
+      set("tpref", { vue: "edit", part: 0.3 });
+      const el = await mount('size-from="tpref.part"');
+      const key = async (k: string) => {
+        grip(el).dispatchEvent(new KeyboardEvent("keydown", { key: k }));
+        await el.updateComplete;
+        await el.updateComplete;
+      };
+      await key("ArrowUp");
+      expect(el.dataset.mode).toBe("edit");
+      await key("ArrowDown");
+      expect(get("tpref")).toEqual({ vue: "split", part: 0.16 });
+      for (let i = 0; i < 12; i++) await key("ArrowDown");
+      expect(el.dataset.mode).toBe("visual");
+    });
   });
 });

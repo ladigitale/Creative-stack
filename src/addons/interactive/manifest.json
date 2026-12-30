@@ -481,6 +481,14 @@
           "type": "string",
           "description": "chemin DP du mode, ex. pref.vue écrit par des sonic-button radio"
         },
+        "size-from": {
+          "type": "string",
+          "description": "chemin DP de la part de l'écran donnée au visuel (0 à 1), ex. pref.part : ajoute une poignée entre visuel et édition, à tirer jusqu'au bout pour n'en garder qu'un ; elle écrit ce chemin et mode-from"
+        },
+        "size-label-from": {
+          "type": "string",
+          "description": "chemin DP du nom de la poignée pour les lecteurs d'écran"
+        },
         "idle-ms": {
           "type": "number",
           "description": "repos avant effacement, en ms (défaut 3500, 0 : jamais)"
