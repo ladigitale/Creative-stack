@@ -1591,6 +1591,55 @@ const MODULAR = {
     o[0] = m.e * q[5];
     o[1] = (m.k + Math.min(m.ph, len)) / n;
   },
+  play(m, i, q, o, sr) {
+    // un instrument joué : la prise la plus proche en hauteur et en force, jamais deux fois de suite la même
+    const t = m.io.bank.get(900000 + q[0]);
+    if (!t) return (o[0] = o[1] = 0);
+    const z = t.cuts;
+    // attente, écart de hauteur, force
+    const g = m.l || (m.l = [0, 0, 0]);
+    // la hauteur arrive parfois un bloc après la frappe : une note accordée l'attend 3 ms
+    if (up(m, 0, i[0])) g[0] = m.c & 2 ? BLOCK + 1 : 1;
+    if (g[0] > 0 && --g[0] === 0) {
+      const free = (Math.random() - 0.5) * q[4];
+      const force = clamp((m.c & 4 ? i[2] * (0.4 + 0.6 * q[3]) : q[3]) + free * 0.5, 0.05, 1);
+      const pitch = m.c & 2 ? i[1] + q[1] / 12 : null;
+      let best = 1e9;
+      let k = 0;
+      for (let j = 0; j < z.length; j += 4) {
+        // plutôt une prise plus aiguë détendue qu'une plus grave tirée vers le haut
+        const far = pitch === null ? 0 : (z[j + 2] - pitch) * 12;
+        const cost = (far < 0 ? -far * 1.3 : far) + Math.abs(z[j + 3] - force) * 6 + (j === m.k && m.b ? 2.5 : 0) + Math.random() * 0.4;
+        if (cost < best) {
+          best = cost;
+          k = j;
+        }
+      }
+      m.k = k;
+      m.w = z[k];
+      m.n = z[k + 1];
+      g[1] = pitch === null ? (q[1] + free * 0.5) / 12 : q[1] / 12 - z[k + 2] + (free * 0.1) / 12;
+      m.a = 0.25 + 0.75 * Math.pow(force, 1.4) / Math.pow(Math.max(0.4, z[k + 3]), 0.7);
+      g[2] = force;
+      m.ph = 0;
+      m.b = 1;
+      m.d = m.e;
+    }
+    let y = 0;
+    if (m.b && m.ph < m.n - 1) {
+      const x = m.w + m.ph;
+      const j = x | 0;
+      y = (t.data[j] + (t.data[j + 1] - t.data[j]) * (x - j)) * m.a;
+      // la hauteur suit le câble : une note liée ou glissée glisse vraiment
+      m.ph += p2(m, 1, m.c & 2 ? i[1] + g[1] : g[1]);
+      if (q[2] < 5.9) m.a *= 1 - coef(m, 0, q[2] * 0.33, sr);
+    }
+    // la note d'avant s'étouffe en 5 ms, comme sous la main
+    m.d *= 1 - 200 / sr;
+    m.e = y + m.d;
+    o[0] = m.e * q[5];
+    o[1] = g[2];
+  },
   cloud(m, i, q, o, sr) {
     const t = m.io.bank.get(q[0] * 1000 + q[1]);
     o[0] = o[1] = 0;
@@ -2513,6 +2562,9 @@ const BLOCKS = {
   },
   smp(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.smp(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  play(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.play(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
   },
   verb(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.verb(m, m.i, m.q, m.o, sampleRate), put(r, m, s);

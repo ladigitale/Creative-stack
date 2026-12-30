@@ -10,6 +10,7 @@ import { SonicMidi } from "../midi";
 import { encode, type MidiMessage } from "../midi/core";
 import { readRack, toGraph, type Rack, steadyOptions } from "./core";
 import { loadTake, takeKey, type Take } from "./bank";
+import { loadPlayed, playedKey } from "./played";
 import { macroValue, type Macro } from "./macro";
 import "../patch";
 
@@ -565,17 +566,17 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.asking = setTimeout(() => {
       this.asking = null;
       const node = this.node;
-      const want = new Map(this.patch.modules.filter((m) => m.def.family === "smp").map((m) => [takeKey(m.p[0], m.p[1]), m.p]));
+      const want = new Map(this.patch.modules.filter((m) => m.def.family === "smp").map((m) => (m.def.type === "play" ? [playedKey(m.p[0]), () => loadPlayed(m.p[0], node!.context)] : [takeKey(m.p[0], m.p[1]), () => loadTake(m.p[0], m.p[1], node!.context)])));
       if (!node) return;
       for (const key of this.bank.keys())
         if (!want.has(key)) {
           this.bank.delete(key);
           node.port.postMessage({ k: "bank", key });
         }
-      for (const [key, p] of want) {
+      for (const [key, load] of want) {
         if (this.bank.has(key)) continue;
         this.bank.set(key, null);
-        loadTake(p[0], p[1], node.context).then(
+        load().then(
           (t) => {
             if (this.node !== node || !this.bank.has(key)) return;
             this.bank.set(key, t);
