@@ -1,5 +1,6 @@
 import { LIB, LIB_KINDS } from "./image-lib";
 import { SHEET, SIGNS, WORDS, WORD_FONTS, type WordFonts, drawSheet } from "./signs";
+import { NEWS_COUNT, newsFrame, type Photo } from "./news";
 import { paletteTones } from "./palettes";
 import { DOT, GRAINS, PARTS, dotShader, stepShader } from "./image-parts";
 
@@ -21,6 +22,8 @@ export const IMAGE_GLSL: Record<string, string> = {
   // `ph` : rang du dessin, qui décide de sa place dans le cadre ; k : numéro, mise en page ou répétition, taille, halo
   iword: "float z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=(p-spot(z))/z+.5,b=step(abs(q-.5),vec2(.5));vec2 t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
   isign: "float n=k[1],z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=n<1.5?(p-spot(z))/z+.5:fract(p/z*n+.5);vec2 b=step(abs(q-.5),vec2(.5)),t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
+  // la photo couvre le cadre et s'y promène ; pas encore de photo : des nuages
+  iactu: "float z=k[1]*exp2(max(0.,c[1])*1.5);vec2 s=vec2(textureSize(W,0));float a=px.x*s.y/(px.y*s.x);vec2 v=(a<1.?vec2(a,1.):vec2(1.,1./a))/z,q=.5+(u-.5)*v+.5*(1.-v)*vec2(sin(ph*.41+1.),cos(ph*.29));vec3 x;if((mask&1024)==0){float n=.6*noise(vec3(p*3.+ph*.1,ph*.3))+.4*noise(vec3(p*8.,ph*.4+9.));x=vec3(smoothstep(.25,.75,n));}else x=texture(W,vec2(q.x,1.-q.y)).rgb;o=mix(x,smoothstep(.25,.75,x),k[3]);",
   icolor: "o=hsv(fract(k[0]+c[0]),k[1],clamp(k[2]+c[1],0.,1.));",
   irot: "o=A(uv(turn(p-ct,radians(k[0])+TAU*(ph+c[0]))+ct));",
   izoom: "o=A(uv((p-ct)/(k[0]*exp2(c[0]*2.))+ct));",
@@ -232,6 +235,10 @@ export class ImageRack {
   private black: WebGLTexture;
   private wave: WebGLTexture;
   private sheets = new Map<string, WebGLTexture>();
+  /** Photos du module ACTU : textures par numéro, et ce que montre chaque module. */
+  private photos = new Map<number, { tex: WebGLTexture | null; photo: Photo | null }>();
+  private seen = new Map<string, number>();
+  private gone = false;
   private pen: CanvasRenderingContext2D | null = null;
   private fonts = WORD_FONTS;
   private eye: { tex: WebGLTexture; fbo: WebGLFramebuffer };
@@ -446,7 +453,7 @@ export class ImageRack {
       }
       if (!s) this.states.set(n.id, (s = { type: n.type, cv: new Float32Array(4), phase: 0, turns: new Float32Array(4), at: 0 }));
       const jumpy = SWITCHES.has(n.type) ? 1 : 0.6;
-      if (n.type in SHEETS) s.at = sheetAt(n.cv[0] ?? 0, s.at);
+      if (n.type in SHEETS || n.type === "iactu") s.at = sheetAt(n.cv[0] ?? 0, s.at);
       for (let j = 0; j < 4; j++) {
         s.cv[j] += ((n.cv[j] ?? 0) - s.cv[j]) * jumpy;
         s.turns[j] = (s.turns[j] + (n.k[j] ?? 0) * dt) % 3600;
@@ -493,6 +500,8 @@ export class ImageRack {
         this.bind(pr, "tS", 3, memo);
         if (n.type === "iwave") this.scope(pr, trace(n.id));
         if (n.type in SHEETS) this.bind(pr, "W", 4, this.sheet(n.type, wrap(s.at + Math.round(n.k[0] ?? 0), SHEETS[n.type]), n.type === "iword" ? Math.round(n.k[1] ?? 0) : 0));
+        const news = n.type === "iactu" ? this.news(n.id, wrap(s.at + Math.round(n.k[0] ?? 1) - 1, NEWS_COUNT)) : null;
+        if (n.type === "iactu") this.bind(pr, "W", 4, news ?? this.black);
         const loc = pr.loc!;
         gl.uniform1fv(loc.k, Float32Array.from({ length: 4 }, (_, j) => n.k[j] ?? 0));
         gl.uniform1fv(loc.c, s.cv);
@@ -500,7 +509,7 @@ export class ImageRack {
         gl.uniform1f(loc.tm, this.clock);
         gl.uniform1f(loc.ph, n.type in SHEETS ? wrap(s.at + Math.round(n.k[0] ?? 0), SHEETS[n.type]) : s.phase);
         gl.uniform1f(loc.fr, Math.min(6, Math.max(1, dt * 60)));
-        gl.uniform1i(loc.mask, n.mask | more);
+        gl.uniform1i(loc.mask, n.mask | more | (news ? 1024 : 0));
         gl.uniform2f(loc.px, tw, th);
         gl.uniform1f(loc.zm, this.field(n));
         const pal = n.type === "screen" ? paletteTones(n.k[0]) : null;
@@ -603,6 +612,49 @@ export class ImageRack {
     return tex;
   }
 
+  /** Photo d'un numéro ; tant qu'elle arrive, le module garde celle qu'il montrait. */
+  private news(id: string, at: number): WebGLTexture | null {
+    const gl = this.gl;
+    let slot = this.photos.get(at);
+    if (slot) {
+      this.photos.delete(at);
+      this.photos.set(at, slot);
+    } else {
+      const mine: { tex: WebGLTexture | null; photo: Photo | null } = { tex: null, photo: null };
+      this.photos.set(at, (slot = mine));
+      void newsFrame(at).then((f) => {
+        if (this.gone || this.photos.get(at) !== mine) return;
+        if (!f) {
+          // pas de photo : nouvel essai dans une minute
+          setTimeout(() => this.photos.get(at) === mine && this.photos.delete(at), 61000);
+          return;
+        }
+        gl.activeTexture(gl.TEXTURE0 + 4);
+        mine.tex = this.texture(1, 1, new Uint8Array(4));
+        gl.texImage2D(gl.TEXTURE_2D, 0, gl.RGBA8, gl.RGBA, gl.UNSIGNED_BYTE, f.image);
+        gl.generateMipmap(gl.TEXTURE_2D);
+        gl.texParameteri(gl.TEXTURE_2D, gl.TEXTURE_MIN_FILTER, gl.LINEAR_MIPMAP_LINEAR);
+        const { title, by, license, url, src } = f;
+        mine.photo = { title, by, license, url, src };
+      }, () => null);
+      for (const [old, s] of this.photos) {
+        if (this.photos.size <= 10) break;
+        if ([...this.seen.values()].includes(old)) continue;
+        if (s.tex) gl.deleteTexture(s.tex);
+        this.photos.delete(old);
+      }
+    }
+    if (slot.tex) this.seen.set(id, at);
+    const shown = slot.tex ?? this.photos.get(this.seen.get(id) ?? -1)?.tex;
+    return shown ?? null;
+  }
+
+  /** Photos de ce patch déjà montrées, à créditer. */
+  credits(): Photo[] {
+    for (const id of [...this.seen.keys()]) if (this.nodes.get(id)?.type !== "iactu") this.seen.delete(id);
+    return this.seen.size ? [...this.photos.values()].flatMap((s) => s.photo ?? []) : [];
+  }
+
   private scope(pr: Program, trace: ArrayLike<number> | null): void {
     const gl = this.gl;
     for (let i = 0; i < 64; i++) this.bytes[i] = 127.5 + 127.5 * Math.max(-1, Math.min(1, trace?.[i] ?? 0));
@@ -644,6 +696,7 @@ export class ImageRack {
   }
 
   dispose(): void {
+    this.gone = true;
     for (const id of [...this.targets.keys()]) this.drop(id);
     this.gl.getExtension("WEBGL_lose_context")?.loseContext();
   }

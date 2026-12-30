@@ -22,6 +22,8 @@ export type ModularState = {
   playing: boolean;
   /** Sons chargés pour ce patch (modules SAMPLE, GRAINS SON, SCRATCH) : à citer. */
   samples: { title: string; by: string; url: string }[];
+  /** Photos montrées par le module ACTU : auteur et licence à citer. */
+  photos: { title: string; by: string; license: string; url: string }[];
   /** Sons encore en route. */
   loading: number;
 };
@@ -92,6 +94,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   private restarts = 0;
   private lastState = "";
   /** Sons envoyés au processeur, et ceux qui arrivent, par prise. */
+  private photos: ModularState["photos"] = [];
   private bank = new Map<number, Take | null>();
   private asking: ReturnType<typeof setTimeout> | null = null;
   private tensions = new Map<string, Float32Array>();
@@ -232,6 +235,14 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.node?.port.postMessage({ k: "sense", id, v: values });
   }
 
+  /** Photos montrées par l'écran, à créditer. */
+  cite(photos: readonly { title: string; by: string; license: string; url: string }[]): void {
+    const list = [...new Map(photos.map((p) => [p.url, p])).values()].map(({ title, by, license, url }) => ({ title, by, license, url })).sort((a, b) => (a.title < b.title ? -1 : 1));
+    if (list.length === this.photos.length && list.every((p, i) => p.url === this.photos[i].url)) return;
+    this.photos = list;
+    this.publish();
+  }
+
   getState(): ModularState {
     const engine = AudioEngine.get();
     return {
@@ -240,7 +251,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       modules: this.patch.modules.length,
       cables: this.patch.cables.length,
       playing: this.patch.playing,
-      samples: [...this.bank.values()].filter((t) => t !== null).map(({ title, by, url }) => ({ title, by, url })),
+      samples: [...this.bank.values()].filter((t): t is Take => !!t?.url).map(({ title, by, url }) => ({ title, by, url })),
+      photos: this.photos,
       loading: [...this.bank.values()].filter((t) => t === null).length,
     };
   }

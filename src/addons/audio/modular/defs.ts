@@ -5,6 +5,7 @@
 import { KINDS, TAKES } from "./bank";
 import { PALETTE_NAMES } from "./palettes";
 import { PLAYED } from "./played";
+import { NEWS_COUNT } from "./news";
 import { FACES, SIGNS, WORDS } from "./signs";
 
 /** Nature du signal : couleur du câble qui part d'une sortie. */
@@ -67,7 +68,7 @@ function def(family: string, type: string, name: string, hint: string, ins: stri
 /** Images construites autour d'un point : X et Y le déplacent (±1 = bords du cadre). */
 const CENTERED = new Set("ishape ispir irayo ifleu ionde iquas iliss ifrac itor icube igyr itempl irot izoom ikalei ipolar itunl idros itour irond imiro iinve iplis iglob ivril iiris imire iecho".split(" "));
 /** Dessins sans échelle propre à changer : un mot, un signe, une couleur, un signal. */
-const FLAT = new Set("ishape iword isign icolor iramp iwave".split(" "));
+const FLAT = new Set("ishape iword isign iactu icolor iramp iwave".split(" "));
 function img(family: string, type: string, name: string, hint: string, images: string, cvs: string, knobs: Knob[], outs: ModuleDef["outs"] = [{ id: "oimg", label: "IMG", kind: "image" }]): ModuleDef {
   const ins = images.split(" ").filter(Boolean).map((label, i) => ({ id: i ? `img${i + 1}` : "img", label, kind: "image" as const }));
   const placed = CENTERED.has(type) ? [...knobs, lin("cx", "X", -1, 1, 0), lin("cy", "Y", -1, 1, 0)] : [...knobs];
@@ -258,6 +259,7 @@ export const DEFS: ModuleDef[] = [
   img("isrc", "iwave", "WAVE", "Dessine le signal reçu", "", "IN", [log("gain", "GAIN", 0.1, 8, 1), lin("fat", "THICK", 0, 1, 0.05)]),
   img("isrc", "iword", "WORDS", "Un mot, choisi par la tension", "", "WORD SIZE", [{ ...lin("at", "WORD", 0, WORDS.length - 1, 0, 1), names: WORDS }, { ...lin("face", "FACE", 0, FACES.length - 1, 0, 1), names: FACES }, lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
   img("isrc", "isign", "SIGNS", "Un signe de paix ou de guerre, choisi par la tension (silhouettes : game-icons.net, CC BY 3.0)", "", "SIGN SIZE", [{ ...lin("at", "SIGN", 0, SIGNS.length - 1, 0, 1), names: SIGNS.map((x) => x[0]) }, lin("n", "TILE", 1, 6, 1, 1), lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
+  img("isrc", "iactu", "ACTU", "Une photo de l'actualité du jour, choisie par la tension (Wikimedia Commons, sans portraits)", "", "PHOTO ZOOM", [lin("at", "PHOTO", 1, NEWS_COUNT, 1, 1), log("zoom", "ZOOM", 1, 8, 1.2, 0, "×"), SPEED(0.3), lin("sharp", "SHARP", 0, 1, 0.2)]),
   img("isrc", "icolor", "COLOR", "Couleur unie", "", "HUE VAL", [lin("h", "HUE", 0, 1, 0.05), lin("s", "SAT", 0, 1, 0.8), lin("v", "VAL", 0, 1, 1)]),
   img("igeo", "irot", "ROTATE", "Tourner", "IMG", "CV", [lin("a", "ANGLE", -180, 180, 0, 1, "°"), SPEED(0)]),
   img("igeo", "izoom", "ZOOM", "Agrandir", "IMG", "CV", [log("z", "ZOOM", 0.1, 10, 1)]),
