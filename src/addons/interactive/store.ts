@@ -1,9 +1,10 @@
 import { LitElement, css, html } from "lit";
 import { customElement, property } from "lit/decorators.js";
-import jsonata from "jsonata";
+import type jsonata from "jsonata";
 import { PublisherManager, get, set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { StrictGetMode, getStrictGetMode } from "@supersoniks/concorde/utils/strictGet";
-import { registerInteractiveHelpers } from "./helpers";
+import { compileReducer } from "./reducer";
+import { ReducerWorker, merge } from "./store-worker";
 import { perfMark } from "../../shared/perf";
 import {
   dispatch as registryDispatch,
@@ -24,6 +25,9 @@ const DEFAULT_BUDGET_MS = 8;
  */
 const WARMUP_EVALS = 5;
 const WARMUP_BUDGET_MS = 60;
+/** Au-delà, une action se calcule dans un Worker les fois suivantes ; une action de `latest` d'un gros réducteur, dès la première. */
+const AWAY_MS = 50;
+const AWAY_CHARS = 32_768;
 
 type HistoryEntry = unknown;
 
@@ -107,6 +111,11 @@ export class SonicStore extends LitElement {
   private state: unknown = null;
   private queue: SonicActionMessage[] = [];
   private evals = 0;
+  /** Calcul hors de la page, et types d'action assez longs pour y aller. */
+  private away: ReducerWorker | null = null;
+  private slow = new Set<string>();
+  /** Change à chaque remise à zéro : un calcul en route est alors abandonné. */
+  private epoch = 0;
   private draining = false;
   private compiled: ReturnType<typeof jsonata> | null = null;
   private historyStack: HistoryEntry[] = [];
@@ -125,6 +134,8 @@ export class SonicStore extends LitElement {
       this.saveTimer = null;
       this.save();
     }
+    this.away?.close();
+    this.away = null;
     if (this.id) unregisterStore(this.id);
     super.disconnectedCallback();
   }
@@ -176,6 +187,9 @@ export class SonicStore extends LitElement {
 
   private compileReducer(): void {
     this.compiled = null;
+    this.away?.close();
+    this.away = null;
+    this.slow.clear();
     const src = (this.reducer || "").trim();
     if (!src) return;
     if (src.length > 196_608) {
@@ -183,19 +197,7 @@ export class SonicStore extends LitElement {
       return;
     }
     try {
-      const expr = jsonata(src);
-      registerInteractiveHelpers(expr);
-      // Désactiver impureté
-      expr.assign("random", () => {
-        throw new Error("$random interdit dans un reducer (utiliser $rand)");
-      });
-      expr.assign("now", () => {
-        throw new Error("$now interdit dans un reducer (utiliser $action.t)");
-      });
-      expr.assign("shuffle", () => {
-        throw new Error("$shuffle interdit dans un reducer (utiliser $shuffled(liste, graine))");
-      });
-      this.compiled = expr;
+      this.compiled = compileReducer(src);
     } catch (err) {
       this.fail(errorMessage(err));
     }
@@ -272,17 +274,13 @@ export class SonicStore extends LitElement {
       env,
     };
     try {
-      const expr = this.compiled;
       // Bindings → $state, $action, $env (purs ; pas de $random / $now / $shuffle)
-      const result = await expr.evaluate(this.state, {
-        state: this.state,
-        action: bindings.action,
-        env,
-      });
+      const { result, away } = await this.reduce(action.type, bindings);
       const elapsed = performance.now() - started;
       perfMark(`store:${this.id || "?"}`, elapsed);
       const budget = this.evals++ < WARMUP_EVALS ? Math.max(this.budgetMs, WARMUP_BUDGET_MS) : this.budgetMs;
-      if (elapsed > budget) {
+      if (elapsed > AWAY_MS && this.budgetMs > AWAY_MS && this.reducer.length > AWAY_CHARS / 4) this.slow.add(action.type);
+      if (elapsed > budget && !away) {
         this.fail(`budget ${budget}ms dépassé (${elapsed.toFixed(1)}ms) : action « ${action.type} » ignorée, augmenter budget-ms`);
         return;
       }
@@ -306,7 +304,25 @@ export class SonicStore extends LitElement {
     }
   }
 
+  /** Dans un Worker si l'action est longue, sinon (ou s'il n'y en a pas) dans la page. */
+  private async reduce(type: string, bindings: { state: unknown; action: unknown; env: unknown }): Promise<{ result: unknown; away: boolean }> {
+    const long = this.slow.has(type) || (this.reducer.length > AWAY_CHARS && this.isLatest(type));
+    if (long && ReducerWorker.available()) {
+      const before = this.state;
+      const epoch = this.epoch;
+      const { state, ...rest } = bindings;
+      const back = await (this.away ??= new ReducerWorker(this.reducer.trim())).run(state, rest);
+      if (epoch !== this.epoch) return { result: undefined, away: true };
+      if (back) {
+        this.syncFromProvider();
+        return { result: back.result === undefined ? undefined : merge(back.result, before, this.state), away: true };
+      }
+    }
+    return { result: await this.compiled!.evaluate(this.state, bindings), away: false };
+  }
+
   private reset(): void {
+    this.epoch++;
     this.state = own(this.clone(this.initial));
     this.historyStack = [];
     this.lastError = null;
@@ -315,6 +331,7 @@ export class SonicStore extends LitElement {
 
   private undo(): void {
     if (!this.historyStack.length) return;
+    this.epoch++;
     this.state = this.historyStack.pop();
     this.publish();
   }

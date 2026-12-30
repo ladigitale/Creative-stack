@@ -203,10 +203,10 @@ export type ImageNode = {
 
 type Side = { tex: WebGLTexture; fbo: WebGLFramebuffer };
 /** Image d'un module ; `sides` en a deux s'il relit son image précédente. */
-type Target = { sides: Side[]; at: number; deep: boolean; share: number };
+type Target = { sides: Side[]; at: number; deep: boolean; share: number; final: boolean };
 /** Dessins lourds et doux (relief, nuages, fluides) : calculés en plus petit, agrandis ensuite sans que cela se voie. */
-const SOFT = new Set("igyr itor icube itempl isoie inebu imont icaus ifeu iecla iblur icloud".split(" "));
-const SOFT_SHARE = 0.65;
+const SOFT = new Set("igyr itor icube itempl isoie inebu imont icaus ifeu iecla iblur icloud iliss ijoy".split(" "));
+const SOFT_SHARE = 0.7;
 
 /** Ce qu'un module garde d'une image à l'autre, même sans être calculé. */
 type State = { type: string; cv: Float32Array; phase: number; turns: Float32Array; at: number };
@@ -239,6 +239,9 @@ export class ImageRack {
   private pixels = new Uint8Array(8 * 8 * 4);
   width = 0;
   height = 0;
+  /** Définition des calques par rapport à l'écran. L'écran, lui, est toujours calculé en entier : ses couleurs restent nettes. */
+  private inner = 1;
+  private beat = 0;
   error: string | null = null;
 
   constructor(readonly canvas: HTMLCanvasElement) {
@@ -276,39 +279,45 @@ export class ImageRack {
     return f;
   }
 
-  /** Taille des images ; les textures sont recréées. */
-  resize(w: number, h: number): void {
-    if (w === this.width && h === this.height) return;
+  /** Taille de l'écran et définition des calques ; les textures sont recréées. */
+  resize(w: number, h: number, inner = 1): void {
+    if (w === this.width && h === this.height && inner === this.inner) return;
     const gl = this.gl;
-    const [ow, oh] = [this.width, this.height];
+    const old = [...this.targets.values()].map((t) => this.extent(t));
     this.width = w;
     this.height = h;
+    this.inner = inner;
     // les images en cours sont reprises à la nouvelle taille : traînées et mémoires ne s'éteignent pas
-    for (const t of this.targets.values())
-      t.sides = t.sides.map((old) => {
-        const side = this.side(t.deep, t.share);
-        const [aw, ah, bw, bh] = [this.part(ow, t.share), this.part(oh, t.share), this.part(w, t.share), this.part(h, t.share)];
-        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, old.fbo);
+    [...this.targets.values()].forEach((t, i) => {
+      const [aw, ah] = old[i];
+      const [bw, bh] = this.extent(t);
+      if (aw === bw && ah === bh) return;
+      t.sides = t.sides.map((from) => {
+        const side = this.side(t.deep, bw, bh);
+        gl.bindFramebuffer(gl.READ_FRAMEBUFFER, from.fbo);
         gl.bindFramebuffer(gl.DRAW_FRAMEBUFFER, side.fbo);
         gl.blitFramebuffer(0, 0, aw, ah, 0, 0, bw, bh, gl.COLOR_BUFFER_BIT, gl.LINEAR);
-        gl.deleteTexture(old.tex);
-        gl.deleteFramebuffer(old.fbo);
+        gl.deleteTexture(from.tex);
+        gl.deleteFramebuffer(from.fbo);
         return side;
       });
+    });
     gl.bindFramebuffer(gl.FRAMEBUFFER, null);
   }
 
-  private part(size: number, share: number): number {
-    return Math.max(2, Math.round(size * share));
+  /** Taille en pixels de l'image d'un module. */
+  private extent(t: { share: number; final: boolean }): [number, number] {
+    const share = t.final ? 1 : t.share * this.inner;
+    return [Math.max(2, Math.round(this.width * share)), Math.max(2, Math.round(this.height * share))];
   }
 
-  private side(deep: boolean, share: number): Side {
-    const tex = this.texture(this.part(this.width, share), this.part(this.height, share), null, deep);
+  private side(deep: boolean, w: number, h: number): Side {
+    const tex = this.texture(w, h, null, deep);
     return { tex, fbo: this.frame(tex) };
   }
 
   /** Image d'un module ; `twice` : il se relit, il lui en faut deux, plus fines pour que les traînées s'éteignent. */
-  private target(id: string, twice: boolean, share: number): Target {
+  private target(id: string, twice: boolean, share: number, final: boolean): Target {
     let t = this.targets.get(id);
     if (t && t.sides.length < (twice ? 2 : 1)) {
       this.drop(id);
@@ -316,7 +325,8 @@ export class ImageRack {
     }
     if (!t) {
       const deep = twice && this.deep;
-      t = { sides: Array.from({ length: twice ? 2 : 1 }, () => this.side(deep, share)), at: 0, deep, share };
+      const [w, h] = this.extent({ share, final });
+      t = { sides: Array.from({ length: twice ? 2 : 1 }, () => this.side(deep, w, h)), at: 0, deep, share, final };
       this.targets.set(id, t);
     }
     return t;
@@ -452,13 +462,24 @@ export class ImageRack {
       for (const f of this.nodes.get(id)!.from) want(this.source(f));
     };
     for (const n of nodes) if (n.type === "screen" || n.type === "luma") want(n.id);
-    this.turn = (this.turn + 1) % 8;
+    // ce qui ne sert que de fond à l'écran avance une image sur deux
+    const front = new Set<string>();
+    const lead = (id: string | null) => {
+      if (!id || front.has(id)) return;
+      front.add(id);
+      const n = this.nodes.get(id)!;
+      for (const f of n.type === "screen" ? n.from.slice(0, 1) : n.from) lead(this.source(f));
+    };
+    for (const n of nodes) if (n.type === "screen" || n.type === "luma") lead(n.id);
+    this.beat ^= 1;
+    this.turn = (this.turn + 1) % 24;
     nodes.forEach((n, i) => {
-      if (SWITCHES.has(n.type) || (!wanted.has(n.id) && i % 8 !== this.turn)) return;
+      if (SWITCHES.has(n.type) || (!wanted.has(n.id) && i % 24 !== this.turn)) return;
+      if (this.beat && wanted.has(n.id) && !front.has(n.id) && this.targets.has(n.id) && !MEMORY.has(n.type) && !(n.type in PARTS)) return;
       const from = n.from.map((f) => this.source(f));
       const memory = MEMORY.has(n.type) || n.type in PARTS;
-      const t = this.target(n.id, memory || from.includes(n.id), SOFT.has(n.type) ? SOFT_SHARE : 1);
-      const [tw, th] = [this.part(this.width, t.share), this.part(this.height, t.share)];
+      const t = this.target(n.id, memory || from.includes(n.id), SOFT.has(n.type) ? SOFT_SHARE : 1, n.type === "screen");
+      const [tw, th] = this.extent(t);
       if (memory && !step) return;
       const pr = this.program(n.type);
       if (!pr?.loc) return;

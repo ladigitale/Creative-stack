@@ -173,6 +173,9 @@ export class SonicCables extends LitElement {
     .tip.refused { background: var(--sc-danger, #dc2626); color: #fff; }
   `;
 
+  /** Prises en cours de pose : les câbles se retirent, puis se dessinent en une fois. */
+  @property({ attribute: false }) paused = false;
+
   @property({ type: String }) group = "";
   /** DataProvider (chemin pointé accepté) de la liste `[{from, to, color?}]`. */
   @property({ type: String }) links = "";
@@ -233,7 +236,11 @@ export class SonicCables extends LitElement {
 
   protected updated(changed: Map<string, unknown>): void {
     if (changed.has("links") && changed.get("links") !== undefined) this.bind();
-    if (changed.has("group")) this.refresh();
+    if (changed.has("group") || (changed.has("paused") && !this.paused)) this.refresh();
+  }
+
+  protected willUpdate(changed: Map<string, unknown>): void {
+    if (changed.has("paused") && this.paused) this.wires = [];
   }
 
   private bind(): void {
@@ -257,10 +264,10 @@ export class SonicCables extends LitElement {
 
   /** Redessine à la prochaine image (données, prises ou mise en page changées). */
   refresh = (): void => {
-    if (this.raf || !this.isConnected) return;
+    if (this.raf || this.paused || !this.isConnected) return;
     this.raf = requestAnimationFrame(() => {
       this.raf = 0;
-      this.draw();
+      if (!this.paused) this.draw();
     });
   };
 

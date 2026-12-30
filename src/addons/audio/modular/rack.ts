@@ -1,5 +1,6 @@
 import { LitElement, css, html, nothing, svg } from "lit";
 import { customElement, property, state } from "lit/decorators.js";
+import { guard } from "lit/directives/guard.js";
 import { repeat } from "lit/directives/repeat.js";
 import { listenDp } from "../../../shared/audio/dp";
 import { resolveAudioElement } from "../../../shared/audio/engine";
@@ -29,6 +30,9 @@ export function faceUnits(m: RackModule): number {
   return u;
 }
 
+/** Façades posées par groupe quand un patch neuf arrive. */
+const STEP = 14;
+
 /**
  * Façades du rack : écran, potards et prises de chaque module, câbles à tirer. N'écrit jamais le patch :
  * envoie `plug` / `unplug` (voir `sonic-cables`), `knob` `{id, k, v}` et `select` `{id}` au store `target`.
@@ -39,7 +43,7 @@ export class SonicModularRack extends LitElement {
   static styles = css`
     :host { display: block; --edge: color-mix(in srgb, var(--sc-base-content, #eee) 16%, transparent); }
     .rack { display: flex; flex-wrap: wrap; align-content: flex-start; }
-    .face {
+    .face { contain: layout style;
       position: relative; box-sizing: border-box; height: ${FACE_H}px; display: flex; flex-direction: column; align-items: stretch;
       background: var(--sc-base-100, #1d2027); border: 1px solid var(--edge); border-width: 1px 1px 1px 0; color: var(--sc-base-content, #eee);
     }
@@ -131,6 +135,8 @@ export class SonicModularRack extends LitElement {
     this.stop?.();
     this.stop = null;
     clearTimeout(this.later);
+    cancelAnimationFrame(this.laying);
+    this.laid = Infinity;
     this.watch?.disconnect();
     this.seen = true;
     this.resize?.disconnect();
@@ -164,7 +170,30 @@ export class SonicModularRack extends LitElement {
   private seen = true;
   private kept: Rack | null = null;
   private watch: IntersectionObserver | null = null;
+  /** Patch neuf : ses façades se posent d'un coup, sans mesurer ni animer des centaines d'éléments. */
+  private whole = false;
+  /** Façades déjà posées : un patch neuf arrive par petits groupes, l'image et les gestes passent entre deux. */
+  @state() private laid = Infinity;
+  private laying = 0;
+  private old = new Map<string, RackModule>();
+  private lay = (): void => {
+    if (this.isConnected && this.laid < this.order.length) {
+      this.laid += STEP;
+      this.laying = requestAnimationFrame(() => (this.laying = requestAnimationFrame(this.lay)));
+      return;
+    }
+    this.laid = Infinity;
+    this.old = new Map();
+  };
   private show(patch: Rack): void {
+    const kept = new Set(this.patch.modules.map((m) => m.id + m.def.type));
+    this.whole = patch.modules.filter((m) => !kept.has(m.id + m.def.type)).length > 40;
+    if (this.whole && this.hasUpdated && this.patch.modules.length) {
+      this.old = new Map(this.patch.modules.map((m) => [m.id, m]));
+      this.laid = STEP;
+      cancelAnimationFrame(this.laying);
+      this.laying = requestAnimationFrame(this.lay);
+    }
     this.patch = patch;
     this.sort();
   }
@@ -195,7 +224,7 @@ export class SonicModularRack extends LitElement {
 
   protected willUpdate(changed: Map<string, unknown>): void {
     if (changed.has("arrange")) this.sort();
-    if (changed.has("order") && this.hasUpdated) this.was = this.spots();
+    if (changed.has("order") && this.hasUpdated && !this.whole) this.was = this.spots();
   }
 
   private was: Map<string, DOMRect> | null = null;
@@ -211,8 +240,9 @@ export class SonicModularRack extends LitElement {
     this.attach();
     if (this.was) this.glide(this.was);
     this.was = null;
+    this.whole = false;
     if (changed.has("patch")) this.reveal();
-    this.paint();
+    if (this.laid >= this.order.length) this.paint();
   }
 
   /** Module ajouté puis choisi : l'amène à l'écran. */
@@ -288,10 +318,12 @@ export class SonicModularRack extends LitElement {
     this.attach();
     const dpr = Math.min(2, globalThis.devicePixelRatio || 1);
     this.source?.faces.clear();
+    if (!this.seen || this.laid < this.order.length) return;
     for (const f of this.faces()) {
       const c = f.querySelector("canvas");
       const r = f.getBoundingClientRect();
-      if (!c || r.bottom < 0 || r.top > innerHeight) continue;
+      if (r.top > innerHeight) break;
+      if (!c || r.bottom < 0 || !r.width) continue;
       const image = f.classList.contains("image");
       const w = Math.round((r.width - 7) * dpr);
       const h = Math.round((image ? 58 : 30) * dpr);
@@ -439,9 +471,11 @@ export class SonicModularRack extends LitElement {
 
   render() {
     const by = new Map(this.patch.modules.map((m) => [m.id, m]));
-    const list = this.order.map((id) => by.get(id)).filter((m): m is RackModule => !!m);
-    return html`<sonic-cables signal-label=${this.tr("Une image va sur une prise rose")} group=${this.group()} links=${this.rack ? `${this.rack}.cables` : ""} target=${this.target}>
-      <div class=${this.source?.picking ? "rack picking" : "rack"}>${repeat(list, (m) => m.id, (m) => this.face(m))}</div>
+    // pose en cours : les façades suivantes montrent encore l'ancien patch, celles déjà posées ne sont pas recalculées
+    const laying = this.laid < this.order.length;
+    const list = this.order.map((id, i) => (i < this.laid ? by.get(id) : this.old.get(id))).filter((m): m is RackModule => !!m);
+    return html`<sonic-cables .paused=${laying} signal-label=${this.tr("Une image va sur une prise rose")} group=${this.group()} links=${this.rack ? `${this.rack}.cables` : ""} target=${this.target}>
+      <div class=${this.source?.picking ? "rack picking" : "rack"}>${repeat(list, (m) => m.id, (m) => guard([laying ? m : {}], () => this.face(m)))}</div>
     </sonic-cables>`;
   }
 }
