@@ -250,6 +250,7 @@ export class SonicModularScreen extends LitElement {
     if (this.count % 2 === 0) for (const n of this.nodes) if (n.type === "luma") engine.sense(n.id, images.measure(n.id));
     if (this.count % 6 === 1) this.thumbs(engine, images, W, H);
     images.show(this.nodes.find((n) => n.type === "screen")?.id ?? null, 0, 0, W, H);
+    if (this.count % 30 === 7) engine.cite(images.credits());
     if (images.error && !this.error) {
       this.error = images.error;
       console.error("sonic-modular-screen", images.error);
