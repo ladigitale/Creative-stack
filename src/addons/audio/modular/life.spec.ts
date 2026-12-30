@@ -49,3 +49,47 @@ describe("jeu : petites variations", () => {
     expect(mean(0.55, 0.75)).toBeGreaterThan(mean(0, 0.15) + 0.04);
   });
 });
+
+describe("main : force et durée de chaque note", () => {
+  /** Une basse tenue par NOTE, sous une horloge régulière : longueur et sommet de chaque note. */
+  const notes = (life: unknown) => {
+    const p = boot();
+    p.receive(toGraph(readRack({
+      playing: true, life,
+      modules: [{ id: "c", type: "clock", p: { bpm: 120, swing: 0 } }, { id: "n", type: "note" }, { id: "d", type: "dc", p: { v: 1 } }, { id: "e", type: "adsr", p: { a: 0.001, d: 0.05, s: 0.8, r: 0.01 } }, { id: "a", type: "vca", p: {} }, { id: "x", type: "out", p: { lvl: 0.7 } }],
+      cables: [{ from: "c.o18", to: "n.gate" }, { from: "n.ogate", to: "e.gate" }, { from: "d.oout", to: "a.in" }, { from: "e.oenv", to: "a.cv" }, { from: "a.oout", to: "x.l" }],
+    })));
+    const env: number[] = [];
+    const e = (p as unknown as { byId: Map<string, { y: Float32Array }> }).byId.get("e")!;
+    for (let b = 0; b < 48000 * 16 / 128; b++) {
+      p.process([], [[new Float32Array(128), new Float32Array(128)]]);
+      env.push(e.y[0]);
+    }
+    const out: { len: number; top: number }[] = [];
+    let len = 0, top = 0;
+    for (const v of env) {
+      if (v > 0.2) { len++; top = Math.max(top, v); }
+      else if (len) { out.push({ len, top }); len = top = 0; }
+    }
+    // par croche (250 ms) : la part du temps où ça sonne
+    const step = 48000 / 4 / 128;
+    const share = Array.from({ length: Math.floor(env.length / step) }, (_, i) => env.slice(Math.round(i * step), Math.round((i + 1) * step)).filter((v) => v > 0.2).length / step);
+    return { notes: out.slice(1), share: share.slice(1) };
+  };
+
+  it("les durées varient franchement, les forces plus finement, et un motif revient", () => {
+    const { notes: n, share } = notes(true);
+    const L = n.map((x) => x.len);
+    expect(n.length).toBeGreaterThan(20);
+    expect(Math.max(...L) / Math.min(...L)).toBeGreaterThan(2);
+    expect(new Set(n.map((x) => x.top.toFixed(2))).size).toBeGreaterThan(5);
+    let same = 0;
+    for (let i = 8; i < share.length; i++) if (Math.abs(share[i] - share[i - 8]) <= 0.2) same++;
+    expect(same / (share.length - 8)).toBeGreaterThan(0.5);
+  });
+
+  it("sans `life`, toutes les notes sont pareilles", () => {
+    const L = notes(undefined).notes.map((x) => x.len);
+    expect(Math.max(...L) - Math.min(...L)).toBeLessThanOrEqual(1);
+  });
+});

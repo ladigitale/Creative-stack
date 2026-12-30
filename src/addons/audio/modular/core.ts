@@ -1,7 +1,7 @@
 /** Logique pure du rack modulaire : lecture du patch, graphe envoyé au processeur, rangement des façades. */
 import { nodeOf, readLinks, type CableLink } from "../../interactive";
 import { readMacros, wire, type Macro, type MacroTarget } from "./macro";
-import { lifeOf, pitched } from "./life";
+import { handOf, lifeOf, pitched } from "./life";
 import { DEF, MAX_IMAGES, MAX_MODULES, type ModuleDef } from "./defs";
 
 /** `p` réglages entendus, `base` réglages propres (sans macro), `by` macro qui tient chaque potard. */
@@ -13,7 +13,7 @@ export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolea
   life: string };
 export type Graph = {
   k: "graph";
-  mods: { id: string; t: string; p: number[]; v: number; h?: number[] }[];
+  mods: { id: string; t: string; p: number[]; v: number; h?: number[]; s?: [number, number] }[];
   /** [module source, sortie, module cible, entrée] */
   cab: [string, number, string, number][];
   /** Prise : quand elle change, aucun module ne garde sa mémoire. */
@@ -99,6 +99,7 @@ export function toGraph(rack: Rack): Graph {
       id: m.id, t: m.def.image && m.def.type !== "luma" ? "img" : m.def.type, p: m.def.image ? [] : m.p,
       v: cab.filter((c) => c[0] === m.id).reduce((x, c) => Math.min(x, c[1]), 9) % 9,
       h: rack.life ? lifeOf(m, tuned) : undefined,
+      s: rack.life ? handOf(m, byId, rack.cables) : undefined,
     })),
     cab,
   };
