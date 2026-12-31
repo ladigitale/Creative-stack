@@ -27,6 +27,11 @@ function polyBlep(t, dt) {
 }
 
 /** tanh rapide (Padé), borné. */
+/** Garde-fou d'une boucle : rien ne change jusqu'à 1, au-delà le retour s'arrondit et ne dépasse pas 1,6. */
+function tame(x) {
+  const a = x < 0 ? -x : x;
+  return a <= 1 ? x : (x < 0 ? -1 : 1) * (1 + 0.6 * softClip((a - 1) / 0.6));
+}
 function softClip(x) {
   if (x > 3) return 1;
   if (x < -3) return -1;
@@ -740,7 +745,8 @@ function detour(m, i, q, o, s, at) {
           if (k === 0) l[8] = [2, 3, 4, 6][(dice(4) * 4) | 0];
           if (k === 2) l[8] = [4, 4, 2, 1].filter((b) => s & b)[(dice(4) * [4, 4, 2, 1].filter((b) => s & b).length) | 0];
           if (k === 4) l[8] = [1, 2, 4, 8].filter((b) => all & ~s & b)[(dice(4) * [1, 2, 4, 8].filter((b) => all & ~s & b).length) | 0];
-          if (k === 5) l[8] = [5, -2, 3, -4, -5, 2][(dice(4) * 6) | 0];
+          // tons voisins : la sous-dominante et la dominante d'abord
+          if (k === 5) l[8] = [5, -5, 5, -5, 3, -2][(dice(4) * 6) | 0];
         }
       }
     }
@@ -1007,7 +1013,10 @@ const MODULAR = {
     const use = m.outs;
     const f = C4 * p2(m, 0, i[0] + (q[0] + w.wander(q[3], sr)) / 12 + i[1] * q[1] * 4);
     const dt = Math.min(0.45, f / sr);
-    const pw = clamp(q[2] + i[2] * 0.45, 0.03, 0.97);
+    // DRIFT ne touche pas que la hauteur : la largeur et le mordant se promènent aussi, comme sur un circuit qui chauffe
+    const old = use & 12 && q[3] > 0 ? Math.min(1, q[3] * 7) : 0;
+    const astray = old ? stray(m, sr) : 0;
+    const pw = clamp(q[2] + i[2] * 0.45 + 0.13 * old * astray, 0.03, 0.97);
     // phase : l'écart demandé est rattrapé sans jamais reculer ni sauter, les fronts restent nets
     let go = dt;
     if (m.c & 16) {
@@ -1059,6 +1068,15 @@ const MODULAR = {
     o[1] = w.out(1, tri(x));
     o[2] = w.out(2, teeth(ph, twin, size));
     o[3] = w.out(3, high ? 1 : -1) * (m.c & 4 ? clamp(Math.sin(Math.PI * clamp(q[2], 0.03, 0.97)) / Math.sin(Math.PI * pw), 0.5, 1.7) : 1);
+    if (old) {
+      // les aigus s'usent un peu et respirent : au-delà du cinquième harmonique environ, jamais deux fois pareil
+      const c = Math.min(0.9, (TAU * Math.max(500, f * (5 - 3 * astray))) / sr);
+      const s = m.mel || (m.mel = new Float64Array(2));
+      s[0] += (o[2] - s[0]) * c;
+      s[1] += (o[3] - s[1]) * c;
+      o[2] += (s[0] - o[2]) * 0.7 * old;
+      o[3] += (s[1] - o[3]) * 0.7 * old;
+    }
     w.next();
   },
   saws(m, i, q, o, sr) {
@@ -1350,7 +1368,7 @@ const MODULAR = {
     m.a += (y - m.a) * (1 - clamp(q[2] + i[3], 0, 1) * 0.95);
     const g = clamp(q[1] + i[2], -1, 1);
     const fb = g < 0 ? -Math.sqrt(-g) : Math.sqrt(g);
-    b[m.w] = clamp(i[0] + m.a * fb * 0.999, -4, 4);
+    b[m.w] = tame(i[0] + m.a * fb * 0.999);
     if (++m.w >= 8192) m.w = 0;
     o[0] = m.a;
   },
@@ -1358,7 +1376,7 @@ const MODULAR = {
     const b = buf(m, 8192);
     const y = readAt(b, m.w, clamp(q[0] * 0.001 * sr, 1, 8190));
     const x = i[0] + y * q[1];
-    b[m.w] = clamp(x, -4, 4);
+    b[m.w] = tame(x);
     if (++m.w >= 8192) m.w = 0;
     o[0] = y - x * q[1];
   },
@@ -1832,7 +1850,7 @@ const MODULAR = {
     m.d = m.d === 0 ? t : m.d + (t - m.d) * 0.0006;
     const a = readAt(m.l[0], m.w, m.d);
     const b = readAt(m.l[1], m.w, m.d);
-    m.l[0][m.w] = clamp(i[0] + b * q[1], -4, 4);
+    m.l[0][m.w] = tame(i[0] + b * q[1]);
     m.l[1][m.w] = a;
     if (++m.w >= 131072) m.w = 0;
     o[0] = i[0] * (1 - q[2]) + a * q[2];
@@ -1851,7 +1869,7 @@ const MODULAR = {
     m.ph += q[0] / sr;
     if (m.ph >= 1) m.ph -= 1;
     const y = readAt(b, m.w, (0.0008 + 0.004 * q[1] * (1 + Math.sin(TAU * m.ph))) * sr);
-    b[m.w] = clamp(i[0] + y * q[2] * 0.95, -4, 4);
+    b[m.w] = tame(i[0] + y * q[2] * 0.95);
     if (++m.w >= 4096) m.w = 0;
     o[0] = (i[0] + y) * 0.65;
   },
