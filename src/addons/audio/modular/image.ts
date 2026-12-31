@@ -23,7 +23,7 @@ export const IMAGE_GLSL: Record<string, string> = {
   iword: "float z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=(p-spot(z))/z+.5,b=step(abs(q-.5),vec2(.5));vec2 t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
   isign: "float n=k[1],z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=n<1.5?(p-spot(z))/z+.5:fract(p/z*n+.5);vec2 b=step(abs(q-.5),vec2(.5)),t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
   // la photo couvre le cadre et s'y promène ; pas encore de photo : des nuages
-  iactu: "float z=k[1]*exp2(max(0.,c[1])*1.5);vec2 s=vec2(textureSize(W,0));float a=px.x*s.y/(px.y*s.x);vec2 v=(a<1.?vec2(a,1.):vec2(1.,1./a))/z,q=.5+(u-.5)*v+.5*(1.-v)*vec2(sin(ph*.41+1.),cos(ph*.29));vec3 x;if((mask&1024)==0){float n=.6*noise(vec3(p*3.+ph*.1,ph*.3))+.4*noise(vec3(p*8.,ph*.4+9.));x=vec3(smoothstep(.25,.75,n));}else x=texture(W,vec2(q.x,1.-q.y)).rgb;o=mix(x,smoothstep(.25,.75,x),k[3]);",
+  iactu: "float z=k[1]*(1.1-.1*cos(ph*2.5))*(1.+.08*clamp(c[1],0.,1.));vec2 s=vec2(textureSize(W,0));float a=px.x*s.y/(px.y*s.x);vec2 v=(a<1.?vec2(a,1.):vec2(1.,1./a))/z,q=.5+(u-.5)*v;vec3 x;if((mask&1024)==0){float n=.6*noise(vec3(p*3.+ph*.1,ph*.3))+.4*noise(vec3(p*8.,ph*.4+9.));x=vec3(smoothstep(.25,.75,n));}else x=texture(W,vec2(q.x,1.-q.y)).rgb;o=mix(x,smoothstep(.25,.75,x),k[3]);",
   icolor: "o=hsv(fract(k[0]+c[0]),k[1],clamp(k[2]+c[1],0.,1.));",
   irot: "o=A(uv(turn(p-ct,radians(k[0])+TAU*(ph+c[0]))+ct));",
   izoom: "o=A(uv((p-ct)/(k[0]*exp2(c[0]*2.))+ct));",
