@@ -9,6 +9,7 @@ import { dispatch, nodeOf } from "../../interactive";
 import { SonicMidi } from "../midi";
 import { encode, type MidiMessage } from "../midi/core";
 import { readRack, toGraph, type Rack, steadyOptions } from "./core";
+import { syllables } from "./speech";
 import { loadSung, loadTake, sungKey, takeKey, type Take } from "./bank";
 import { loadPlayed, playedKey } from "./played";
 import { macroValue, type Macro } from "./macro";
@@ -96,6 +97,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   /** Sons envoyés au processeur, et ceux qui arrivent, par prise. */
   private photos: ModularState["photos"] = [];
   private bank = new Map<number, Take | null>();
+  private said = new Map<string, string>();
   private asking: ReturnType<typeof setTimeout> | null = null;
   private tensions = new Map<string, Float32Array>();
   /** Potard tenu, pas encore dans le patch. */
@@ -540,6 +542,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.node.disconnect();
     this.node = null;
     this.bank.clear();
+    this.said.clear();
   }
 
   /**
@@ -570,6 +573,15 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     const ref = (this.output || "master").trim();
     const el = ref === "master" || ref === "none" ? null : resolveAudioElement(this, ref);
     this.route.to(ref === "none" ? null : ((isAudioSink(el) ? el.getAudioInput() : null) ?? master));
+  }
+
+  /** Envoie au processeur les syllabes des textes changés. */
+  private speak(port: MessagePort): void {
+    const now = new Map(this.patch.modules.filter((m) => m.text !== undefined).map((m) => [m.id, `${m.p[0]}${m.text}`]));
+    for (const id of this.said.keys()) if (!now.has(id)) port.postMessage({ k: "bank", key: `t${id}` });
+    for (const m of this.patch.modules)
+      if (m.text !== undefined && this.said.get(m.id) !== now.get(m.id)) port.postMessage({ k: "bank", key: `t${m.id}`, data: syllables(m.text, m.p[0]) });
+    this.said = now;
   }
 
   /** Demande les sons du patch, oublie les autres. Attend un instant : un potard qui tourne traverse beaucoup de prises. */
@@ -621,6 +633,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
         this.expect();
       }
       this.fetchBank();
+      this.speak(port);
       port.postMessage({ k: "play", v: this.patch.playing });
       this.release(this.patch.playing ? new Set(this.patch.modules.filter((m) => m.def.family === "io").map((m) => m.id)) : new Set());
       this.reach();

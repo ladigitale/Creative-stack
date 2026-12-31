@@ -41,7 +41,7 @@ export function lifeOf(m: RackModule, tuned: ReadonlySet<string>): number[] | un
 }
 
 const seed = (s: string) => [...s].reduce((h, c) => (h * 31 + c.charCodeAt(0)) % 9973, 7);
-const STRUCK = new Set(["ad", "adsr", "touch", "play", "chant"]);
+const STRUCK = new Set(["ad", "adsr", "touch", "play", "chant", "robot"]);
 
 /**
  * Main : les enveloppes, TOUCH et JOUÉ qu'une même frappe déclenche partagent la même force et la même durée, note par note.
