@@ -604,8 +604,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
           (t) => {
             if (this.node !== node || !this.bank.has(key)) return;
             this.bank.set(key, t);
-            const { f0, hop, mid } = t as Take;
-            const sung = f0 ? { f0, hop, mid } : {};
+            const { f0, hop, mid, notes } = t as Take;
+            const sung = f0 ? { f0, hop, mid, notes } : {};
             node.port.postMessage({ k: "bank", key, data: t.data, cuts: t.cuts, ...sung });
             this.publish();
           },
