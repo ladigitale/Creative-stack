@@ -1875,6 +1875,92 @@ const MODULAR = {
     o[0] = Math.tanh(dry * (kind === 1 ? 2.6 : kind === 2 ? 3.4 : 2)) * q[7];
     o[1] = m.kx[2] > 0 ? m.kx[2] : 0;
   },
+  chant(m, i, q, o, sr) {
+    // une phrase parlée devient chantée : à chaque coup la syllabe suivante, étirée jusqu'au prochain, à la hauteur demandée
+    const t = m.io.bank.get(500000 + q[0] * 1000 + q[1]);
+    if (!t || !t.f0) return (o[0] = o[1] = 0);
+    const b = t.data;
+    const n = b.length;
+    if (!m.l) {
+      // grains posés à l'avance dans une boucle : 8192 cases
+      m.buf = new Float32Array(8192);
+      // lecture, fin de syllabe, prochain grain (échantillons), hauteur jouée, temps depuis la frappe, volume, force, niveau de la syllabe, écart attendu, reprise d'octave, repos
+      m.l = new Float64Array(12);
+      m.k = -1;
+      m.ph = 0;
+      m.l[8] = sr / 2;
+      m.l[11] = 1;
+    }
+    const g = m.l;
+    const buf = m.buf;
+    const hop = t.hop;
+    const f0 = t.f0;
+    if (up(m, 0, i[0])) {
+      const cuts = t.cuts;
+      // la première syllabe est choisie (START), puis la phrase se déroule et recommence
+      m.k = m.k < 0 || m.k + 1 >= cuts.length ? Math.min(cuts.length - 1, Math.floor(q[2] * cuts.length)) : m.k + 1;
+      g[0] = cuts[m.k];
+      g[1] = m.k + 1 < cuts.length ? cuts[m.k + 1] : n;
+      if (g[4] > sr * 0.03) g[8] = Math.min(g[4], sr * 3);
+      g[4] = 0;
+      g[2] = 0;
+      g[11] = 0;
+      // chaque syllabe au même niveau
+      let e = 1e-6;
+      const end = Math.min(g[1], g[0] + sr * 0.5);
+      for (let j = g[0] | 0; j < end; j += 4) e = Math.max(e, Math.abs(b[j]));
+      g[7] = Math.min(6, 0.7 / e);
+      g[6] = m.hand ? 0.6 + 0.5 * strike(m.hand) : 0.8 + 0.2 * Math.random();
+      if (q[6] < 0.001) g[3] = 0;
+    }
+    if (m.k < 0) return (o[0] = o[1] = 0);
+    g[4]++;
+    if (!g[11] && --g[2] <= 0) {
+      // un grain : deux périodes de voix autour d'un sommet, reposées à la période voulue
+      const at = g[0];
+      const f = f0[Math.min(f0.length - 1, (at / hop) | 0)];
+      if (at >= g[1] - 8 || at >= n - 8) g[11] = 1;
+      else {
+        let half = sr * 0.006;
+        let step = sr * 0.006;
+        let c = at;
+        let slow = 1;
+        if (f > 0) {
+          const own = sr / f;
+          // la hauteur demandée se replie dans la voix, à une demi-octave au plus de la phrase ; elle arrive parfois juste après le coup
+          if (g[4] < sr * 0.02 && m.c & 2) g[9] = Math.round(Math.log2(t.mid / 261.626) - (i[1] + q[3] / 12));
+          const want = m.c & 2 ? 261.626 * exp2(i[1] + q[3] / 12 + g[9]) : 261.626 * exp2(Math.round(Math.log2(f / 261.626) * 12) / 12 + q[3] / 12);
+          // de la voix parlée (0) à la note tenue droite (1) ; un vibrato vient sur les notes longues
+          const goal = f * Math.pow(want / f, q[4]);
+          g[3] = g[3] ? g[3] * Math.pow(goal / g[3], 1 - Math.exp(-step / (sr * (0.002 + 0.12 * q[6])))) : goal;
+          const wave = 1 + 0.011 * q[4] * clamp(g[4] / sr / 0.35 - 0.7, 0, 1) * Math.sin((TAU * 5.4 * g[4]) / sr);
+          step = sr / clamp(g[3] * wave, 50, 900);
+          half = Math.min(own, sr / 60);
+          let top = 0;
+          for (let j = Math.max(0, (at - own * 0.5) | 0), z = Math.min(n - 1, at + own * 0.5); j < z; j++)
+            if (b[j] > top) {
+              top = b[j];
+              c = j;
+            }
+          // la voyelle s'étire pour tenir jusqu'au coup suivant
+          slow = 1 + (clamp((g[8] * 0.92) / Math.max(1, g[1] - (t.cuts[m.k] || 0)), 0.5, 5) - 1) * q[5];
+        }
+        const size = Math.min(2000, half | 0);
+        const soft = f > 0 ? Math.min(1.4, Math.sqrt(step / half)) : 1;
+        for (let j = -size; j < size; j++) {
+          const p = (c + j) | 0;
+          if (p >= 0 && p < n) buf[(m.ph + size + j) & 8191] += b[p] * (0.5 + 0.5 * Math.cos((Math.PI * j) / size)) * soft;
+        }
+        g[0] += step / slow;
+        g[2] = step;
+      }
+    }
+    const x = buf[m.ph];
+    buf[m.ph] = 0;
+    m.ph = (m.ph + 1) & 8191;
+    o[0] = x * g[7] * g[6] * q[7];
+    o[1] = clamp(m.k / Math.max(1, t.cuts.length - 1), 0, 1);
+  },
   play(m, i, q, o, sr) {
     // un instrument joué : la prise la plus proche en hauteur et en force, jamais deux fois de suite la même
     const t = m.io.bank.get(900000 + q[0]);

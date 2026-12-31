@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { KINDS, PHRASE, loadTake, prepare, takeKey } from "./bank";
+import { KINDS, PHRASE, loadTake, prepare, sungKey, takeKey, voicePitch } from "./bank";
 import { TAKEN } from "./takes";
 import { readRack, toGraph } from "./core";
 
@@ -151,5 +151,66 @@ describe("sons du dehors", () => {
 
   it("les recherches ne visent que le domaine public", () => {
     for (const [name, q] of KINDS) expect(q, name).toContain("licenseurl:*publicdomain*");
+  });
+});
+
+/** Une voix de synthèse : dix syllabes, un souffle puis une voyelle dont la hauteur bouge comme en parlant. */
+function spoken(): { data: Float32Array; cuts: Float32Array } {
+  const data = new Float32Array(SR * 3);
+  const cuts = Float32Array.from({ length: 10 }, (_, k) => k * SR * 0.3);
+  let ph = 0;
+  let a = 0;
+  let b = 0;
+  for (let i = 0; i < data.length; i++) {
+    const s = (i / SR) % 0.3;
+    const f = 118 + 22 * Math.sin(i / 9000) - 40 * s;
+    ph += f / SR;
+    const pulse = ph >= 1 ? 1 : 0;
+    if (ph >= 1) ph -= 1;
+    const x = s < 0.04 ? (((i * 7919) % 1000) / 1000 - 0.5) * 0.12 : s < 0.25 ? pulse : 0;
+    const y = x + 1.9 * a - 0.93 * b;
+    b = a;
+    a = y;
+    data[i] = y * 0.1;
+  }
+  return { data, cuts };
+}
+
+describe("faire chanter une voix parlée", () => {
+  const take = spoken();
+  const heard = voicePitch(take.data, SR);
+  it("suit la hauteur de la voix et reconnaît les souffles", () => {
+    const at = (s: number) => heard.f0[Math.round((s * SR) / heard.hop)];
+    for (const s of [0.15, 0.75, 1.35, 2.25]) expect(Math.abs(at(s) / (118 + 22 * Math.sin((s * SR) / 9000) - 40 * (s % 0.3)) - 1), String(s)).toBeLessThan(0.04);
+    expect(at(0.28)).toBe(0);
+    expect(heard.mid).toBeGreaterThan(85);
+    expect(heard.mid).toBeLessThan(145);
+  });
+  it("chaque coup chante la syllabe suivante, juste, à la hauteur du câble, repliée dans la voix", () => {
+    for (const note of [0, 4, 7, 14]) {
+      const p = new (boot())();
+      p.receive(toGraph(readRack({
+        modules: [{ id: "1", type: "lfo", p: { rate: 2 } }, { id: "4", type: "ofs", p: { v: note / 12 } }, { id: "2", type: "chant", p: { kind: 12, n: 0, tune: 1, hold: 1 } }, { id: "3", type: "out", p: { lvl: 1 } }],
+        cables: [{ from: "1.osqr", to: "2.trig" }, { from: "4.oout", to: "2.voct" }, { from: "2.oout", to: "3.l" }],
+      })));
+      p.receive({ k: "bank", key: sungKey(12, 0), ...take, ...heard });
+      const out: number[] = [];
+      for (let n = 0; n < (SR * 4) / 128; n++) {
+        const o = [[new Float32Array(128), new Float32Array(128)]];
+        p.process([], o);
+        out.push(...o[0][0]);
+      }
+      const sung = voicePitch(Float32Array.from(out), SR);
+      const cents = [...sung.f0].slice(Math.round(SR / sung.hop)).filter((f) => f > 0).map((f) => {
+        const x = Math.log2(f / 261.626) - note / 12;
+        return Math.abs(x - Math.round(x)) * 1200;
+      }).sort((a, b) => a - b);
+      expect(cents.length, String(note)).toBeGreaterThan(180);
+      expect(cents[cents.length >> 1], String(note)).toBeLessThan(18);
+      expect(cents[Math.floor(cents.length * 0.8)], String(note)).toBeLessThan(45);
+      const top = out.reduce((a, v) => Math.max(a, Math.abs(v)), 0);
+      expect(top).toBeLessThan(1.6);
+      expect(top).toBeGreaterThan(0.2);
+    }
   });
 });
