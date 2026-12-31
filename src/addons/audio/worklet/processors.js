@@ -895,6 +895,16 @@ function shake(m, since, depth, sr) {
   s[6] += (rise * rise * (3 - 2 * rise) * depth * s[4] * s[2] - s[6]) * (25 / sr);
   return s[6];
 }
+/** Un réglage qui ne tient pas en place : une promenade lente entre -1 et 1, jamais deux fois la même. */
+function stray(m, sr) {
+  const s = m.sty || (m.sty = new Float64Array(3));
+  if (--s[2] <= 0) {
+    s[1] = Math.random() * 2 - 1;
+    s[2] = sr * (0.3 + 1.1 * Math.random());
+  }
+  s[0] += (s[1] - s[0]) * (2.2 / sr);
+  return s[0];
+}
 /** Hauteur tirée pour un passe-bande, en réglage de filtre, autour de la moitié de TONE. */
 const band = (tone, sr) => 2 * Math.sin((Math.PI * clamp(tone * 0.5 * 2 ** (Math.random() * 2.6 - 1.4), 180, 3600)) / sr);
 /** Passe-bande à quatre cases de `l` : réglage, visée, deux mémoires. */
@@ -1357,8 +1367,9 @@ const MODULAR = {
     m.a = i[0];
     o[0] = m.b;
   },
-  fold(m, i, q, o) {
-    const x = i[0] * (q[0] + i[1] * 4) + q[1];
+  fold(m, i, q, o, sr) {
+    const d = stray(m, sr);
+    const x = i[0] * (q[0] * (1 + 0.16 * d) + i[1] * 4) + q[1] + 0.09 * d;
     const y = steady(m, Math.sin((x + i[2]) * 1.5707963));
     o[0] = m.c & 4 ? even(m, Math.sin(x * 1.5707963), y) : y;
   },
@@ -2180,7 +2191,7 @@ const MODULAR = {
         const v = MOUTH[p];
         if (!v) continue;
         // une plosive : silence, éclat, souffle ; les autres d'un seul tenant
-        if (v[7] === 1) out.push([p, v[4] ? 0.034 : 0.04, 1], [p, 0.014, 2], [p, v[4] ? 0.01 : 0.026, 3]);
+        if (v[7] === 1) out.push([p, v[4] ? 0.045 : 0.06, 1], [p, 0.014, 2], [p, v[4] ? 0.01 : 0.026, 3]);
         else out.push([p, v[8] * 1.15, 0]);
       }
       for (const x of out) long += x[1];
@@ -2279,7 +2290,7 @@ const MODULAR = {
       c[10] = 2 * r * Math.cos((TAU * Math.min(w[13], sr * 0.45)) / sr);
       c[11] = -r * r;
       // hauteur : le câble, replié dans le registre de la bouche ; sans câble, une phrase qui descend un peu
-      const mid = 118 * Math.pow(q[1], 2.6);
+      const mid = 98 * Math.pow(q[1], 2.6);
       if (m.c & 2 && (g[3] < sr * 0.02 || !g[1])) g[5] = Math.round(Math.log2(mid / 261.626) - i[1]);
       const y = s[Math.max(0, m.k)];
       const goal = (m.c & 2 ? 261.626 * exp2(i[1] + g[5]) : mid * (y.rest ? 0.86 : 1.06 - 0.1 * ((m.k % 5) / 5))) * exp2(q[2] / 12);
@@ -2998,8 +3009,9 @@ const MODULAR = {
     m.a = softClip(x);
     o[0] = (i[0] + x) * 0.6;
   },
-  tfold(m, i, q, o) {
-    const x = (i[0] * (q[0] + i[1] * 4) + q[1]) * 0.25 + 0.25;
+  tfold(m, i, q, o, sr) {
+    const d = stray(m, sr);
+    const x = (i[0] * (q[0] * (1 + 0.16 * d) + i[1] * 4) + q[1] + 0.09 * d) * 0.25 + 0.25;
     const y = steady(m, 1 - 4 * Math.abs(frac(x + i[2] * 0.25) - 0.5));
     o[0] = m.c & 4 ? even(m, 1 - 4 * Math.abs(frac(x) - 0.5), y) : y;
   },
