@@ -1,7 +1,7 @@
 import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
-import { KINDS, PHRASE, loadTake, prepare, sungKey, takeKey, voicePitch } from "./bank";
+import { KINDS, PHRASE, loadTake, prepare, sungKey, takeKey, voiceNotes, voicePitch } from "./bank";
 import { TAKEN } from "./takes";
 import { readRack, toGraph } from "./core";
 
@@ -190,10 +190,10 @@ describe("faire chanter une voix parlée", () => {
     for (const note of [0, 4, 7, 14]) {
       const p = new (boot())();
       p.receive(toGraph(readRack({
-        modules: [{ id: "1", type: "lfo", p: { rate: 2 } }, { id: "4", type: "ofs", p: { v: note / 12 } }, { id: "2", type: "chant", p: { kind: 12, n: 0, tune: 1, hold: 1 } }, { id: "3", type: "out", p: { lvl: 1 } }],
+        modules: [{ id: "1", type: "lfo", p: { rate: 2 } }, { id: "4", type: "ofs", p: { v: note / 12 } }, { id: "2", type: "chant", p: { kind: 12, n: 0, tune: 1, hold: 1, vib: 0 } }, { id: "3", type: "out", p: { lvl: 1 } }],
         cables: [{ from: "1.osqr", to: "2.trig" }, { from: "4.oout", to: "2.voct" }, { from: "2.oout", to: "3.l" }],
       })));
-      p.receive({ k: "bank", key: sungKey(12, 0), ...take, ...heard });
+      p.receive({ k: "bank", key: sungKey(12, 0), ...take, ...heard, notes: voiceNotes(take.data, take.cuts, heard, SR) });
       const out: number[] = [];
       for (let n = 0; n < (SR * 4) / 128; n++) {
         const o = [[new Float32Array(128), new Float32Array(128)]];

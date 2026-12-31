@@ -40,7 +40,7 @@ export const SECONDS = 12;
 /** Phrase entière : jusqu'à cette durée. */
 export const PHRASE = 20;
 
-export type Take = { data: Float32Array; cuts: Float32Array; title: string; by: string; url: string; f0?: Float32Array; hop?: number; mid?: number };
+export type Take = { data: Float32Array; cuts: Float32Array; title: string; by: string; url: string; f0?: Float32Array; hop?: number; mid?: number; notes?: Float32Array };
 export const takeKey = (kind: number, n: number): number => Math.round(kind) * 1000 + Math.round(n);
 /** La même prise, avec sa hauteur mesurée pas à pas : pour la faire chanter. */
 export const sungKey = (kind: number, n: number): number => 500000 + takeKey(kind, n);
@@ -275,5 +275,37 @@ export function voicePitch(data: Float32Array, sr: number): { f0: Float32Array; 
 /** Une prise et sa hauteur ; la mesure prend un instant, elle n'est faite que pour un module CHANT. */
 export async function loadSung(kind: number, n: number, ac: BaseAudioContext): Promise<Take> {
   const t = await loadTake(kind, n, ac);
-  return { ...t, ...voicePitch(t.data, ac.sampleRate) };
+  const heard = voicePitch(t.data, ac.sampleRate);
+  return { ...t, ...heard, notes: voiceNotes(t.data, t.cuts, heard, ac.sampleRate) };
+}
+
+/**
+ * Les notes possibles d'une voix, cinq valeurs chacune (échantillons) : début de la consonne, début et fin de la voyelle,
+ * volume à lui donner, 1 si un silence suit (fin de phrase). Une voyelle est un passage voisé ; une attaque franche le coupe.
+ */
+export function voiceNotes(data: Float32Array, cuts: Float32Array, { f0, hop }: { f0: Float32Array; hop: number }, sr: number): Float32Array {
+  const runs: [number, number][] = [];
+  const least = Math.round((0.045 * sr) / hop);
+  for (let k = 0, from = -1; k <= f0.length; k++) {
+    const on = k < f0.length && (f0[k] > 0 || (from >= 0 && f0[k + 1] > 0));
+    if (on && from < 0) from = k;
+    if (on || from < 0) continue;
+    const marks = [...cuts].map((c) => Math.round(c / hop)).filter((c) => c > from + least && c < k - least);
+    let a = from;
+    for (const c of [...marks, k]) {
+      if (c - a >= least) runs.push([a * hop, c * hop]);
+      a = c;
+    }
+    from = -1;
+  }
+  const out: number[] = [];
+  runs.forEach(([a, b], j) => {
+    const before = j ? runs[j - 1][1] : 0;
+    let e = 0;
+    for (let i = a; i < b; i++) e += data[i] ** 2;
+    const rms = Math.sqrt(e / (b - a));
+    const last = j === runs.length - 1 || runs[j + 1][0] - b > 0.3 * sr;
+    out.push(Math.max(before, a - 0.16 * sr), a, b, Math.min(8, 0.16 / Math.max(1e-4, rms)), last ? 1 : 0);
+  });
+  return Float32Array.from(out);
 }

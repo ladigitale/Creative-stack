@@ -763,46 +763,109 @@ function stepper(m, clk, rst, n) {
   return true;
 }
 
+// --- le scratch ---
+// Une figure : durée en doubles croches, et pour chaque instant u de 0 à 1 la place du disque (0 à 1) et le fader (0 à 1).
+// Le fader fait la moitié du travail : il coupe le tournant du chirp, clique dans l'élan du flare, hache le transformer.
+const swing = (u) => (1 - Math.cos(Math.PI * clamp(u, 0, 1))) / 2;
+const there = (u) => (u < 0.5 ? swing(u * 2) : swing(2 - u * 2));
+/** `n` clics dans chaque sens : le fader se ferme un instant et rouvre, sans toucher au tournant. */
+const clicks = (u, n) => {
+  const s = ((u * 2) % 1) * (n + 1);
+  const k = Math.round(s);
+  return k > 0 && k <= n && Math.abs(s - k) < 0.17 ? 0 : 1;
+};
+const FIGURES = {
+  // aller, retour, fader ouvert
+  baby: [2, (u) => there(u), () => 1],
+  // le poignet tremble
+  scribble: [2, (u) => 0.2 * (1 - Math.cos(TAU * u * 4)), () => 1],
+  // on pousse et on coupe : le retour ne s'entend pas
+  stab: [2, (u) => (u < 0.4 ? u / 0.4 : swing((1 - u) / 0.6)), (u) => (u < 0.38 ? 1 : 0)],
+  // le son joue à sa vitesse, puis retour muet
+  forward: [4, (u) => (u < 0.72 ? u / 0.72 : swing((1 - u) / 0.28)), (u) => (u < 0.7 ? 1 : 0)],
+  // fader refermé sur le tournant, le cri d'oiseau
+  chirp: [2, (u) => there(u), (u) => clamp((Math.abs(u - 0.5) - 0.07) * 9, 0, 1) * (u > 0.93 ? 0 : 1)],
+  // disque lent, fader haché en doubles croches et triples
+  transformer: [4, (u) => there(u), (u) => ((u * 8) % 1 < 0.52 ? 1 : 0)],
+  transformer3: [4, (u) => there(u), (u) => ((u * 12) % 1 < 0.5 && (u * 4) % 1 < 0.92 ? 1 : 0)],
+  flare: [2, (u) => there(u), (u) => clicks(u, 1)],
+  flare2: [2, (u) => there(u), (u) => clicks(u, 2)],
+  orbit: [4, (u) => there((u * 2) % 1), (u) => clicks((u * 2) % 1, 1)],
+  // quatre doigts sur le fader
+  crab: [2, (u) => there(u), (u) => ((u * 8) % 1 < 0.6 ? 1 : 0)],
+  // le mouvement s'arrête en route
+  tear: [2, (u) => (u < 0.4 ? swing(u / 0.4) : u < 0.62 ? 1 - 0.5 * swing((u - 0.4) / 0.22) : u < 0.74 ? 0.5 : 0.5 * swing((1 - u) / 0.26)), () => 1],
+  rest: [2, () => 0, () => 0],
+};
+/** Phrases de huit doubles croches, comme on les travaille : une idée, sa réponse. */
+const PHRASES = [
+  "baby baby chirp chirp", "chirp chirp stab stab", "stab stab baby scribble", "flare flare chirp chirp", "orbit chirp stab", "transformer baby stab", "transformer3 flare2 stab", "baby flare baby flare2",
+  "crab crab stab rest", "tear tear chirp stab", "forward stab stab", "forward chirp chirp", "stab rest stab scribble", "chirp flare orbit", "baby tear crab stab", "flare2 flare2 orbit", "stab stab stab rest", "scribble stab chirp rest",
+].map((x) => x.split(" "));
+
 /**
- * La main d'un scratch : des gestes différents, d'une à seize doubles croches, qui commencent et finissent au même
- * endroit du disque. L'humeur dérive lentement du traînant au nerveux ; jamais deux fois de suite le même geste.
- * Rend l'avance (1 = WIDTH) et, dans h[8], l'ouverture. h : 0 durée d'une double, 1 depuis la dernière, 2 doubles
- * restantes, 3 geste, 4 écoulé, 5 durée, 6 ampleur, 7 humeur, 8 ouverture, 9 place, 10 déjà frappé
+ * Une main sur le disque : des phrases de deux mesures (une idée, sa reprise, une variante, une chute), une respiration
+ * de temps en temps. Rend la place du disque en parts de `wide` ; `hand2[8]` est le fader, de 0 à 1.
  */
 function hand(m, tick, wide, sr) {
-  const h = m.hand2 || (m.hand2 = Object.assign(new Float64Array(12), { 0: 6000, 3: -1, 7: 0.35 }));
+  let h = m.hand2;
+  if (!h) {
+    h = m.hand2 = Object.assign(new Float64Array(12), { 0: 6000 });
+    m.figs = [];
+    m.idea = null;
+  }
   h[1]++;
-  h[4]++;
   if (up(m, 3, tick)) {
     if (h[10]) h[0] = clamp(h[1], 0.03 * sr, 0.6 * sr);
     h[10] = 1;
     h[1] = 0;
-    if (--h[2] <= 0) {
-      h[7] = clamp(h[7] + (Math.random() - 0.5) * 0.6 + (0.4 - h[7]) * 0.15, 0, 1);
-      const bag = h[7] < 0.38 ? [0, 0, 1, 1, 2, 4] : h[7] < 0.72 ? [0, 1, 2, 3, 4, 5] : [2, 3, 5, 5, 6, 7];
-      let k = bag[(Math.random() * bag.length) | 0];
-      if (k === h[3]) k = bag.find((x) => x !== k);
-      h[3] = k;
-      h[2] = [[8, 12, 16], [4, 8, 8], [2, 3, 4], [4, 4, 6], [4, 6, 8], [2, 2, 4], [2, 4], [4, 8]][k][(Math.random() * 3) | 0] || 4;
-      h[4] = 0;
-      h[5] = h[2] * h[0];
-      h[6] = 0.35 + 0.65 * Math.random();
+    h[2]++;
+    if (!m.fig || h[2] >= m.fig[0]) {
+      h[2] = 0;
+      if (!m.figs.length) {
+        // deux mesures : A A' A B, puis une autre idée
+        const pick = () => PHRASES[(Math.random() * PHRASES.length) | 0];
+        const a = pick();
+        m.idea = (m.idea || 0) + 1;
+        const again = a.map((x) => (x !== "rest" && Math.random() < 0.3 ? ["chirp", "stab", "flare", "crab", "baby"][(Math.random() * 5) | 0] : x));
+        // une figure remplacée garde sa place dans la mesure
+        const fit = (list, like) => list.map((x, j) => (FIGURES[x][0] === FIGURES[like[j]][0] ? x : like[j]));
+        m.figs = [...a, ...fit(again, a), ...(Math.random() < 0.25 ? ["rest", "rest", "rest", "rest"] : a), ...pick()];
+      }
+      m.fig = FIGURES[m.figs.shift()];
+      m.two = Math.random() < 0.35;
+      // l'élan : du son à sa vitesse jusqu'à deux fois et demie plus vite ; l'accent : jamais deux fois le même
+      h[6] = 0.85 + 1.5 * Math.random() ** 1.5;
+      h[7] = 0.62 + 0.38 * Math.random();
     }
   }
-  const u = Math.min(1, h[4] / Math.max(1, h[5]));
-  const k = h[3];
-  let x = 0;
-  let open = 1;
-  if (k === 0) x = Math.sin(Math.PI * u ** 0.75) ** 2 * h[6] * 1.4; // traîné
-  else if (k === 1) x = u < 0.8 ? h[4] / (wide * sr) : (h[5] * 0.8 * (1 - ((u - 0.8) / 0.2) ** 2)) / (wide * sr); // lâché : le son joue, puis revient d'un coup
-  else if (k === 2) open = 0; // la main se tait
-  else if (k === 3) x = ((1 - Math.cos(TAU * u)) / 2) * h[6]; // aller-retour
-  else if (k === 4) x = (u < 0.35 ? u / 0.35 : u < 0.55 ? 1 - (u - 0.35) * 2 : u < 0.68 ? 0.6 : (0.6 * (1 - u)) / 0.32) * h[6]; // déchiré : le retour s'arrête en route
-  else if (k === 5) (x = (1 - Math.abs(2 * u - 1)) * h[6]), (open = Math.abs(u - 0.5) > 0.08 ? 1 : 0); // coupé au tournant
-  else if (k === 6) x = 0.16 * h[6] * (1 - Math.cos(TAU * u * h[2] * 1.5)); // tremblé
-  else if (k === 7) (x = Math.sin(Math.PI * u) * h[6]), (open = (h[4] / h[0]) % 0.5 < 0.27 ? 1 : 0); // haché
-  h[8] = open;
-  return x;
+  if (!m.fig) return (h[8] = 0);
+  // au tempo lent la main double le pas
+  const twice = m.two && h[0] > 0.14 * sr && m.fig[0] === 2 ? 2 : 1;
+  const u = (((h[2] + Math.min(0.999, h[1] / h[0])) / m.fig[0]) * twice) % 1;
+  const reach = (h[6] * m.fig[0] * h[0]) / (2 * twice * sr);
+  h[8] = m.fig[2](u) * h[7];
+  return (m.fig[1](u) * Math.min(reach, 0.75)) / wide;
+}
+/** Temps avant le prochain coup, deviné : ce qui a suivi la dernière fois que deux mêmes écarts se sont présentés. */
+function ahead(m) {
+  const p = m.past || (m.past = new Float64Array(17));
+  p.copyWithin(1, 0, 15);
+  p[0] = p[16];
+  p[16] = 0;
+  for (let k = 1; k < 14; k++) if (Math.abs(p[0] - p[k]) < 0.12 * p[k] && Math.abs(p[1] - p[k + 1]) < 0.12 * p[k + 1]) return p[k - 1];
+  return p[0];
+}
+/** Une voix tenue n'est jamais droite : vibrato et tremolo viennent après l'attaque, un peu irréguliers. */
+function shake(m, since, depth, sr) {
+  const s = m.shk || (m.shk = new Float64Array(3));
+  s[0] += (TAU * (5.3 + s[1])) / sr;
+  if (s[0] > TAU) {
+    s[0] -= TAU;
+    s[1] = (Math.random() - 0.5) * 0.9;
+    s[2] = 0.8 + 0.4 * Math.random();
+  }
+  return clamp((since / sr - 0.14) / 0.22, 0, 1) * depth * (s[2] || 1);
 }
 /** Hauteur tirée pour un passe-bande, en réglage de filtre, autour de la moitié de TONE. */
 const band = (tone, sr) => 2 * Math.sin((Math.PI * clamp(tone * 0.5 * 2 ** (Math.random() * 2.6 - 1.4), 180, 3600)) / sr);
@@ -1925,90 +1988,126 @@ const MODULAR = {
     o[1] = m.kx[2] > 0 ? m.kx[2] : 0;
   },
   chant(m, i, q, o, sr) {
-    // une phrase parlée devient chantée : à chaque coup la syllabe suivante, étirée jusqu'au prochain, à la hauteur demandée
+    // une phrase parlée devient chantée : une note par coup, la voyelle tenue jusqu'à la consonne qui mène à la suivante
     const t = m.io.bank.get(500000 + q[0] * 1000 + q[1]);
-    if (!t || !t.f0) return (o[0] = o[1] = 0);
+    const N = t && t.notes ? t.notes.length / 5 : 0;
+    if (!N) return (o[0] = o[1] = 0);
     const b = t.data;
     const n = b.length;
+    const T = t.notes; // par note : début de la consonne, début et fin de la voyelle, volume, dernière de sa phrase
     if (!m.l) {
       // grains posés à l'avance dans une boucle : 8192 cases
       m.buf = new Float32Array(8192);
-      // lecture, fin de syllabe, prochain grain (échantillons), hauteur jouée, temps depuis la frappe, volume, force, niveau de la syllabe, écart attendu, reprise d'octave, repos
-      m.l = new Float64Array(12);
+      // lecture, prochain grain, hauteur jouée, temps depuis le coup, départ de la suivante, force, période de la voix, octave, état
+      m.l = new Float64Array(9);
       m.k = -1;
       m.ph = 0;
-      m.l[8] = sr / 2;
-      m.l[11] = 1;
+      m.a = 0;
+      m.l[8] = -1;
     }
     const g = m.l;
     const buf = m.buf;
-    const hop = t.hop;
-    const f0 = t.f0;
+    // état : -1 repos, 0 consonne, 1 voyelle, 2 fin de phrase
+    const lead = (k) => Math.min(0.16 * sr, T[k * 5 + 1] - T[k * 5]);
+    const next = () => {
+      if (m.k < 0 || m.k + 1 >= N) {
+        // la phrase la plus proche de START
+        let k = Math.min(N - 1, Math.floor(q[2] * N));
+        while (k > 0 && !T[(k - 1) * 5 + 4]) k--;
+        return k;
+      }
+      return m.k + 1;
+    };
+    const start = () => {
+      m.k = next();
+      g[0] = T[m.k * 5 + 1] - lead(m.k);
+      g[1] = Math.min(g[1], 1);
+      g[8] = 0;
+      g[5] = m.hand ? 0.7 + 0.35 * strike(m.hand) : 0.85 + 0.15 * Math.random();
+    };
+    const sing = m.c & 4 ? i[2] > 0.5 : true;
+    if (!m.past) m.past = new Float64Array(17);
+    m.past[16]++;
+    g[3]++;
     if (up(m, 0, i[0])) {
-      const cuts = t.cuts;
-      // la première syllabe est choisie (START), puis la phrase se déroule et recommence
-      m.k = m.k < 0 || m.k + 1 >= cuts.length ? Math.min(cuts.length - 1, Math.floor(q[2] * cuts.length)) : m.k + 1;
-      g[0] = cuts[m.k];
-      g[1] = m.k + 1 < cuts.length ? cuts[m.k + 1] : n;
-      if (g[4] > sr * 0.03) g[8] = Math.min(g[4], sr * 3);
-      g[4] = 0;
-      g[2] = 0;
-      g[11] = 0;
-      // chaque syllabe au même niveau
-      let e = 1e-6;
-      const end = Math.min(g[1], g[0] + sr * 0.5);
-      for (let j = g[0] | 0; j < end; j += 4) e = Math.max(e, Math.abs(b[j]));
-      g[7] = Math.min(6, 0.7 / e);
-      g[6] = m.hand ? 0.6 + 0.5 * strike(m.hand) : 0.8 + 0.2 * Math.random();
-      if (q[6] < 0.001) g[3] = 0;
-    }
-    if (m.k < 0) return (o[0] = o[1] = 0);
-    g[4]++;
-    if (!g[11] && --g[2] <= 0) {
-      // un grain : deux périodes de voix autour d'un sommet, reposées à la période voulue
-      const at = g[0];
-      const f = f0[Math.min(f0.length - 1, (at / hop) | 0)];
-      if (at >= g[1] - 8 || at >= n - 8) g[11] = 1;
-      else {
-        let half = sr * 0.006;
-        let step = sr * 0.006;
-        let c = at;
-        let slow = 1;
-        if (f > 0) {
-          const own = sr / f;
-          // la hauteur demandée se replie dans la voix, à une demi-octave au plus de la phrase ; elle arrive parfois juste après le coup
-          if (g[4] < sr * 0.02 && m.c & 2) g[9] = Math.round(Math.log2(t.mid / 261.626) - (i[1] + q[3] / 12));
-          const want = m.c & 2 ? 261.626 * exp2(i[1] + q[3] / 12 + g[9]) : 261.626 * exp2(Math.round(Math.log2(f / 261.626) * 12) / 12 + q[3] / 12);
-          // de la voix parlée (0) à la note tenue droite (1) ; un vibrato vient sur les notes longues
-          const goal = f * Math.pow(want / f, q[4]);
-          g[3] = g[3] ? g[3] * Math.pow(goal / g[3], 1 - Math.exp(-step / (sr * (0.002 + 0.12 * q[6])))) : goal;
-          const wave = 1 + 0.011 * q[4] * clamp(g[4] / sr / 0.35 - 0.7, 0, 1) * Math.sin((TAU * 5.4 * g[4]) / sr);
-          step = sr / clamp(g[3] * wave, 50, 900);
-          half = Math.min(own, sr / 60);
-          let top = 0;
-          for (let j = Math.max(0, (at - own * 0.5) | 0), z = Math.min(n - 1, at + own * 0.5); j < z; j++)
-            if (b[j] > top) {
-              top = b[j];
-              c = j;
-            }
-          // la voyelle s'étire pour tenir jusqu'au coup suivant
-          slow = 1 + (clamp((g[8] * 0.92) / Math.max(1, g[1] - (t.cuts[m.k] || 0)), 0.5, 5) - 1) * q[5];
-        }
-        const size = Math.min(2000, half | 0);
-        const soft = f > 0 ? Math.min(1.4, Math.sqrt(step / half)) : 1;
-        for (let j = -size; j < size; j++) {
-          const p = (c + j) | 0;
-          if (p >= 0 && p < n) buf[(m.ph + size + j) & 8191] += b[p] * (0.5 + 0.5 * Math.cos((Math.PI * j) / size)) * soft;
-        }
-        g[0] += step / slow;
-        g[2] = step;
+      const gap = clamp(ahead(m) || sr / 2, 0.08 * sr, 3 * sr);
+      const fresh = g[8] === -1 || g[8] === 2;
+      // une phrase commencée va au bout ; une nouvelle attend que SING soit haut
+      if (m.a) m.a = 0;
+      else if (!fresh || sing) start();
+      if (g[8] >= 0 && g[8] < 2) {
+        g[3] = 0;
+        g[7] = 9;
+        // déjà sur la voyelle au moment du coup : la consonne est partie en avance
+        if (g[0] < T[m.k * 5 + 1] - 0.05 * sr) g[0] = T[m.k * 5 + 1] - 0.05 * sr;
+        g[4] = T[m.k * 5 + 4] ? gap * 0.86 : Math.max(gap * 0.4, gap - lead(next()));
       }
     }
+    if (g[8] === 1 && !m.a && g[3] > g[4]) {
+      if (T[m.k * 5 + 4]) {
+        g[8] = 2;
+        g[0] = Math.max(g[0], T[m.k * 5 + 2] - 0.03 * sr);
+      } else {
+        m.a = 1;
+        start();
+      }
+    }
+    if (g[8] >= 0 && --g[1] <= 0) {
+      const from = T[m.k * 5 + 1];
+      const to = T[m.k * 5 + 2];
+      if (g[8] === 0 && g[0] >= from) g[8] = 1;
+      let at = g[0];
+      const f = t.f0[clamp((at / t.hop) | 0, 0, t.f0.length - 1)];
+      const vowel = g[8] === 1;
+      let half = sr * 0.006;
+      let step = half;
+      let c = at;
+      if (f > 0) g[6] = sr / f;
+      if ((f > 0 || vowel) && g[6]) {
+        const own = g[6];
+        const mine = sr / own;
+        if (m.c & 2 && (g[7] > 8 || g[3] < sr * 0.02)) g[7] = Math.round(Math.log2(t.mid / 261.626) - (i[1] + q[3] / 12));
+        const want = m.c & 2 ? 261.626 * exp2(i[1] + q[3] / 12 + g[7]) : 261.626 * exp2(Math.round(Math.log2(mine / 261.626) * 12) / 12 + q[3] / 12);
+        const goal = mine * Math.pow(want / mine, q[4]);
+        g[2] = g[2] ? g[2] * Math.pow(goal / g[2], 1 - Math.exp(-step / (sr * (0.012 + 0.12 * q[6])))) : goal;
+        step = sr / clamp(g[2] * (1 + 0.075 * m.e), 50, 900);
+        half = Math.min(own, sr / 60);
+        let top = 0;
+        for (let j = Math.max(0, (at - own * 0.5) | 0), z = Math.min(n - 1, at + own * 0.5); j < z; j++)
+          if (b[j] > top) {
+            top = b[j];
+            c = j;
+          }
+      }
+      const size = Math.min(2000, half | 0);
+      const loud = T[m.k * 5 + 3] * g[5] * (vowel || f > 0 ? Math.min(1.4, Math.sqrt(step / half)) : 1);
+      if (at < n - 8)
+        for (let j = -size; j < size; j++) {
+          const p = (c + j) | 0;
+          if (p >= 0 && p < n) buf[(m.ph + size + j) & 8191] += b[p] * (0.5 + 0.5 * Math.cos((Math.PI * j) / size)) * loud;
+        }
+      if (vowel) {
+        // la voyelle avance vers les trois quarts de sa durée et y reste, en respirant un peu, le temps qu'il faut
+        const u = Math.min(1, g[3] / Math.max(1, g[4]));
+        const rest = from + (to - from) * (0.12 + 0.6 * u);
+        g[0] = Math.max(from, rest + (to - from) * 0.06 * Math.sin(g[3] / (0.07 * sr)));
+        // HOLD bas : la note se raccourcit
+        if (u > 0.25 + 0.8 * q[5]) g[1] = 1e9;
+      } else {
+        g[0] += step;
+        if (g[8] === 2 && g[0] > to + 0.09 * sr) g[8] = -1;
+      }
+      if (g[1] <= 0) g[1] += step;
+      if (g[1] <= 0) g[1] = step;
+    }
+    // le vibrato : un sinus ; le tremolo le suit d'un quart de tour
+    const deep = shake(m, g[3], q[8], sr);
+    m.e = Math.sin(m.shk[0]) * deep;
     const x = buf[m.ph];
     buf[m.ph] = 0;
     m.ph = (m.ph + 1) & 8191;
-    o[0] = x * g[7] * g[6] * q[7];
-    o[1] = clamp(m.k / Math.max(1, t.cuts.length - 1), 0, 1);
+    o[0] = x * (1 - 0.5 * deep * (0.5 + 0.5 * Math.sin(m.shk[0] - 1.2))) * q[7];
+    o[1] = clamp(m.k / Math.max(1, N - 1), 0, 1);
   },
   robot(m, i, q, o, sr) {
     // une bouche calculée : un bourdon passe dans cinq résonances (la voyelle), un souffle dans une sixième (les consonnes)
@@ -2026,6 +2125,7 @@ const MODULAR = {
       m.key = `t${m.id}`;
       m.k = -1;
       m.n = 0;
+      m.go = 0;
     }
     if (!(m.n & 63)) {
       const t = m.io.bank.get(m.key);
@@ -2033,53 +2133,87 @@ const MODULAR = {
         // autre texte : on repart au début
         s = m.text = t ? t.data : null;
         m.k = -1;
+        m.go = 0;
+        m.aim[10] = m.aim[11] = m.aim[12] = 0;
       }
     }
     m.n++;
     if (!s || !s.length) return (o[0] = o[1] = 0);
     const g = m.l;
     const free = !(m.c & 1);
+    if (!m.past) m.past = new Float64Array(17);
+    m.past[16]++;
     g[3]++;
-    const hit = up(m, 0, i[0]);
-    if (free ? g[3] > (sr / q[3]) * (m.k >= 0 && s[m.k].rest ? 2.6 : 1) || m.k < 0 : hit) {
-      // sans câble sur TRIG la voix parle seule, à RATE syllabes par seconde
-      if (g[3] > sr * 0.03 && m.k >= 0) g[4] = Math.min(g[3], sr * 3);
-      if (free) g[4] = sr / q[3];
-      g[3] = 0;
-      m.k = (m.k + 1) % s.length;
-      const y = s[m.k];
-      g[6] = m.hand ? 0.55 + 0.5 * strike(m.hand) : 0.85 + 0.15 * Math.random();
-      const todo = (m.todo = []);
+    // m.go : 1 la syllabe suivante est déjà partie (ses consonnes mènent au coup), 2 la phrase est finie
+    const say = (list, room) => {
+      const out = [];
       let long = 0;
-      const add = (p, k) => {
+      for (const p of list) {
         const v = MOUTH[p];
-        if (!v) return;
-        // une plosive : silence, éclat ; les autres d'un seul tenant
-        if (v[7] === 1) todo.push([p, 0.042 * k, 1], [p, 0.016 * k, 2], [p, (v[4] ? 0.012 : 0.03) * k, 3]);
-        else todo.push([p, v[8] * 1.2 * k, 0]);
-        long += (v[7] === 1 ? 0.07 : v[8] * 1.2) * k;
-      };
-      for (const p of y.on) add(p, 1);
-      const before = todo.length;
-      for (const p of y.co) add(p, 1);
-      const gap = g[4] / sr;
-      // coups serrés : les consonnes se pressent, la voyelle garde sa place
-      const k = Math.min(1, (gap * 0.6) / Math.max(0.01, long));
-      for (const x of todo) x[1] *= k;
-      const hold = Math.max(0.05, Math.min(gap * 0.96 - long * k, 0.06 + (gap - long * k) * q[4]));
-      todo.splice(before, 0, [y.v, hold, 0]);
+        if (!v) continue;
+        // une plosive : silence, éclat, souffle ; les autres d'un seul tenant
+        if (v[7] === 1) out.push([p, v[4] ? 0.034 : 0.04, 1], [p, 0.014, 2], [p, v[4] ? 0.01 : 0.026, 3]);
+        else out.push([p, v[8] * 1.15, 0]);
+      }
+      for (const x of out) long += x[1];
+      const k = Math.min(1, room / Math.max(0.001, long));
+      for (const x of out) x[1] *= k;
+      m.b = long * k;
+      return out;
+    };
+    const sing = m.c & 4 ? i[2] > 0.5 : true;
+    const ring = 1e9;
+    const hit = up(m, 0, i[0]);
+    if (free ? m.k < 0 || g[3] > (sr / q[3]) * (m.go === 2 ? 2.2 : 1) : hit) {
+      const gap = free ? sr / q[3] : clamp(ahead(m) || sr / 2, 0.08 * sr, 3 * sr);
+      if (m.go === 1) {
+        // le coup tombe pendant les consonnes : elles se pressent vers la voyelle
+        for (const x of m.todo) if (x[1] < 1e6) x[1] *= 0.35;
+        g[2] *= 0.35;
+        if (!m.todo.length) g[2] = ring;
+        m.go = 0;
+      } else if ((m.k >= 0 && m.go !== 2) || sing) {
+        // une phrase commencée va au bout ; une nouvelle attend que SING soit haut
+        const was = m.k >= 0 && m.go !== 2 ? s[m.k].co : [];
+        m.k = (m.k + 1) % s.length;
+        m.todo = [...say([...was, ...s[m.k].on], (gap / sr) * 0.35), [s[m.k].v, ring, 0]];
+        g[2] = 0;
+        m.go = 0;
+      }
+      if (!m.go && m.k >= 0) {
+        g[3] = 0;
+        g[6] = m.hand ? 0.65 + 0.4 * strike(m.hand) : 0.88 + 0.12 * Math.random();
+        // les consonnes qui mènent à la syllabe suivante partent avant le coup : la voyelle tombe dessus
+        const y = s[m.k];
+        say(y.rest ? y.co : [...y.co, ...s[(m.k + 1) % s.length].on], (gap / sr) * 0.5);
+        g[4] = y.rest ? gap * 0.88 - m.b * sr : gap - m.b * sr;
+      } else g[3] = 0;
+    }
+    if (m.k >= 0 && !m.go && g[3] > g[4]) {
+      const y = s[m.k];
+      const room = Math.max(0.04, m.b);
+      if (y.rest) {
+        m.todo = say(y.co, room);
+        m.go = 2;
+      } else {
+        m.k = (m.k + 1) % s.length;
+        m.todo = [...say([...y.co, ...s[m.k].on], room), [s[m.k].v, ring, 0]];
+        m.go = 1;
+      }
       g[2] = 0;
     }
+    // HOLD bas : la voyelle se raccourcit ; sans coup depuis longtemps, elle s'éteint
+    if (!m.go && g[2] > 1e6 && (g[3] > g[4] * (0.25 + 0.8 * q[4]) || g[3] > sr * 6)) m.aim[10] = m.aim[11] = 0;
     if (m.k >= 0 && --g[2] <= 0) {
       const x = m.todo.shift();
       const w = m.aim;
       if (!x) {
         w[10] = w[11] = w[12] = 0;
-        g[2] = 1e9;
+        g[2] = ring;
       } else {
         const v = MOUTH[x[0]];
         const part = x[2];
-        g[2] = x[1] * sr;
+        g[2] = x[1] >= 1e6 ? ring : x[1] * sr;
         // plosive et consonne sans forme propre : la bouche prépare déjà le son suivant
         for (let j = 0; j < 3; j++) w[j] = v[j] * q[1];
         w[3] = 3500 * q[1];
@@ -2089,7 +2223,7 @@ const MODULAR = {
         w[7] = v[3] * 1.6;
         w[8] = 230;
         w[9] = 300;
-        w[10] = part === 1 ? v[4] * 0.12 : part === 2 ? v[4] * 0.3 : part === 3 ? v[4] * 0.7 : v[4];
+        w[10] = part === 1 ? v[4] * 0.3 : part === 2 ? v[4] * 0.4 : part === 3 ? v[4] * 0.8 : v[7] === 0 && v[4] && v[4] < 1 ? 0.25 + 0.75 * v[4] : v[4];
         w[11] = part === 3 && !v[4] ? 0.35 : part ? 0 : v[9] || 0;
         w[12] = part === 1 || part === 3 ? 0 : v[5];
         w[13] = v[6] * (0.7 + 0.3 * q[1]);
@@ -2097,6 +2231,7 @@ const MODULAR = {
       }
     }
     const w = m.now;
+    const deep = shake(m, m.go === 1 ? 0 : g[3], q[8], sr);
     if (!(m.n & 15)) {
       // les articulations glissent en une vingtaine de millisecondes
       const z = m.aim;
@@ -2120,8 +2255,8 @@ const MODULAR = {
       if (m.c & 2 && (g[3] < sr * 0.02 || !g[1])) g[5] = Math.round(Math.log2(mid / 261.626) - i[1]);
       const y = s[Math.max(0, m.k)];
       const goal = (m.c & 2 ? 261.626 * exp2(i[1] + g[5]) : mid * (y.rest ? 0.86 : 1.06 - 0.1 * ((m.k % 5) / 5))) * exp2(q[2] / 12);
-      const vib = 1 + 0.012 * q[4] * clamp(g[3] / sr / 0.35 - 0.8, 0, 1) * Math.sin((TAU * 5.2 * g[3]) / sr);
-      g[1] = g[1] ? g[1] * Math.pow((goal * vib) / g[1], 1 - Math.exp(-16 / (sr * (0.002 + 0.12 * q[5])))) : goal;
+      const vib = 1 + 0.075 * Math.sin(m.shk[0]) * deep;
+      g[1] = g[1] ? g[1] * Math.pow((goal * vib) / g[1], 1 - Math.exp(-16 / (sr * (0.012 + 0.12 * q[5])))) : goal;
     }
     const z = m.aim;
     const quick = 230 / sr;
@@ -2160,7 +2295,7 @@ const MODULAR = {
     const f = hiss * (1 - Math.sqrt(-c[11])) * 2 + c[10] * e[10] + c[11] * e[11];
     e[11] = e[10];
     e[10] = f;
-    o[0] = Math.tanh((lips * 3.4 + (f - e[11]) * 0.65) * g[6]) * q[7];
+    o[0] = Math.tanh((lips * 3.4 + (f - e[11]) * 0.65) * g[6]) * (1 - 0.5 * deep * (0.5 + 0.5 * Math.sin(m.shk[0] - 1.2))) * q[7];
     o[1] = m.k / Math.max(1, s.length - 1);
   },
   play(m, i, q, o, sr) {
@@ -2277,9 +2412,17 @@ const MODULAR = {
     m.d += (m.a - m.d) * k;
     const n = b.length;
     const v = Math.abs(m.d - was);
-    const x = q[2] * n + m.d;
-    const open = (m.c & 2 ? hi(m, 1, i[1]) : 1) && (alive ? m.hand2[8] : 1) ? 1 : 0;
-    m.e += (open * Math.min(1, v * 5) - m.e) * coef(m, 1, 0.002, sr);
+    if (alive && (m.idea !== m.sung || m.sung === undefined)) {
+      // chaque idée se joue sur un autre mot, à partir de son attaque : le diamant se pose sur un son, pas sur un silence
+      m.sung = m.idea;
+      const near = [...t.cuts].filter((c) => Math.abs(c / n - q[2]) < 0.12 && c < n - 0.8 * sr);
+      const all = near.length ? near : [...t.cuts].filter((c) => c < n * 0.9);
+      m.st = all.length ? Math.max(0, all[(Math.random() * all.length) | 0] - 0.01 * sr) : q[2] * n;
+      m.e = 0;
+    }
+    const x = (alive ? m.st : q[2] * n) + m.d;
+    const open = (m.c & 2 ? hi(m, 1, i[1]) : 1) ? (alive ? m.hand2[8] : 1) : 0;
+    m.e += (open * Math.min(1, v * 5) - m.e) * coef(m, 1, 0.0015, sr);
     // au bout du son, le disque glisse dans le silence au lieu de sauter à l'autre bout
     o[0] = grain(m, b, x, v) * m.e * clamp(Math.min(x, n - x) / 240, 0, 1);
   },
@@ -2317,7 +2460,7 @@ const MODULAR = {
     m.a += (move * wide * 0.5 - m.a) * c;
     const was = m.d;
     m.d += (m.a - m.d) * c;
-    const open = held && (m.c & 8 ? hi(m, 1, i[3]) : true) && (alive ? m.hand2[8] : true) ? 1 : 0;
+    const open = held && (m.c & 8 ? hi(m, 1, i[3]) : true) ? (alive ? m.hand2[8] : 1) : 0;
     m.e += (open * Math.min(1, Math.abs(m.d - was) * 4) - m.e) * coef(m, 1, 0.002, sr);
     if (m.e < 1e-5) return void (o[0] = 0);
     // jamais par-dessus la tête d'écriture : le plus ancien et le plus récent s'y touchent

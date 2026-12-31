@@ -132,4 +132,25 @@ describe("scratch : la main libre", () => {
     expect(share((v) => v >= 0.05 && v < 0.6)).toBeGreaterThan(0.12);
     expect(share((v) => v > 1.2)).toBeGreaterThan(0.05);
   });
+  it("le fader joue autant que le disque : il coupe pendant que le disque avance", () => {
+    const proc = boot();
+    const data = new Float32Array(SR * 4).fill(0).map((_, i) => 0.5 * Math.sin((2 * Math.PI * 400 * i) / SR));
+    proc.receive({ k: "bank", key: 0, data, cuts: new Float32Array([0, SR, SR * 2]) });
+    proc.receive(toGraph(readRack({ modules: [{ id: "c", type: "clock", p: { bpm: 92 } }, { id: "s", type: "scrat", p: { kind: 0, n: 0, pos: 0.3, wide: 0.4, heft: 0.005, hand: 1 } }, { id: "o", type: "out" }], cables: [{ from: "c.o116", to: "s.tick" }, { from: "s.oout", to: "o.l" }] })));
+    let was = 0;
+    let moving = 0;
+    let cut = 0;
+    const m = () => proc.byId.get("s") as unknown as { d: number; e: number };
+    for (let n = 0; n < (SR * 40) / 128; n++) {
+      proc.process([[]], [[new Float32Array(128), new Float32Array(128)]]);
+      if (Math.abs(m().d - was) / 128 > 0.5) {
+        moving++;
+        if (m().e < 0.08) cut++;
+      }
+      was = m().d;
+    }
+    expect(moving).toBeGreaterThan(3000);
+    expect(cut / moving).toBeGreaterThan(0.1);
+    expect(cut / moving).toBeLessThan(0.6);
+  });
 });
