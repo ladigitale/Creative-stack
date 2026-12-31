@@ -40,8 +40,10 @@ export const SECONDS = 12;
 /** Phrase entière : jusqu'à cette durée. */
 export const PHRASE = 20;
 
-export type Take = { data: Float32Array; cuts: Float32Array; title: string; by: string; url: string };
+export type Take = { data: Float32Array; cuts: Float32Array; title: string; by: string; url: string; f0?: Float32Array; hop?: number; mid?: number };
 export const takeKey = (kind: number, n: number): number => Math.round(kind) * 1000 + Math.round(n);
+/** La même prise, avec sa hauteur mesurée pas à pas : pour la faire chanter. */
+export const sungKey = (kind: number, n: number): number => 500000 + takeKey(kind, n);
 
 type Found = { numFound: number; docs: { identifier: string; title?: string; creator?: string | string[] }[] };
 type FileInfo = { name: string; format?: string; size?: string };
@@ -214,4 +216,64 @@ export function loadTake(kind: number, n: number, ac: BaseAudioContext): Promise
   p.catch(() => cache.delete(key));
   if (cache.size > 16) cache.delete(cache.keys().next().value!);
   return p;
+}
+
+/** Pas de la mesure de hauteur, en secondes. */
+const VOICE_HOP = 0.008;
+
+/**
+ * Hauteur d'une voix, pas à pas (Hz ; 0 : consonne ou silence), et sa hauteur moyenne. Autocorrélation sur le son
+ * ramené vers 8 kHz ; la hauteur la plus courte presque aussi bonne l'emporte, contre les sauts à l'octave du dessous.
+ */
+export function voicePitch(data: Float32Array, sr: number): { f0: Float32Array; hop: number; mid: number } {
+  const by = Math.max(1, Math.round(sr / 8000));
+  const rate = sr / by;
+  const x = new Float32Array(Math.floor(data.length / by));
+  for (let i = 0; i < x.length; i++) {
+    let v = 0;
+    for (let j = 0; j < by; j++) v += data[i * by + j];
+    x[i] = v / by;
+  }
+  const hop = Math.round(sr * VOICE_HOP);
+  const size = Math.round(rate * 0.03);
+  const low = Math.floor(rate / 420);
+  const high = Math.ceil(rate / 70);
+  const f0 = new Float32Array(Math.ceil(data.length / hop));
+  const score = new Float32Array(high + 2);
+  for (let k = 0; k < f0.length; k++) {
+    const at = Math.max(0, Math.round((k * hop) / by) - (size >> 1));
+    if (at + size + high + 1 >= x.length) break;
+    let e0 = 0;
+    for (let i = 0; i < size; i++) e0 += x[at + i] ** 2;
+    if (e0 / size < 4e-5) continue;
+    let best = 0;
+    for (let lag = low; lag <= high; lag++) {
+      let c = 0;
+      let e = 0;
+      for (let i = 0; i < size; i++) {
+        const y = x[at + i + lag];
+        c += x[at + i] * y;
+        e += y * y;
+      }
+      score[lag] = c / Math.sqrt(e0 * e + 1e-9);
+      if (score[lag] > best) best = score[lag];
+    }
+    if (best < 0.6) continue;
+    for (let lag = low + 1; lag < high; lag++) {
+      const [a, b, c] = [score[lag - 1], score[lag], score[lag + 1]];
+      if (b < best * 0.88 || b < a || b < c) continue;
+      f0[k] = rate / (lag + (a - c) / (2 * (a - 2 * b + c) || 1));
+      break;
+    }
+  }
+  // un pas isolé au milieu d'autres : la valeur du milieu de trois
+  const flat = f0.map((v, k) => (k && k < f0.length - 1 ? [f0[k - 1], v, f0[k + 1]].sort((a, b) => a - b)[1] : v));
+  const heard = flat.filter((v) => v > 0).sort();
+  return { f0: flat, hop, mid: heard[heard.length >> 1] || 160 };
+}
+
+/** Une prise et sa hauteur ; la mesure prend un instant, elle n'est faite que pour un module CHANT. */
+export async function loadSung(kind: number, n: number, ac: BaseAudioContext): Promise<Take> {
+  const t = await loadTake(kind, n, ac);
+  return { ...t, ...voicePitch(t.data, ac.sampleRate) };
 }
