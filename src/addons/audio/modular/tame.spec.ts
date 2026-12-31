@@ -40,4 +40,23 @@ describe("boucles et oscillateurs", () => {
     };
     expect(edge(0.3)).toBeLessThan(0.7 * edge(0));
   });
+  it("la main ne fait jamais passer le disque à plus d'environ deux fois sa vitesse", () => {
+    const src = readFileSync(resolve(process.cwd(), "src/addons/audio/worklet/processors.js"), "utf8");
+    const hand = new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", "currentTime", src + ";return hand;")(class {}, () => 0, 48000, 0) as (m: unknown, t: number, w: number, sr: number) => number;
+    for (const step of [4000, 6000, 9000]) {
+      const m = { hand2: null as Float64Array | null, g: new Float64Array(8) };
+      const speeds: number[] = [];
+      let was = 0;
+      for (let k = 0; k < step * 400; k++) {
+        const at = hand(m, k % step < 100 ? 1 : 0, 1, 48000);
+        const v = Math.abs(at - was) * 48000;
+        was = at;
+        // les sauts entre deux figures sont rattrapés par le poids de la main
+        if (m.hand2![8] > 0 && k % step > 2) speeds.push(v);
+      }
+      speeds.sort((a, b) => a - b);
+      expect(speeds[Math.floor(speeds.length * 0.995)]).toBeLessThan(2.1);
+      expect(speeds[Math.floor(speeds.length * 0.5)]).toBeGreaterThan(0.3);
+    }
+  });
 });
