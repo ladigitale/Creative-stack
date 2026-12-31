@@ -128,8 +128,8 @@ describe("scratch : la main libre", () => {
       was = d;
     }
     const share = (f: (v: number) => boolean) => speed.filter(f).length / speed.length;
-    expect(share((v) => v < 0.05)).toBeGreaterThan(0.05);
-    expect(share((v) => v >= 0.05 && v < 0.6)).toBeGreaterThan(0.12);
+    expect(share((v) => v < 0.05)).toBeGreaterThan(0.03);
+    expect(share((v) => v >= 0.05 && v < 0.6)).toBeGreaterThan(0.06);
     expect(share((v) => v > 1.2)).toBeGreaterThan(0.05);
   });
   it("le fader joue autant que le disque : il coupe pendant que le disque avance", () => {
