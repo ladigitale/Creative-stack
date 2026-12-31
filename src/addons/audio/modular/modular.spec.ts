@@ -268,7 +268,7 @@ describe("modular : son", () => {
     for (const d of DEFS) {
       // KEY et TEMPO de SECTION ne bougent que sur une surprise : voir compose.spec.ts
       // sans son reçu, ils se taisent : voir bank.spec.ts
-      if (d.family === "smp") continue;
+      if (d.family === "smp" || d.text !== undefined) continue;
       // MIDI et entrée audio : rien sans appareil (voir io.spec.ts)
       if (d.type === "out" || d.type === "dc" || d.family === "io") continue;
       const free = ["sync", "pm", "fm", "pwm", "voct", "cv"];

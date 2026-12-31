@@ -850,6 +850,55 @@ const even = (m, ref, y) => {
   return y * e[2];
 };
 // type : (m, i, q, o, sr) — m état, i entrées, q potards lissés, o sorties. m.c = masque des entrées branchées.
+// Les sons de la bouche calculée, dans l'ordre de SOUNDS (modular/speech.ts) : trois résonances (Hz), leur largeur, voix,
+// sifflante, sa hauteur (Hz), plosive, durée (s), souffle, largeur de la sifflante. Valeurs usuelles d'une voix d'homme.
+const MOUTH = [
+  [720, 1300, 2500, 80, 1, 0, 2000, 0, 0.1], // a
+  [380, 2050, 2650, 65, 1, 0, 2000, 0, 0.1], // e
+  [550, 1750, 2550, 75, 1, 0, 2000, 0, 0.1], // E
+  [380, 1450, 2250, 70, 1, 0, 2000, 0, 0.1], // 2
+  [540, 1400, 2350, 75, 1, 0, 2000, 0, 0.1], // 9
+  [480, 1450, 2350, 80, 1, 0, 2000, 0, 0.1], // @
+  [270, 2250, 3050, 55, 1, 0, 2000, 0, 0.1], // i
+  [390, 780, 2400, 65, 1, 0, 2000, 0, 0.1], // o
+  [560, 980, 2450, 75, 1, 0, 2000, 0, 0.1], // O
+  [300, 740, 2250, 60, 1, 0, 2000, 0, 0.1], // u
+  [270, 1800, 2150, 55, 1, 0, 2000, 0, 0.1], // y
+  [650, 980, 2550, 170, 1, 0, 2000, 0, 0.1], // A
+  [420, 740, 2500, 160, 1, 0, 2000, 0, 0.1], // Q
+  [620, 1450, 2550, 170, 1, 0, 2000, 0, 0.1], // I
+  [690, 1660, 2490, 80, 1, 0, 2000, 0, 0.1], // &
+  [640, 1190, 2390, 80, 1, 0, 2000, 0, 0.1], // V
+  [400, 1920, 2560, 65, 1, 0, 2000, 0, 0.1], // 6
+  [450, 1030, 2380, 70, 1, 0, 2000, 0, 0.1], // U
+  [470, 1270, 1700, 75, 1, 0, 2000, 0, 0.1], // 3
+  [290, 2150, 2900, 70, 0.85, 0, 2000, 0, 0.05], // j
+  [300, 680, 2250, 70, 0.85, 0, 2000, 0, 0.05], // w
+  [280, 1750, 2250, 70, 0.85, 0, 2000, 0, 0.05], // H
+  [400, 1000, 2300, 120, 0, 0.55, 1100, 1, 0, 0, 1.2], // p
+  [400, 1700, 2600, 120, 0, 0.9, 4200, 1, 0, 0, 0.6], // t
+  [400, 1500, 2300, 120, 0, 0.8, 2000, 1, 0, 0, 0.4], // k
+  [300, 900, 2300, 100, 0.9, 0.3, 900, 1, 0, 0, 1.2], // b
+  [300, 1700, 2600, 100, 0.9, 0.5, 3800, 1, 0, 0, 0.6], // d
+  [300, 1600, 2300, 100, 0.9, 0.5, 1900, 1, 0, 0, 0.4], // g
+  [400, 1100, 2300, 120, 0, 0.38, 5200, 0, 0.085, 0.05, 1.1], // f
+  [400, 1600, 2600, 120, 0, 0.8, 6200, 0, 0.095, 0, 0.35], // s
+  [400, 1700, 2500, 120, 0, 0.9, 2900, 0, 0.095, 0, 0.38], // S
+  [300, 1100, 2300, 100, 0.55, 0.2, 5200, 0, 0.06, 0, 1.1], // v
+  [300, 1600, 2600, 100, 0.5, 0.5, 6000, 0, 0.07, 0, 0.35], // z
+  [300, 1700, 2500, 100, 0.55, 0.55, 2700, 0, 0.07, 0, 0.38], // Z
+  [260, 1100, 2200, 180, 0.55, 0, 2000, 0, 0.065, 0, 0.4], // m
+  [260, 1600, 2500, 180, 0.55, 0, 2000, 0, 0.06, 0, 0.4], // n
+  [260, 2100, 2800, 180, 0.55, 0, 2000, 0, 0.07, 0, 0.4], // N
+  [260, 1900, 2500, 180, 0.5, 0, 2000, 0, 0.07, 0, 0.4], // G
+  [350, 1400, 2700, 90, 0.7, 0, 2000, 0, 0.055, 0, 0.4], // l
+  [480, 1180, 2350, 140, 0.55, 0.22, 1500, 0, 0.06, 0.12, 0.7], // R
+  [340, 1150, 1500, 90, 0.75, 0, 2000, 0, 0.06, 0, 0.4], // r
+  [400, 1400, 2600, 120, 0, 0.3, 5800, 0, 0.08, 0.03, 1.2], // T
+  [300, 1400, 2600, 100, 0.6, 0.15, 5600, 0, 0.05, 0, 1.2], // D
+  [500, 1500, 2500, 150, 0, 0, 2000, 0, 0.055, 0.55, 0.4], // h
+];
+
 const MODULAR = {
   vco(m, i, q, o, sr) {
     const w = m.l || (m.l = new Wave(4));
@@ -1960,6 +2009,159 @@ const MODULAR = {
     m.ph = (m.ph + 1) & 8191;
     o[0] = x * g[7] * g[6] * q[7];
     o[1] = clamp(m.k / Math.max(1, t.cuts.length - 1), 0, 1);
+  },
+  robot(m, i, q, o, sr) {
+    // une bouche calculée : un bourdon passe dans cinq résonances (la voyelle), un souffle dans une sixième (les consonnes)
+    let s = m.text;
+    if (!m.l) {
+      // 0-4 résonances (Hz), 5-9 largeurs, 10 voix, 11 souffle, 12 sifflante, 13 sa hauteur, 14 sa largeur : visées, puis entendues
+      m.aim = new Float64Array(15);
+      m.now = Float64Array.from([500, 1500, 2500, 3500, 4500, 80, 90, 120, 200, 250, 0, 0, 0, 3000, 900]);
+      m.co = new Float64Array(12);
+      m.mem = new Float64Array(12);
+      // phase, hauteur jouée, reste du son en cours, temps depuis le coup, écart attendu, octave, force, souffle lissé
+      m.l = new Float64Array(8);
+      m.l[4] = sr * 0.3;
+      m.todo = [];
+      m.key = `t${m.id}`;
+      m.k = -1;
+      m.n = 0;
+    }
+    if (!(m.n & 63)) {
+      const t = m.io.bank.get(m.key);
+      if (!t || t.data !== m.text) {
+        // autre texte : on repart au début
+        s = m.text = t ? t.data : null;
+        m.k = -1;
+      }
+    }
+    m.n++;
+    if (!s || !s.length) return (o[0] = o[1] = 0);
+    const g = m.l;
+    const free = !(m.c & 1);
+    g[3]++;
+    const hit = up(m, 0, i[0]);
+    if (free ? g[3] > (sr / q[3]) * (m.k >= 0 && s[m.k].rest ? 2.6 : 1) || m.k < 0 : hit) {
+      // sans câble sur TRIG la voix parle seule, à RATE syllabes par seconde
+      if (g[3] > sr * 0.03 && m.k >= 0) g[4] = Math.min(g[3], sr * 3);
+      if (free) g[4] = sr / q[3];
+      g[3] = 0;
+      m.k = (m.k + 1) % s.length;
+      const y = s[m.k];
+      g[6] = m.hand ? 0.55 + 0.5 * strike(m.hand) : 0.85 + 0.15 * Math.random();
+      const todo = (m.todo = []);
+      let long = 0;
+      const add = (p, k) => {
+        const v = MOUTH[p];
+        if (!v) return;
+        // une plosive : silence, éclat ; les autres d'un seul tenant
+        if (v[7] === 1) todo.push([p, 0.042 * k, 1], [p, 0.016 * k, 2], [p, (v[4] ? 0.012 : 0.03) * k, 3]);
+        else todo.push([p, v[8] * 1.2 * k, 0]);
+        long += (v[7] === 1 ? 0.07 : v[8] * 1.2) * k;
+      };
+      for (const p of y.on) add(p, 1);
+      const before = todo.length;
+      for (const p of y.co) add(p, 1);
+      const gap = g[4] / sr;
+      // coups serrés : les consonnes se pressent, la voyelle garde sa place
+      const k = Math.min(1, (gap * 0.6) / Math.max(0.01, long));
+      for (const x of todo) x[1] *= k;
+      const hold = Math.max(0.05, Math.min(gap * 0.96 - long * k, 0.06 + (gap - long * k) * q[4]));
+      todo.splice(before, 0, [y.v, hold, 0]);
+      g[2] = 0;
+    }
+    if (m.k >= 0 && --g[2] <= 0) {
+      const x = m.todo.shift();
+      const w = m.aim;
+      if (!x) {
+        w[10] = w[11] = w[12] = 0;
+        g[2] = 1e9;
+      } else {
+        const v = MOUTH[x[0]];
+        const part = x[2];
+        g[2] = x[1] * sr;
+        // plosive et consonne sans forme propre : la bouche prépare déjà le son suivant
+        for (let j = 0; j < 3; j++) w[j] = v[j] * q[1];
+        w[3] = 3500 * q[1];
+        w[4] = 4400 * q[1];
+        w[5] = v[3];
+        w[6] = v[3] * 1.15;
+        w[7] = v[3] * 1.6;
+        w[8] = 230;
+        w[9] = 300;
+        w[10] = part === 1 ? v[4] * 0.12 : part === 2 ? v[4] * 0.3 : part === 3 ? v[4] * 0.7 : v[4];
+        w[11] = part === 3 && !v[4] ? 0.35 : part ? 0 : v[9] || 0;
+        w[12] = part === 1 || part === 3 ? 0 : v[5];
+        w[13] = v[6] * (0.7 + 0.3 * q[1]);
+        w[14] = v[6] * (v[10] || 0.4);
+      }
+    }
+    const w = m.now;
+    if (!(m.n & 15)) {
+      // les articulations glissent en une vingtaine de millisecondes
+      const z = m.aim;
+      const slide = 1 - Math.exp(-16 / (0.016 * sr));
+      if (z[0]) for (let j = 0; j < 10; j++) w[j] += (z[j] - w[j]) * slide;
+      if (z[13]) {
+        w[13] = z[13];
+        w[14] = z[14];
+      }
+      const c = m.co;
+      for (let j = 0; j < 5; j++) {
+        const r = Math.exp((-Math.PI * w[5 + j]) / sr);
+        c[j * 2] = 2 * r * Math.cos((TAU * Math.min(w[j], sr * 0.45)) / sr);
+        c[j * 2 + 1] = -r * r;
+      }
+      const r = Math.exp((-Math.PI * w[14]) / sr);
+      c[10] = 2 * r * Math.cos((TAU * Math.min(w[13], sr * 0.45)) / sr);
+      c[11] = -r * r;
+      // hauteur : le câble, replié dans le registre de la bouche ; sans câble, une phrase qui descend un peu
+      const mid = 118 * Math.pow(q[1], 2.6);
+      if (m.c & 2 && (g[3] < sr * 0.02 || !g[1])) g[5] = Math.round(Math.log2(mid / 261.626) - i[1]);
+      const y = s[Math.max(0, m.k)];
+      const goal = (m.c & 2 ? 261.626 * exp2(i[1] + g[5]) : mid * (y.rest ? 0.86 : 1.06 - 0.1 * ((m.k % 5) / 5))) * exp2(q[2] / 12);
+      const vib = 1 + 0.012 * q[4] * clamp(g[3] / sr / 0.35 - 0.8, 0, 1) * Math.sin((TAU * 5.2 * g[3]) / sr);
+      g[1] = g[1] ? g[1] * Math.pow((goal * vib) / g[1], 1 - Math.exp(-16 / (sr * (0.002 + 0.12 * q[5])))) : goal;
+    }
+    const z = m.aim;
+    const quick = 230 / sr;
+    w[10] += (z[10] - w[10]) * quick;
+    w[11] += (z[11] - w[11]) * quick;
+    w[12] += (z[12] - w[12]) * quick * 2.5;
+    const dt = g[1] / sr;
+    g[0] += dt;
+    if (g[0] >= 1) g[0] -= 1;
+    const ph = g[0];
+    // dent de scie sans repliement : les cordes vocales d'un automate
+    let buzz = 1 - 2 * ph;
+    if (ph < dt) {
+      const x = ph / dt;
+      buzz += x + x - x * x - 1;
+    } else if (ph > 1 - dt) {
+      const x = (ph - 1) / dt;
+      buzz += x * x + x + x + 1;
+    }
+    const noise = Math.random() * 2 - 1;
+    const e = m.mem;
+    const air = q[6];
+    let x = buzz * w[10] * (1 - air) * 0.5 + noise * (w[11] * 0.5 + w[10] * air * 0.45);
+    const c = m.co;
+    for (let j = 0; j < 5; j++) {
+      const a = c[j * 2];
+      const b = c[j * 2 + 1];
+      x = x * (1 - a - b) + a * e[j * 2] + b * e[j * 2 + 1];
+      e[j * 2 + 1] = e[j * 2];
+      e[j * 2] = x;
+    }
+    // le rayonnement des lèvres remonte l'aigu
+    const lips = x - 0.86 * g[7];
+    g[7] = x;
+    const hiss = noise * w[12] * (w[10] > 0.05 ? 0.35 + 0.65 * (ph < 0.5 ? 1 : 0) : 1);
+    const f = hiss * (1 - Math.sqrt(-c[11])) * 2 + c[10] * e[10] + c[11] * e[11];
+    e[11] = e[10];
+    e[10] = f;
+    o[0] = Math.tanh((lips * 3.4 + (f - e[11]) * 0.65) * g[6]) * q[7];
+    o[1] = m.k / Math.max(1, s.length - 1);
   },
   play(m, i, q, o, sr) {
     // un instrument joué : la prise la plus proche en hauteur et en force, jamais deux fois de suite la même

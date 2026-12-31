@@ -2,10 +2,11 @@
 import { nodeOf, readLinks, type CableLink } from "../../interactive";
 import { readMacros, wire, type Macro, type MacroTarget } from "./macro";
 import { handOf, lifeOf, pitched } from "./life";
+import { TEXT_MAX } from "./speech";
 import { DEF, MAX_IMAGES, MAX_MODULES, type ModuleDef } from "./defs";
 
 /** `p` réglages entendus, `base` réglages propres (sans macro), `by` macro qui tient chaque potard. */
-export type RackModule = { id: string; def: ModuleDef; p: number[]; base: number[]; by: ({ x: Macro; t: MacroTarget } | undefined)[] };
+export type RackModule = { id: string; def: ModuleDef; p: number[]; base: number[]; by: ({ x: Macro; t: MacroTarget } | undefined)[]; text?: string };
 /** Horloge MIDI suivie par les modules CLOCK, et appareils choisis (noms, `all` ou `first` ; micro : identifiant). */
 export type RackPorts = { sync: boolean; in: string; out: string; mic: string };
 export type Rack = { modules: RackModule[]; cables: CableLink[]; playing: boolean; selected: string; macros: Macro[]; ports: RackPorts; take: string;
@@ -46,7 +47,8 @@ export function readRack(v: unknown): Rack {
       const n = p[k.id];
       return typeof n === "number" && Number.isFinite(n) ? Math.min(k.max, Math.max(k.min, n)) : k.def;
     });
-    modules.push({ id, def, p: [...base], base, by: [] });
+    const text = def.text === undefined ? undefined : typeof p.text === "string" && p.text.trim() ? p.text.slice(0, TEXT_MAX) : def.text;
+    modules.push({ id, def, p: [...base], base, by: [], ...(text === undefined ? {} : { text }) });
   }
   const byId = new Map(modules.map((m) => [m.id, m]));
   const last = new Map<string, CableLink>();
