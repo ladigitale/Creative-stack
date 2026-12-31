@@ -51,7 +51,7 @@ export const IMAGE_GLSL: Record<string, string> = {
   iecho: "o=max(A(u),self(uv(turn(p-ct,radians(k[2])*fr)/pow(k[1],fr)+ct))*pow(clamp(k[0]+c[0],0.,.995),fr)-.002*fr);",
   iblur: "vec3 s=vec3(0.);float z=(k[0]+max(0.,c[0]))*.12;for(int j=0;j<20;j++){float r=sqrt((float(j)+.5)/20.),a=float(j)*2.39996;s+=A(u+z*r*vec2(cos(a)*px.y/px.x,sin(a)));}o=s/20.;",
   iedge: "vec2 e=1.5/px;vec3 x=A(u+vec2(e.x,0.))-A(u-vec2(e.x,0.)),y=A(u+vec2(0.,e.y))-A(u-vec2(0.,e.y));o=sqrt(x*x+y*y)*k[0];",
-  screen: "o=k[0]<.5?A(u):k[0]>150.5?calques(A(u),B(u),u,k[1]+c[0]*.03,k[2],k[3]):k[0]>6.5?tons(A(u),B(u),u,k[1]+c[0]*.03,k[2],k[3]):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
+  screen: "o=k[0]<.5?A(u):k[0]>342.5?cinq(A(u),B(u),u,k[1]+c[0]*.03,k[2],k[3]):k[0]>294.5?plaques(A(u),B(u),u,k[1]+c[0]*.03,k[2],k[3]):k[0]>150.5?calques(A(u),B(u),u,k[1]+c[0]*.03,k[2],k[3]):k[0]>6.5?tons(A(u),B(u),u,k[1]+c[0]*.03,k[2],k[3]):accord(A(u),k[0],k[1]+c[0]*.2,k[2],k[3]);",
   // sans façade : recopie à l'écran
   icopy: "o=A(u);",
   luma: "o=A(u);",
@@ -60,7 +60,7 @@ export const IMAGE_GLSL: Record<string, string> = {
 const HEAD = `#version 300 es
 precision highp float;
 in vec2 u;out vec4 O;
-uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px,ct;uniform float zm;uniform vec3 pal[4];
+uniform sampler2D tA,tB,tC,tS,W;uniform float k[4],c[4],ph,fr;uniform int mask;uniform vec2 px,ct;uniform float zm;uniform vec3 pal[5];
 const float TAU=6.2831853;
 #define p ((u-.5)*vec2(px.x/px.y,1.)*zm)
 vec2 uv(vec2 q){return q*vec2(px.y/px.x,1.)/zm+.5;}
@@ -90,6 +90,19 @@ return encre(t<1.?mix(pal[0],pal[1],t):mix(pal[1],pal[2],t-1.),x,w,hue,viv,keep)
 // Deux encres par calque : le fond y entre les deux premières, le premier plan x entre les deux autres. Le noir du premier plan laisse voir le fond, et le fond ombre ses grandes zones claires.
 vec3 calques(vec3 x,vec3 y,vec2 w,float hue,float viv,float keep){float a=gris(x),b=gris(y);
 return encre(mix(mix(pal[0],pal[1],b),mix(pal[2],pal[3],smoothstep(.15,.9,a)*(1.-.4*b)),smoothstep(.1,.3,a)),x,w,hue,viv,keep);}
+// Trois encres sur un papier, comme en sérigraphie : l'image est séparée en trois plaques, tramées sous trois angles et mal calées d'un cheveu ; les encres se mélangent là où elles se recouvrent.
+vec3 plaques(vec3 x,vec3 y,vec2 w,float hue,float viv,float keep){vec3 b=y*(.34-.5*lum(x)*lum(x)),n=vec3(lab(pal[0].x,pal[0].y,pal[0].z)),o=n;
+vec2 q=(w-.5)*vec2(px.x/px.y,1.);float f=clamp(px.y/7.,36.,92.);
+for(int j=0;j<3;j++){float a=.26+1.0472*float(j);vec2 s=vec2(cos(a*2.),sin(a*2.))*.0022;vec3 z=clamp(1.-A(w+s)-b,0.,1.);float g=min(z.r,min(z.g,z.b));
+z=clamp(g*.68+(z-g)*1.5,0.,1.);float t=j==0?z.r:j==1?z.g*.95:z.b*.9;vec2 v=turn(q*f,a)*TAU;float d=.5+.25*(cos(v.x)+cos(v.y)),e=clamp(f*3.2/px.y,.06,.5);
+vec2 r=turn(pal[j+1].yz*(.75+viv*.6),TAU*hue);o*=mix(vec3(1.),clamp(lab(pal[j+1].x,r.x,r.y)/max(n,.05),0.,1.),smoothstep(d-e,d+e,t*(1.+2.*e)-e));}
+return mix(o,x,keep);}
+// Cinq couleurs indexées : chaque point prend la plus proche, en clarté et en teinte, tramé avec la suivante.
+vec3 cinq(vec3 x,vec3 y,vec2 w,float hue,float viv,float keep){vec3 z=clamp(x+y*(.4-.6*lum(x)),0.,1.);float lo=9.,hi=0.;for(int j=0;j<5;j++){lo=min(lo,pal[j].x);hi=max(hi,pal[j].x);}
+vec3 f=vec3(mix(lo,hi,pow(lum(z),.8)),vec2(z.r-.5*(z.g+z.b),.866*(z.g-z.b))*.3),m=pal[0],s=pal[0];float a=9.,b=9.;
+for(int j=0;j<5;j++){vec3 h=lab(pal[j].x,pal[j].y,pal[j].z);vec3 d=f-vec3(pal[j].x,vec2(h.r-.5*(h.g+h.b),.866*(h.g-h.b))*.16);float e=dot(d,d);if(e<a){b=a;s=m;a=e;m=pal[j];}else if(e<b){b=e;s=pal[j];}}
+vec2 g=floor(w*px/max(1.,floor(px.y/300.)));float t=sqrt(a)/(sqrt(a)+sqrt(b)+1e-4),n=fract(dot(mod(g,2.),vec2(.5,.75)))*.8+fract(dot(mod(floor(g*.5),2.),vec2(.5,.75)))*.2;
+return encre(n<(t-.18)*1.55?s:m,x,w,hue,viv,keep);}
 vec2 hash2(vec2 q){return fract(sin(vec2(dot(q,vec2(127.1,311.7)),dot(q,vec2(269.5,183.3))))*43758.5453);}
 // place d'un dessin de côté z : n'importe où dans le cadre, à peine coupé par le bord
 vec2 spot(float z){return (hash2(vec2(ph,3.7))-.5)*(max(vec2(0.),vec2(px.x/px.y,1.)*zm-z)+.2*z);}

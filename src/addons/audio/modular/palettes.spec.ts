@@ -5,7 +5,7 @@ describe("palettes de l'écran", () => {
   it("48 palettes de cinq couleurs, aux noms distincts", () => {
     expect(PALETTES).toHaveLength(48);
     for (const p of PALETTES) expect(p).toMatch(/^\S+( [0-9a-f]{6}){5}$/);
-    expect(new Set(PALETTE_NAMES).size).toBe(FIRST_PALETTE + 288);
+    expect(new Set(PALETTE_NAMES).size).toBe(FIRST_PALETTE + 384);
   });
   it("chaque palette garde un fort écart de clarté entre ses couleurs", () => {
     PALETTES.forEach((p, i) => {
@@ -22,14 +22,14 @@ describe("palettes de l'écran", () => {
     expect(Math.abs(snow[13]) + Math.abs(snow[14])).toBeLessThan(0.01);
     expect(paletteLab(2)).toBeNull();
     expect(paletteLab(FIRST_PALETTE + 48)).toEqual(paletteLab(FIRST_PALETTE));
-    expect(paletteLab(FIRST_PALETTE + 288)).toBeNull();
+    expect(paletteLab(FIRST_PALETTE + 384)).toBeNull();
   });
 });
 
 describe("deux couleurs par calque", () => {
   const all = Array.from({ length: 144 }, (_, i) => paletteTones(FIRST_PALETTE + 144 + i)!);
   it("quatre couleurs de la palette, premier plan détaché du fond", () => {
-    expect(PALETTE_NAMES.length).toBe(FIRST_PALETTE + 288);
+    expect(PALETTE_NAMES.length).toBe(FIRST_PALETTE + 384);
     all.forEach((t, i) => {
       const name = PALETTE_NAMES[FIRST_PALETTE + 144 + i];
       const five = paletteLab(FIRST_PALETTE + i)!;
@@ -41,6 +41,23 @@ describe("deux couleurs par calque", () => {
     for (let i = 0; i < 48; i++) expect(new Set([0, 48, 96].map((k) => all[i + k].join())).size).toBe(3);
     const changed = Array.from({ length: 48 }, (_, i) => i).filter((i) => all[i].slice(9).join() !== all[i + 96].slice(9).join());
     expect(changed.length).toBeGreaterThan(40);
+  });
+});
+
+describe("encres et couleurs indexées", () => {
+  it("un papier clair et trois encres qui, l'une sur l'autre, vont au sombre", () => {
+    for (let i = 0; i < 48; i++) {
+      const t = paletteTones(FIRST_PALETTE + 288 + i)!;
+      const name = PALETTE_NAMES[FIRST_PALETTE + 288 + i];
+      expect(name).toMatch(/ encres$/);
+      expect(t.length).toBe(12);
+      expect(t[0], name).toBeGreaterThan(0.8);
+      expect((t[3] / t[0]) * (t[6] / t[0]) * (t[9] / t[0]), name).toBeLessThan(0.45);
+    }
+  });
+  it("les cinq couleurs de la palette, telles quelles", () => {
+    expect(paletteTones(FIRST_PALETTE + 336)).toEqual(paletteLab(FIRST_PALETTE));
+    expect(PALETTE_NAMES[FIRST_PALETTE + 383]).toMatch(/ indexées$/);
   });
 });
 

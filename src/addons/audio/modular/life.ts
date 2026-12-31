@@ -9,7 +9,7 @@ import type { RackModule } from "./core";
 
 const FAMILIES = new Set(["src", "smp", "lfo", "env", "mix", "flt", "shp", "fx", "dig"]);
 /** Sorties de réglages exacts : niveau général, transposition, lecture d'un son, durée des échos (elle ferait glisser la hauteur). */
-const FIXED = new Set(["out", "ofs", "dc", "sh", "th", "asr", "quant", "near", "stair", "adc", "dac", "comp", "bits", "strum", "slfo", "pitch", "fshift", "saws"]);
+const FIXED = new Set(["out", "ofs", "dc", "sh", "th", "asr", "quant", "near", "stair", "adc", "dac", "comp", "bits", "strum", "slfo", "ride", "pitch", "fshift", "saws"]);
 const STILL = new Set(["semi", "pos", "start", "len", "size", "win", "t", "vel", "ratio"]);
 /** Part de l'arc : positive, le réglage monte quand le morceau s'intensifie. */
 const ARC: Record<string, number> = { freq: 1, tone: 1, hz: 0.6, cv: 0.7, idx: 0.8, shape: 0.6, amt: 0.6, d: 0.7, r: 0.5, a: -0.6, res: 0.3, depth: 0.5, fb: 0.4, lvl: 0.25 };
