@@ -54,8 +54,12 @@ Minuit 0b1026 2b2f77 8b5bd6 ff9bb8 fff0dc
 `.trim().split("\n");
 /** Premier rang des palettes au bouton PALETTE ; en dessous, les accords calculés. */
 export const FIRST_PALETTE = 7;
-/** Chaque palette six fois : trois choix de trois couleurs pour l'image entière, puis trois choix de deux couleurs par calque. */
-export const PALETTE_NAMES = ["Origine", "Une teinte", "Voisines", "Opposées", "Fendue", "Triade", "Carré", ...PALETTES.map((p) => p.split(" ")[0]), ...PALETTES.map((p) => `${p.split(" ")[0]} 2`), ...PALETTES.map((p) => `${p.split(" ")[0]} 3`), ...["calques", "calques 2", "calques 3"].flatMap((x) => PALETTES.map((p) => `${p.split(" ")[0]} ${x}`))];
+/**
+ * Chaque palette huit fois : trois choix de trois couleurs pour l'image entière, trois choix de deux couleurs par calque,
+ * puis trois encres sur un papier et les cinq couleurs indexées (ces deux-là lisent les teintes de l'image).
+ */
+const KINDS = 8;
+export const PALETTE_NAMES = ["Origine", "Une teinte", "Voisines", "Opposées", "Fendue", "Triade", "Carré", ...PALETTES.map((p) => p.split(" ")[0]), ...PALETTES.map((p) => `${p.split(" ")[0]} 2`), ...PALETTES.map((p) => `${p.split(" ")[0]} 3`), ...["calques", "calques 2", "calques 3", "encres", "indexées"].flatMap((x) => PALETTES.map((p) => `${p.split(" ")[0]} ${x}`))];
 
 /** OKLab, avec le gamma 2,2 du shader (fonction `lab` de image.ts). */
 function oklab(hex: string): [number, number, number] {
@@ -70,7 +74,7 @@ const known = new Map<number, Float32Array>();
 /** Les cinq couleurs du rang `mode`, à plat (L, a, b), ou null si ce rang est un accord calculé. */
 export function paletteLab(mode: number): Float32Array | null {
   const rank = Math.round(mode) - FIRST_PALETTE;
-  if (!(rank >= 0 && rank < 6 * PALETTES.length)) return null;
+  if (!(rank >= 0 && rank < KINDS * PALETTES.length)) return null;
   const at = rank % PALETTES.length;
   let p = known.get(at);
   if (!p) known.set(at, (p = Float32Array.from(PALETTES[at].split(" ").slice(1).flatMap(oklab))));
@@ -112,11 +116,28 @@ function layers(c: readonly number[][], at: number, kind: number): number[][] {
   return fit[(at * 7) % fit.length];
 }
 
+/** Papier (la plus claire) puis trois encres, chacune sur la plaque dont elle absorbe le mieux la lumière : rouge, vert, bleu. */
+function inks(hexes: readonly string[]): Float32Array {
+  const c = hexes.map((h) => ({ lab: oklab(h), rgb: [0, 2, 4].map((i) => parseInt(h.slice(i, i + 2), 16) / 255) })).sort((a, b) => b.lab[0] - a.lab[0]);
+  const paper = c[0];
+  const eats = (x: (typeof c)[0], k: number) => x.rgb.reduce((n, v, i) => n + (i === k ? -v : v / 2), 0);
+  let best = -99;
+  let pick = c.slice(1, 4);
+  for (const [i, j, k] of TRIOS) {
+    if (!i || !j || !k) continue;
+    const v = eats(c[i], 0) + eats(c[j], 1) + eats(c[k], 2);
+    if (v > best) [best, pick] = [v, [c[i], c[j], c[k]]];
+  }
+  // des encres trop pâles ne feraient jamais de noir : on les fonce jusqu'à un vrai contraste
+  const sink = Math.max(0, pick.reduce((n, x) => n + x.lab[0], 0) / 3 - 0.62);
+  return Float32Array.from([paper.lab, ...pick.map((x) => [x.lab[0] - sink, x.lab[1], x.lab[2]])].flat());
+}
+
 /**
  * Les trois couleurs du rang `mode`, à plat (L, a, b) : celle du noir, celle du gris moyen, celle du blanc. Chacune peut
  * être sombre, claire ou entre les deux. Même règle que pour une interface : deux couleurs voisines se distinguent
  * nettement, clarté comprise, et le trio garde un vrai écart de clarté pour que l'image se lise.
- * À partir du quatrième tour de palettes : quatre couleurs, deux par calque.
+ * À partir du quatrième tour de palettes : quatre couleurs, deux par calque ; au septième, un papier et trois encres ; au huitième, les cinq couleurs.
  */
 export function paletteTones(mode: number): Float32Array | null {
   const five = paletteLab(mode);
@@ -127,6 +148,10 @@ export function paletteTones(mode: number): Float32Array | null {
   const c = [0, 3, 6, 9, 12].map((i) => [five[i], five[i + 1], five[i + 2]]);
   const at = rank % PALETTES.length;
   const kind = Math.floor(rank / PALETTES.length);
+  if (kind > 5) {
+    tones.set(rank, (t = kind === 6 ? inks(PALETTES[at].split(" ").slice(1)) : five));
+    return t;
+  }
   if (kind > 2) {
     tones.set(rank, (t = Float32Array.from(layers(c, at, kind - 3).flat())));
     return t;

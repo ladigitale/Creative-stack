@@ -362,3 +362,41 @@ describe("modular : calcul léger", () => {
     expect(v().q[0]).toBeCloseTo(12, 2);
   });
 });
+
+describe("des mains et une balance", () => {
+  const strokes = (kind: number, hits: number[]) => {
+    const b = bench([{ id: "s", type: "seq", p: Object.fromEntries([["n", 8], ...hits.map((v, k) => [`s${k + 1}`, v])]) }, { id: "c", type: "clock", p: { bpm: 120 } }, { id: "h", type: "hands", p: { kind, d: 0.6, room: 0 } }, { id: "o", type: "out", p: {} }], ["c.o116 s.clk", "s.ogate h.trig", "h.oout o.l"]);
+    const x: number[] = [];
+    b.run(8, (o) => x.push(o("h", 0)));
+    return x;
+  };
+  it("claps, doigts, guiro : chaque coup s'entend, reste borné et ne se répète pas", () => {
+    for (const kind of [0, 1, 2]) {
+      const x = strokes(kind, [0, -1, -1, -1, 0, -1, -1, -1]);
+      expect(x.every((v) => Number.isFinite(v) && Math.abs(v) <= 1.5)).toBe(true);
+      const each = (x.length / 8) * 0.5;
+      const tops = Array.from({ length: 14 }, (_, k) => Math.max(...x.slice(Math.round((k + 1) * each), Math.round((k + 2) * each)).map(Math.abs)));
+      for (const t of tops) expect(t).toBeGreaterThan(0.03);
+      expect(new Set(tops.map((t) => t.toFixed(4))).size).toBeGreaterThan(10);
+    }
+  });
+  it("RIDE ramène deux sons très inégaux au même volume, sans gonfler un silence", () => {
+    const b = bench(
+      [{ id: "v", type: "vco", p: { freq: 0 } }, { id: "a", type: "att", p: { amt: 0.1 } }, { id: "z", type: "dc", p: { v: 0 } }, { id: "r", type: "ride", p: { t1: -14, t2: -14, t5: -14, max: 20, time: 2 } }, { id: "o", type: "out", p: {} }],
+      ["v.osin a.in", "v.osin r.1", "a.oout r.5", "z.oout r.2", "r.o1 o.l", "r.o5 o.r"],
+    );
+    let loud = 0;
+    let soft = 0;
+    let n = 0;
+    b.run(6);
+    b.run(2, (o) => {
+      n++;
+      loud += o("r", 0) ** 2;
+      soft += o("r", 4) ** 2;
+      expect(Math.abs(o("r", 1))).toBe(0);
+    });
+    const db = (e: number) => 10 * Math.log10(e / n);
+    expect(Math.abs(db(loud) + 14)).toBeLessThan(3.5);
+    expect(Math.abs(db(soft) + 14)).toBeLessThan(3.5);
+  });
+});

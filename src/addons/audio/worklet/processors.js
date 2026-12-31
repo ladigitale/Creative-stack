@@ -1746,6 +1746,135 @@ const MODULAR = {
     o[0] = m.e * q[5];
     o[1] = (m.k + Math.min(m.ph, len)) / n;
   },
+  hands(m, i, q, o, sr) {
+    // ce qu'on fait avec les mains : claps, claquements de doigts, guiro ; chaque coup est refait, jamais recopié
+    const N = 12;
+    const OWN = 8 * N;
+    if (!m.l) {
+      // par voix : attente, force, chute, corps (g, k, deux mémoires), second corps (idem), éclat
+      m.l = new Float64Array(8 * N + 41);
+      // chaque main garde sa voix d'un coup à l'autre
+      for (let j = 0; j < 24; j++) m.l[OWN + j] = Math.random() * 2 - 1;
+      m.w = m.d = m.e = m.k = m.n = m.a = 0;
+    }
+    const v = m.l;
+    const kind = q[0] | 0;
+    // les écarts entre les derniers coups, le plus récent d'abord
+    const PAST = OWN + 24;
+    v[PAST + 16]++;
+    if (up(m, 0, i[0])) {
+      const free = (k) => (Math.random() - 0.5) * 2 * q[5] * k;
+      const force = clamp((m.c & 2 ? i[1] * (0.4 + 0.6 * q[4]) : q[4]) + free(0.18), 0.08, 1);
+      const pitch = exp2((q[2] + free(0.5)) / 12);
+      const many = kind === 2 ? 1 : clamp(q[1] | 0, 1, 8);
+      const set = (z, f, res, at) => {
+        v[z + at] = Math.tan(Math.PI * clamp(f / sr, 0.001, 0.32));
+        v[z + at + 1] = 1 / res;
+      };
+      m.n++;
+      for (let j = 0; j < 8; j++) {
+        const z = j * N;
+        if (j >= many) {
+          v[z + 1] = 0;
+          continue;
+        }
+        const own = v[OWN + j * 3];
+        const mood = v[OWN + j * 3 + 1];
+        if (kind === 0) {
+          // les mains ne tombent pas ensemble : quelques millisecondes, un peu plus quand elles sont nombreuses
+          v[z] = Math.max(0, (j ? 0.003 + 0.0035 * j + 0.004 * mood : 0) + Math.random() * (0.003 + 0.012 * q[5])) * sr;
+          v[z + 2] = 1 - Math.exp(-1 / ((0.0035 + 0.002 * Math.random() + 0.012 * q[3]) * sr));
+          // creux de la main : grave et rond, ou plat et claquant
+          set(z, pitch * (1150 + 330 * own + 120 * free(1)) * (0.85 + 0.3 * force), 1.5 + 0.7 * mood, 3);
+          set(z, pitch * (2500 + 600 * v[OWN + j * 3 + 2]), 1.2, 7);
+          v[z + 11] = 0.25 + 0.5 * force;
+        } else if (kind === 1) {
+          v[z] = Math.max(0, (j ? 0.006 * j + 0.005 * mood : 0) + Math.random() * 0.014 * q[5]) * sr;
+          v[z + 2] = 1 - Math.exp(-1 / ((0.0016 + 0.004 * q[3]) * sr));
+          // le doigt frappe la paume : deux résonances courtes, nettes
+          set(z, pitch * (1750 + 300 * own + 90 * free(1)), 5 + 1.5 * mood, 3);
+          set(z, pitch * (3300 + 500 * v[OWN + j * 3 + 2]), 3.2, 7);
+          v[z + 11] = 0.35 + 0.35 * force;
+        } else {
+          // la main connaît le rythme : elle racle long quand la place est libre, court quand le coup suivant presse ; elle va et vient
+          v.copyWithin(PAST + 1, PAST, PAST + 15);
+          v[PAST] = v[PAST + 16];
+          v[PAST + 16] = 0;
+          const near = (a, b) => Math.abs(a - b) < 0.15 * b;
+          let next = v[PAST];
+          for (let k = 1; k < 14; k++)
+            if (near(v[PAST], v[PAST + k]) && near(v[PAST + 1], v[PAST + k + 1])) {
+              next = v[PAST + k - 1];
+              break;
+            }
+          const long = Math.min(q[3], (0.8 * next) / sr) * (0.7 + 0.3 * force) * (1 + free(0.1));
+          v[z] = 0;
+          v[z + 2] = 1 - Math.exp(-1 / (0.0011 * sr));
+          set(z, pitch * (1500 + 90 * own), 5.5, 3);
+          set(z, pitch * (3700 + 300 * mood), 3, 7);
+          v[z + 11] = 0.55 + 0.35 * force;
+          m.b = Math.max(0.02, long) * sr;
+          m.ph = 0;
+          m.w = 0;
+          m.k = m.n & 1;
+          m.a = Math.max(4, long * (28 + 9 * (q[1] | 0)));
+        }
+        v[z + 1] = kind === 2 ? 0 : (force * (0.75 + 0.25 * Math.random())) / Math.pow(many, 0.6);
+      }
+      m.kx[2] = force;
+    }
+    let dry = 0;
+    let loud = 0;
+    if (kind === 2 && m.b) {
+      if (m.ph < m.b) {
+        // vitesse de la baguette : elle part, accélère, freine
+        const x = m.ph++ / m.b;
+        const run = m.k ? x * x * (3 - 2 * x) * 0.6 + x * 0.4 : 1 - Math.pow(1 - x, 1.5);
+        const notch = Math.floor(run * m.a);
+        if (notch >= m.w) {
+          m.w = notch + 1;
+          v[1] = m.kx[2] * (0.55 + 0.45 * Math.random()) * (0.35 + 0.65 * Math.sin(Math.PI * Math.min(1, 0.12 + x))) * (notch % 2 ? 0.8 : 1);
+        }
+      } else m.b = 0;
+    }
+    for (let j = 0; j < 8; j++) {
+      const z = j * N;
+      if (v[z] > 0) {
+        v[z]--;
+        loud = 1;
+        continue;
+      }
+      const e = v[z + 1];
+      const rest = Math.abs(v[z + 5]) + Math.abs(v[z + 9]);
+      if (e < 1e-5 && rest < 1e-5) continue;
+      loud = 1;
+      const x = (Math.random() * 2 - 1) * e;
+      v[z + 1] = e - e * v[z + 2];
+      let g = v[z + 3];
+      let k = v[z + 4];
+      let b = (v[z + 5] + g * (x - v[z + 6])) / (1 + g * (g + k));
+      let l = v[z + 6] + g * b;
+      v[z + 5] = 2 * b - v[z + 5];
+      v[z + 6] = 2 * l - v[z + 6];
+      let y = b * k * 2;
+      g = v[z + 7];
+      k = v[z + 8];
+      b = (v[z + 9] + g * (x - v[z + 10])) / (1 + g * (g + k));
+      l = v[z + 10] + g * b;
+      v[z + 9] = 2 * b - v[z + 9];
+      v[z + 10] = 2 * l - v[z + 10];
+      y += b * k * v[z + 11] * 1.6;
+      dry += y;
+    }
+    // la pièce : un souffle court, qui suit le coup et s'éteint plus vite que lui dans l'aigu
+    if (q[6] > 0 && (loud || m.d > 1e-5)) {
+      m.d += (Math.abs(dry) - m.d) * (Math.abs(dry) > m.d ? 0.02 : 1 / ((0.03 + 0.09 * q[6]) * sr));
+      m.e += ((Math.random() * 2 - 1) * m.d - m.e) * 0.16;
+      dry += m.e * 1.3 * q[6];
+    }
+    o[0] = Math.tanh(dry * (kind === 1 ? 2.6 : kind === 2 ? 3.4 : 2)) * q[7];
+    o[1] = m.kx[2] > 0 ? m.kx[2] : 0;
+  },
   play(m, i, q, o, sr) {
     // un instrument joué : la prise la plus proche en hauteur et en force, jamais deux fois de suite la même
     const t = m.io.bank.get(900000 + q[0]);
@@ -2150,6 +2279,34 @@ const MODULAR = {
     m.a += (i[0] - m.a) * g;
     m.b += (m.a - m.b) * g;
     o[0] = m.b * Math.min(1, m.e * 1.4);
+  },
+  ride(m, i, q, o, sr) {
+    // la main sur les tranches : chaque son revient lentement vers son volume voulu, mesuré seulement quand il joue
+    if (!m.l) m.l = new Float64Array(25).map((_, k) => (k % 5 === 4 ? 1 : 0));
+    const v = m.l; // par entrée : énergie des 50 dernières ms, sommet, moyenne quand ça joue, temps joué, gain
+    for (let k = 0; k < 5; k++) {
+      const x = i[k];
+      const z = k * 5;
+      v[z] += (x * x - v[z]) * 0.0004;
+      o[k] = x * v[z + 4];
+    }
+    if (++m.n & 63) return;
+    m.n = 0;
+    const dt = 64 / sr;
+    for (let k = 0; k < 5; k++) {
+      const z = k * 5;
+      const e = v[z];
+      v[z + 1] = Math.max(e, v[z + 1] * (1 - dt / 12));
+      if (e < 1e-6 || e < v[z + 1] * 0.06) continue;
+      v[z + 3] += dt;
+      // prompt au début, posé ensuite
+      const c = Math.min(1, dt / Math.min(q[6], Math.max(0.15, v[z + 3])));
+      v[z + 2] += (e - v[z + 2]) * c;
+      // deux décibels de jeu : les nuances du morceau restent
+      const gap = q[k] - 10 * Math.log10(v[z + 2] + 1e-12);
+      const want = clamp(gap - clamp(gap, -2, 2), -q[5], q[5]);
+      v[z + 4] += (Math.pow(10, want / 20) - v[z + 4]) * Math.min(1, dt / Math.min(0.5, 0.1 + v[z + 3] * 0.1));
+    }
   },
   lev(m, i, q, o, sr) {
     const x = Math.abs(m.c & 2 ? i[1] : i[0]);
@@ -2774,6 +2931,14 @@ const BLOCKS = {
   sub(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.sub(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
   },
+  ride(r, m) {
+    for (let s = 0; s < BLOCK; s++) {
+      feed(m, s);
+      MODULAR.ride(m, m.i, m.q, m.o, sampleRate);
+      put(r, m, s);
+      m.y[4 * BLOCK + s] = m.o[4];
+    }
+  },
   op(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.op(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
   },
@@ -2783,7 +2948,7 @@ const BLOCKS = {
  * Boucle de calcul d'un type de module. Une fermeture par type : le navigateur optimise chacune pour sa seule
  * fonction, au lieu d'un appel qui change de cible à chaque module.
  */
-const looper = (f) => (r, m, s, end) => {
+const looper = (f, five) => (r, m, s, end) => {
   const { i: x, q, o, y, from, so, lag, nin, outs } = m;
   const sr = sampleRate;
   const last = BLOCK - 1;
@@ -2796,9 +2961,10 @@ const looper = (f) => (r, m, s, end) => {
     if (outs & 2) y[BLOCK + s] = o[1];
     if (outs & 4) y[2 * BLOCK + s] = o[2];
     if (outs & 8) y[3 * BLOCK + s] = o[3];
+    if (five && outs & 16) y[4 * BLOCK + s] = o[4];
   }
 };
-const LOOPS = Object.fromEntries(Object.keys(MODULAR).map((t) => [t, looper(MODULAR[t])]));
+const LOOPS = Object.fromEntries(Object.keys(MODULAR).map((t) => [t, looper(MODULAR[t], t === "ride")]));
 
 function newModule(id, t, io) {
   const m = {
