@@ -847,6 +847,25 @@ function hand(m, tick, wide, sr) {
   h[8] = m.fig[2](u) * h[7];
   return (m.fig[1](u) * Math.min(reach, 0.75)) / wide;
 }
+// --- le phrasé d'une voix ---
+// Une mesure en doubles croches : a, b, c, une syllabe sur cette note de l'accord ; un point, on tient. Des longues, des
+// brèves, des levées, des anticipations : c'est ce qui sépare une phrase d'une machine à écrire.
+const SONGS = {
+  16: [
+    ["a.....b.c.......", "a...b...c.....b.", "..a.b...c.......", "c.....b.a.......", "a..b..c.....b...", "b.....c.b...a...", "....a.b.c....b.."],
+    ["a..b..c...b.a...", "a.a.b...c..b....", "..a.b.c.b...a...", "a..a..b.c...b...", "c.b.a...b..a....", "a...b.b.c...a...", "..a..b.c....b.a."],
+    ["a..b..c...b.c...", "..a.b..c...b.a..", "a..a..b...c.b...", "...a.b.c..b...a.", "c..b..a...a.b...", "..a..b..c.b..a.."],
+    ["a.aaa.a.a.ab....", "a.a.aa.aa.a.b...", "..a.aaa.a.a.aab.", "a..aa.a.a.aaa...", "aa.a.a.aa.a.b...", "a.aa..aaa.a.a..."],
+  ],
+  12: [
+    ["a.....b.c...", "a..b..c.....", "..a..bc.....", "c.....b..a.."],
+    ["a.ab..c.bc..", "a..b.bc.....", "..ab.cb..a..", "a.bc..b..a.."],
+    ["a.bc.b.a.c..", "a..b.c..b.a.", "..a.b.c..b.a"],
+    ["a.aa.aa.ab..", "aa.aa.a.ab..", "a.aaa.aa.b.."],
+  ],
+};
+const CADENCE = { 16: ["b..a............", "c...b...a.......", "a..b..a........."], 12: ["b..a........", "c..b..a....."] };
+
 /** Temps avant le prochain coup, deviné : ce qui a suivi la dernière fois que deux mêmes écarts se sont présentés. */
 function ahead(m) {
   const p = m.past || (m.past = new Float64Array(17));
@@ -858,14 +877,23 @@ function ahead(m) {
 }
 /** Une voix tenue n'est jamais droite : vibrato et tremolo viennent après l'attaque, un peu irréguliers. */
 function shake(m, since, depth, sr) {
-  const s = m.shk || (m.shk = new Float64Array(3));
-  s[0] += (TAU * (5.3 + s[1])) / sr;
+  // la note se pose droite ; le tremblement ne vient qu'en la tenant, plus ou moins tôt, et certaines notes restent droites
+  // phase, écart de vitesse, force du tour, attente (s), part de cette note, dernier maintien, ampleur lissée
+  const s = m.shk || (m.shk = Float64Array.from([0, 0, 1, 0.45, 0.8, 0, 0]));
+  s[0] += (TAU * (5 + s[1])) / sr;
   if (s[0] > TAU) {
     s[0] -= TAU;
     s[1] = (Math.random() - 0.5) * 0.9;
     s[2] = 0.8 + 0.4 * Math.random();
   }
-  return clamp((since / sr - 0.14) / 0.22, 0, 1) * depth * (s[2] || 1);
+  if (since < s[5]) {
+    s[3] = 0.35 + 0.35 * Math.random();
+    s[4] = Math.random() < 0.25 ? 0 : 0.45 + 0.3 * Math.random();
+  }
+  s[5] = since;
+  const rise = clamp((since / sr - s[3]) / 1.1, 0, 1);
+  s[6] += (rise * rise * (3 - 2 * rise) * depth * s[4] * s[2] - s[6]) * (25 / sr);
+  return s[6];
 }
 /** Hauteur tirée pour un passe-bande, en réglage de filtre, autour de la moitié de TONE. */
 const band = (tone, sr) => 2 * Math.sin((Math.PI * clamp(tone * 0.5 * 2 ** (Math.random() * 2.6 - 1.4), 180, 3600)) / sr);
@@ -2030,7 +2058,7 @@ const MODULAR = {
     m.past[16]++;
     g[3]++;
     if (up(m, 0, i[0])) {
-      const gap = clamp(ahead(m) || sr / 2, 0.08 * sr, 3 * sr);
+      const gap = m.c & 8 ? clamp(i[3] * sr, 0.08 * sr, 6 * sr) : clamp(ahead(m) || sr / 2, 0.08 * sr, 3 * sr);
       const fresh = g[8] === -1 || g[8] === 2;
       // une phrase commencée va au bout ; une nouvelle attend que SING soit haut
       if (m.a) m.a = 0;
@@ -2165,7 +2193,7 @@ const MODULAR = {
     const ring = 1e9;
     const hit = up(m, 0, i[0]);
     if (free ? m.k < 0 || g[3] > (sr / q[3]) * (m.go === 2 ? 2.2 : 1) : hit) {
-      const gap = free ? sr / q[3] : clamp(ahead(m) || sr / 2, 0.08 * sr, 3 * sr);
+      const gap = free ? sr / q[3] : m.c & 8 ? clamp(i[3] * sr, 0.08 * sr, 6 * sr) : clamp(ahead(m) || sr / 2, 0.08 * sr, 3 * sr);
       if (m.go === 1) {
         // le coup tombe pendant les consonnes : elles se pressent vers la voyelle
         for (const x of m.todo) if (x[1] < 1e6) x[1] *= 0.35;
@@ -2297,6 +2325,81 @@ const MODULAR = {
     e[10] = f;
     o[0] = Math.tanh((lips * 3.4 + (f - e[11]) * 0.65) * g[6]) * (1 - 0.5 * deep * (0.5 + 0.5 * Math.sin(m.shk[0] - 1.2))) * q[7];
     o[1] = m.k / Math.max(1, s.length - 1);
+  },
+  canto(m, i, q, o, sr) {
+    // qui chante quand : on attend, une phrase part au premier temps d'un groupe de mesures, puis les instruments répondent
+    if (!m.l) {
+      // pas dans la mesure, mesure dans le groupe, groupe, depuis le dernier pas, durée d'un pas, impulsion, note tenue, chantés de suite, longueur de mesure
+      m.l = Float64Array.from([-1, -1, 0, 0, sr / 8, 0, 0, 0, 16]);
+      m.bars = [];
+      m.sing = 0;
+      m.gap = 0.3;
+    }
+    const g = m.l;
+    g[3]++;
+    if (up(m, 1, i[1])) {
+      if (g[0] >= 5) g[8] = g[0] + 1;
+      g[0] = -1;
+      const turn = Math.max(1, Math.round(q[2]));
+      const lead = Math.max(0, Math.round(q[1]));
+      g[1]++;
+      const at = g[1] - lead;
+      if (at >= 0 && at % turn === 0) {
+        // jamais plus de deux phrases sans laisser la place
+        m.sing = at === 0 || (g[7] < 2 && Math.random() < 0.72) ? 1 : 0;
+        g[7] = m.sing ? g[7] + 1 : 0;
+        m.bars = [];
+      } else if (at < 0) m.sing = 0;
+      m.first = at >= 0 && at % turn === 0;
+      if (at >= 0 && !m.bars.length) {
+        const set = SONGS[g[8] % 3 === 0 && g[8] % 16 ? 12 : 16];
+        const list = set[clamp(Math.round(q[0]), 0, 3)];
+        const any = (x) => x[(Math.random() * x.length) | 0];
+        const one = any(list);
+        // la reprise bouge d'un rien : une syllabe tombe, ou arrive un peu plus tôt
+        const again = [...one];
+        const k = again.findIndex((c, j) => j > 2 && c !== "." && Math.random() < 0.4 + 0.4 * q[3]);
+        if (k > 0 && Math.random() < q[3] + 0.3) {
+          const c = again[k];
+          again[k] = ".";
+          if (again[k - 1] === "." && Math.random() < 0.6) again[k - 1] = c;
+        }
+        m.bars = [one, any(list), again.join(""), any(CADENCE[set === SONGS[12] ? 12 : 16])];
+      }
+    }
+    if (up(m, 0, i[0])) {
+      if (g[3] > 0.01 * sr && g[3] < sr) g[4] = g[3];
+      g[3] = 0;
+      g[0]++;
+      // tempo très vif : la phrase s'étale sur deux mesures
+      const wide = g[4] < 0.092 * sr ? 2 : 1;
+      const line = (n) => {
+        const turn = Math.max(1, Math.round(q[2]));
+        const bar = Math.floor(n / g[8]);
+        const x = m.bars[(((g[1] - Math.round(q[1])) % turn) + bar) % 4 >> (wide - 1)] || "................";
+        const half = wide === 2 ? ((g[1] - Math.round(q[1]) + bar) & 1) * g[8] + (n % g[8]) : n % g[8];
+        return wide === 2 ? (half & 1 ? "." : x[(half >> 1) % x.length]) : x[half % x.length];
+      };
+      if (m.bars.length) {
+        const c = line(g[0]);
+        const start = m.first && m.sing && g[0] < 3;
+        if (c !== "." || (g[0] === 0 && m.first && m.sing)) {
+          g[6] = c === "." ? 0 : c.charCodeAt(0) - 97;
+          g[5] = 0.012 * sr;
+          let n = 1;
+          while (n < 24 && line(g[0] + n) === ".") n++;
+          m.gap = (n * g[4]) / sr;
+        }
+        if (!start) m.first = m.first && g[0] < 3;
+        o[1] = start ? 1 : 0;
+      } else o[1] = 0;
+    }
+    if (g[5] > 0) g[5]--;
+    o[0] = g[5] > 0 ? 1 : 0;
+    o[2] = i[2 + g[6]];
+    // la deuxième voix : la note de l'accord juste au-dessus
+    o[3] = g[6] === 2 ? i[2] + 1 : i[3 + g[6]];
+    o[4] = m.gap;
   },
   play(m, i, q, o, sr) {
     // un instrument joué : la prise la plus proche en hauteur et en force, jamais deux fois de suite la même
@@ -3362,6 +3465,14 @@ const BLOCKS = {
   sub(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.sub(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
   },
+  canto(r, m) {
+    for (let s = 0; s < BLOCK; s++) {
+      feed(m, s);
+      MODULAR.canto(m, m.i, m.q, m.o, sampleRate);
+      put(r, m, s);
+      m.y[4 * BLOCK + s] = m.o[4];
+    }
+  },
   ride(r, m) {
     for (let s = 0; s < BLOCK; s++) {
       feed(m, s);
@@ -3395,7 +3506,7 @@ const looper = (f, five) => (r, m, s, end) => {
     if (five && outs & 16) y[4 * BLOCK + s] = o[4];
   }
 };
-const LOOPS = Object.fromEntries(Object.keys(MODULAR).map((t) => [t, looper(MODULAR[t], t === "ride")]));
+const LOOPS = Object.fromEntries(Object.keys(MODULAR).map((t) => [t, looper(MODULAR[t], t === "ride" || t === "canto")]));
 
 function newModule(id, t, io) {
   const m = {

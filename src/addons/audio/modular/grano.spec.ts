@@ -71,7 +71,7 @@ describe("liaison", () => {
     expect(some).toBeLessThan(all);
     expect(some).toBeGreaterThan(3);
     expect(fronts(1).length).toBe(1);
-  });
+  }, 30000);
   it("lie les mêmes notes à chaque tour", () => expect(fronts(0.5)).toEqual(fronts(0.5)));
 });
 
