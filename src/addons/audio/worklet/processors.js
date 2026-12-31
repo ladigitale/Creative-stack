@@ -803,6 +803,11 @@ const FIGURES = {
   tear: [2, (u) => (u < 0.4 ? swing(u / 0.4) : u < 0.62 ? 1 - 0.5 * swing((u - 0.4) / 0.22) : u < 0.74 ? 0.5 : 0.5 * swing((1 - u) / 0.26)), () => 1],
   rest: [2, () => 0, () => 0],
 };
+// pente la plus raide de chaque figure, fader ouvert : elle dit à quelle vitesse le disque passera
+for (const f of Object.values(FIGURES)) {
+  f[3] = 0.5;
+  for (let k = 1; k < 1000; k++) if (f[2](k / 1000) > 0) f[3] = Math.max(f[3], Math.abs(f[1](k / 1000) - f[1]((k - 1) / 1000)) * 1000);
+}
 /** Phrases de huit doubles croches, comme on les travaille : une idée, sa réponse. */
 const PHRASES = [
   "baby baby chirp chirp", "chirp chirp stab stab", "stab stab baby scribble", "flare flare chirp chirp", "orbit chirp stab", "transformer baby stab", "transformer3 flare2 stab", "baby flare baby flare2",
@@ -840,8 +845,8 @@ function hand(m, tick, wide, sr) {
       }
       m.fig = FIGURES[m.figs.shift()];
       m.two = Math.random() < 0.35;
-      // l'élan : du son à sa vitesse jusqu'à deux fois et demie plus vite ; l'accent : jamais deux fois le même
-      h[6] = 0.85 + 1.5 * Math.random() ** 1.5;
+      // l'élan : la vitesse au plus vif du geste, du son un peu ralenti à deux fois sa vitesse ; l'accent : jamais deux fois le même
+      h[6] = 0.9 + 1.1 * Math.random() ** 1.5;
       h[7] = 0.62 + 0.38 * Math.random();
     }
   }
@@ -849,7 +854,7 @@ function hand(m, tick, wide, sr) {
   // au tempo lent la main double le pas
   const twice = m.two && h[0] > 0.14 * sr && m.fig[0] === 2 ? 2 : 1;
   const u = (((h[2] + Math.min(0.999, h[1] / h[0])) / m.fig[0]) * twice) % 1;
-  const reach = (h[6] * m.fig[0] * h[0]) / (2 * twice * sr);
+  const reach = (h[6] * m.fig[0] * h[0]) / (m.fig[3] * twice * sr);
   h[8] = m.fig[2](u) * h[7];
   return (m.fig[1](u) * Math.min(reach, 0.75)) / wide;
 }
