@@ -59,4 +59,21 @@ describe("boucles et oscillateurs", () => {
       expect(speeds[Math.floor(speeds.length * 0.5)]).toBeGreaterThan(0.3);
     }
   });
+  it("QUANT ne compte la tonique qu'une fois quand la note reçue est déjà placée", () => {
+    const play = (abs: number, freq: number) => {
+      const p = new (reg["cs-modular"] as new () => Proc)();
+      p.receive(toGraph(readRack({
+        modules: [{ id: "1", type: "dc", p: { v: freq / 12 } }, { id: "2", type: "quant", p: { root: 5, scale: 1, abs } }, { id: "4", type: "out", p: { lvl: 1 } }],
+        cables: [{ from: "1.oout", to: "2.in" }, { from: "2.ovoct", to: "4.l" }],
+      } as never)));
+      for (let b = 0; b < 40; b++) p.process([], [[new Float32Array(128), new Float32Array(128)]]);
+      return Math.round(p.mods.find((m) => m.id === "2")!.o[0] * 12);
+    };
+    expect(play(0, 0)).toBe(5);
+    expect(play(1, 5)).toBe(5);
+    expect(play(1, 0)).toBe(0);
+    expect(play(1, 10)).toBe(10);
+    // si naturel n'est pas dans fa majeur
+    expect([10, 12]).toContain(play(1, 11));
+  });
 });
