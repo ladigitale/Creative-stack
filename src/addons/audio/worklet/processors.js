@@ -1432,17 +1432,19 @@ const MODULAR = {
   },
   quant(m, i, q, o, sr) {
     const root = Math.round(q[0] + i[1] * 12);
-    const sc = Math.round(q[1]);
+    // IN dit un degré, compté depuis la tonique, ou une note déjà placée : la tonique n'est alors pas ajoutée une seconde fois
+    const placed = q[2] > 0.5;
+    const sc = Math.round(q[1]) + (placed ? 1000 : 0);
     if (i[0] !== m.a || root !== m.b || sc !== m.d) {
       m.a = i[0];
       m.b = root;
       m.d = sc;
-      const s = i[0] * 12;
+      const s = i[0] * 12 - (placed ? root : 0);
       const oct = Math.floor(s / 12);
       let best = 0;
       let bd = 1e9;
       for (let k = -1; k < 2; k++)
-        for (const n of SCALES[sc] || SCALES[0]) {
+        for (const n of SCALES[sc % 1000] || SCALES[0]) {
           const v = (oct + k) * 12 + n;
           // la note en place garde un léger avantage : pas de tremblement entre deux degrés
           const dist = Math.abs(s - v) - (v === m.e ? 0.12 : 0);
