@@ -220,3 +220,55 @@ describe("sources", () => {
     expect(Math.max(...x.map(Math.abs))).toBeGreaterThan(0.02);
   });
 });
+
+describe("récit", () => {
+  const live = (kind: number, sec: number, see: (t: number, loud: number, p: Proc) => void) => {
+    const p = new (reg["cs-modular"] as new () => Proc & { port: { postMessage(d: unknown): void } })();
+    const said: number[] = [];
+    p.port.postMessage = (d: unknown) => {
+      const end = (d as { end?: number }).end;
+      if (end !== undefined) said.push(end);
+    };
+    p.receive(toGraph(readRack({
+      modules: [
+        { id: "0", type: "clock", p: { bpm: 240 } }, { id: "2", type: "chord", p: { root: 0, scale: 2, type: 1 } }, { id: "7", type: "seq", p: { s1: 7, s2: 5, n: 2 } },
+        { id: "3", type: "score", p: {} }, { id: "8", type: "story", p: { kind, n: 4, bars: 4, peak: 2 } }, { id: "5", type: "vco", p: {} }, { id: "4", type: "out", p: { lvl: 0.5 } }, { id: "6", type: "out", p: {} },
+      ],
+      cables: ["0.obar>7.clk", "7.ovoct>2.in", "0.o116>8.clk", "0.obar>8.bar", "0.o116>3.clk", "0.obar>3.bar", "2.oa>3.a", "2.ob>3.b", "2.oc>3.c", "2.obass>3.low", "5.osin>4.l", "3.olead>6.r", "8.oout>6.l"].map((c) => ({ from: c.split(">")[0], to: c.split(">")[1] })),
+    } as never)));
+    for (let b = 0; b < (sec * 48000) / 128; b++) {
+      const out = [new Float32Array(128), new Float32Array(128)];
+      p.process([], [out]);
+      see((b * 128) / 48000, Math.max(...out[0].map(Math.abs)), p);
+    }
+    return said;
+  };
+  // à 240 : une mesure = 1 s ; quatre sections de quatre mesures, sommet à la troisième
+  it("monte, se tait, arrive, finit, puis recommence", () => {
+    const at: Record<string, number> = {};
+    let rest = 0;
+    const said = live(0, 24, (t, loud, p) => {
+      const o = p.mods.find((x) => x.id === "8")!.o;
+      if (o[1] > 0 && at.rise === undefined) at.rise = t;
+      if (t > 7.8 && t < 7.98) rest = Math.max(rest, loud);
+      if (o[2] && at.peak === undefined) at.peak = t;
+      if (o[3] && at.last === undefined) at.last = t;
+      if (t > 18.3 && t < 19.9) at.silence = Math.max(at.silence ?? 0, loud);
+      if (t > 21 && t < 22) at.again = Math.max(at.again ?? 0, loud);
+    });
+    expect(at.rise).toBeCloseTo(4, 1);
+    expect(rest).toBeLessThan(0.05);
+    expect(at.peak).toBeCloseTo(8, 1);
+    expect(at.last).toBeCloseTo(16, 1);
+    expect(at.silence).toBeLessThan(0.01);
+    expect(at.again).toBeGreaterThan(0.1);
+    expect(said).toEqual([1]);
+  });
+  it("tient la tonique à la fin", () => {
+    let held = NaN;
+    live(3, 18.5, (t, _l, p) => {
+      if (t > 17.5) held = Math.round(p.mods.find((x) => x.id === "3")!.out[1] * 12);
+    });
+    expect(mod(held)).toBe(0);
+  });
+});

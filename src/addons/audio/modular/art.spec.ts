@@ -1,13 +1,15 @@
 import { describe, expect, it } from "vitest";
-import { ART_COUNT, photosOf, stretch, WORKS, worksOf } from "./art";
+import { ART_COUNT, FIRST, photosOf, stretch, WORKS, worksOf } from "./art";
 
 describe("ART : tableaux du domaine public", () => {
   it("change de tableaux chaque jour, sans doublon", () => {
-    expect(new Set(WORKS).size).toBe(WORKS.length);
+    expect(new Set([...FIRST, ...WORKS]).size).toBe(FIRST.length + WORKS.length);
     const [a, b] = [worksOf(20000), worksOf(20001)];
     for (const d of [a, b]) expect(new Set(d).size).toBe(44);
     expect(a.slice(0, ART_COUNT)).not.toEqual(b.slice(0, ART_COUNT));
     expect(worksOf(20000)).toEqual(a);
+    // œuvres de femmes et art engagé : au moins vingt des vingt-quatre du jour
+    for (const d of [a, b]) expect(d.slice(0, ART_COUNT).filter((w) => FIRST.includes(w)).length).toBe(20);
   });
 
   it("garde l'auteur et la licence, refuse sans licence, hors de Commons, trop long ou autre hôte", () => {
