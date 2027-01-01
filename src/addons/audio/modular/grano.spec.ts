@@ -153,4 +153,33 @@ describe("scratch : la main libre", () => {
     expect(cut / moving).toBeGreaterThan(0.1);
     expect(cut / moving).toBeLessThan(0.6);
   });
+  it("après les gestes, le disque est lâché : une phrase entière, partie sur un premier temps", () => {
+    const proc = boot();
+    // trois phrases de 1,6 s, chacune de quatre mots, séparées par une demi-seconde
+    const data = new Float32Array(SR * 7);
+    for (const from of [0.3, 2.5, 4.7]) for (let w = 0; w < 4; w++) for (let k = 0; k < SR * 0.3; k++) data[Math.round((from + w * 0.43) * SR) + k] = 0.5 * Math.sin((2 * Math.PI * 300 * k) / SR);
+    proc.receive({ k: "bank", key: 0, data, cuts: new Float32Array([0]) });
+    proc.receive(toGraph(readRack({ modules: [{ id: "c", type: "clock", p: { bpm: 96 } }, { id: "s", type: "scrat", p: { kind: 0, n: 0, pos: 0.4, wide: 0.4, heft: 0.005, hand: 1 } }, { id: "o", type: "out" }], cables: [{ from: "c.o116", to: "s.tick" }, { from: "c.obar", to: "s.bar" }, { from: "s.oout", to: "o.l" }] })));
+    const m = () => proc.byId.get("s") as unknown as { free: number; line: number[] | null };
+    const starts: number[] = [];
+    let was = 0;
+    let most = 0;
+    let free = 0;
+    const blocks = (SR * 60) / 128;
+    for (let n = 0; n < blocks; n++) {
+      proc.process([[]], [[new Float32Array(128), new Float32Array(128)]]);
+      const f = m().free || 0;
+      if (f > 0 && !was) starts.push((n * 128) / SR);
+      if (f > 0) free++;
+      const line = m().line;
+      if (line) most = Math.max(most, (line[1] - line[0]) / SR);
+      was = f;
+    }
+    expect(starts.length).toBeGreaterThan(5);
+    for (const t of starts) expect(Math.abs(t / 2.5 - Math.round(t / 2.5)) * 2.5).toBeLessThan(0.01);
+    expect(most).toBeGreaterThan(1.5);
+    // gestes et phrase se partagent le temps
+    expect(free / blocks).toBeGreaterThan(0.25);
+    expect(free / blocks).toBeLessThan(0.8);
+  });
 });

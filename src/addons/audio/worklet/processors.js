@@ -814,6 +814,56 @@ const PHRASES = [
   "crab crab stab rest", "tear tear chirp stab", "forward stab stab", "forward chirp chirp", "stab rest stab scribble", "chirp flare orbit", "baby tear crab stab", "flare2 flare2 orbit", "stab stab stab rest", "scribble stab chirp rest",
 ].map((x) => x.split(" "));
 
+/** Les phrases d'un enregistrement : des mots [début, fin] séparés par moins d'un quart de seconde. Cherchées une fois par son. */
+function spoken(t, sr) {
+  if (t.lines) return t.lines;
+  const b = t.data;
+  const hop = Math.round(0.01 * sr);
+  const env = [];
+  for (let k = 0; k + hop <= b.length; k += hop) {
+    let e = 0;
+    for (let j = 0; j < hop; j += 4) e += b[k + j] * b[k + j];
+    env.push(Math.sqrt((e * 4) / hop));
+  }
+  // le seuil suit l'enregistrement : au-dessus de son souffle, sous sa voix
+  const order = [...env].sort((x, y) => x - y);
+  const low = order[(order.length * 0.1) | 0] || 0;
+  const high = order[(order.length * 0.9) | 0] || 0;
+  const gate = Math.max(0.004, low + (high - low) * 0.12);
+  const words = [];
+  for (let k = 0, from = -1, off = 0; k <= env.length; k++) {
+    if (k < env.length && env[k] > gate) {
+      if (from < 0) from = k;
+      off = 0;
+    } else if (from >= 0 && (++off >= 6 || k === env.length)) {
+      if (k - off - from >= 4) words.push([from * hop, (k - off + 2) * hop]);
+      from = -1;
+    }
+  }
+  const lines = [];
+  for (const w of words) {
+    const last = lines[lines.length - 1];
+    if (last && w[0] - last[last.length - 1][1] < 0.25 * sr) last.push(w);
+    else lines.push([w]);
+  }
+  return (t.lines = lines);
+}
+/** Ce que le disque dira une fois lâché : [début, fin, durée du fondu]. Une phrase entière si elle tient dans `room`, sinon jusqu'au dernier mot qui tient. */
+function pickLine(t, sr, near, room, was) {
+  const n = t.data.length;
+  const long = (l) => l[l.length - 1][1] - l[0][0];
+  const all = spoken(t, sr).filter((l) => l[0][0] !== was);
+  const good = all.filter((l) => long(l) >= 0.9 * sr);
+  const close = good.filter((l) => Math.abs(l[0][0] / n - near) < 0.25);
+  const list = close.length ? close : good.length ? good : all.sort((x, y) => long(y) - long(x)).slice(0, 1);
+  if (!list.length) return [near * n, Math.min(n, near * n + room), 0.3 * sr];
+  const l = list[(Math.random() * list.length) | 0];
+  const from = l[0][0];
+  const fits = l.filter((w) => w[1] - from <= room);
+  // un son tenu, sans mot où s'arrêter : il s'éteint en fondu
+  return fits.length ? [from, fits[fits.length - 1][1], 0.03 * sr] : [from, from + room, 0.35 * sr];
+}
+
 /**
  * Une main sur le disque : des phrases de deux mesures (une idée, sa reprise, une variante, une chute), une respiration
  * de temps en temps. Rend la place du disque en parts de `wide` ; `hand2[8]` est le fader, de 0 à 1.
@@ -831,7 +881,7 @@ function hand(m, tick, wide, sr) {
     h[10] = 1;
     h[1] = 0;
     h[2]++;
-    if (!m.fig || h[2] >= m.fig[0]) {
+    if (!m.fig || h[2] >= m.fig[0] * m.wrist) {
       h[2] = 0;
       if (!m.figs.length) {
         // deux mesures : A A' A B, puis une autre idée
@@ -844,19 +894,19 @@ function hand(m, tick, wide, sr) {
         m.figs = [...a, ...fit(again, a), ...(Math.random() < 0.25 ? ["rest", "rest", "rest", "rest"] : a), ...pick()];
       }
       m.fig = FIGURES[m.figs.shift()];
-      m.two = Math.random() < 0.35;
+      // le poignet ne suit pas la double croche : un geste prend le double de sa durée écrite, sauf au tempo très lent
+      m.wrist = h[0] < 0.2 * sr ? 2 : 1;
       // l'élan : la vitesse au plus vif du geste, du son un peu ralenti à deux fois sa vitesse ; l'accent : jamais deux fois le même
       h[6] = 0.9 + 1.1 * Math.random() ** 1.5;
       h[7] = 0.62 + 0.38 * Math.random();
     }
   }
   if (!m.fig) return (h[8] = 0);
-  // au tempo lent la main double le pas
-  const twice = m.two && h[0] > 0.14 * sr && m.fig[0] === 2 ? 2 : 1;
-  const u = (((h[2] + Math.min(0.999, h[1] / h[0])) / m.fig[0]) * twice) % 1;
-  const reach = (h[6] * m.fig[0] * h[0]) / (m.fig[3] * twice * sr);
+  const long = m.fig[0] * m.wrist;
+  const u = ((h[2] + Math.min(0.999, h[1] / h[0])) / long) % 1;
+  const reach = (h[6] * long * h[0]) / (m.fig[3] * sr);
   h[8] = m.fig[2](u) * h[7];
-  return (m.fig[1](u) * Math.min(reach, 0.75)) / wide;
+  return (m.fig[1](u) * Math.min(reach, 0.9)) / wide;
 }
 // --- le phrasé d'une voix ---
 // Une mesure en doubles croches : a, b, c, une syllabe sur cette note de l'accord ; un point, on tient. Des longues, des
@@ -3026,24 +3076,51 @@ const MODULAR = {
     // la tension tient le disque : le son avance et recule avec elle, et se tait quand elle s'arrête
     const t = m.io.bank.get(q[0] * 1000 + q[1]);
     if (!t) return (o[0] = 0);
-    const b = t.data;
-    const k = coef(m, 0, q[4], sr);
     const alive = q[5] > 0.5 && m.c & 4;
-    m.a += ((alive ? hand(m, i[2], q[3], sr) : i[0]) * q[3] * sr - m.a) * k;
+    const b = t.data;
+    const n = b.length;
+    const k = coef(m, 0, q[4], sr);
+    if (alive) {
+      // la main travaille le premier mot d'une phrase, puis lâche le disque : la phrase entière part sur un premier temps
+      const bar = m.c & 8 ? up(m, 2, i[3]) : false;
+      if (m.free > 0) {
+        m.free++;
+        if (m.free > m.line[1] - m.line[0]) m.hush = 1;
+        // après elle, le silence ; la main revient à la mesure suivante
+        if (m.hush && (bar || !(m.c & 8))) {
+          m.was = m.line[0];
+          m.line = null;
+          m.free = m.hush = m.a = m.d = m.e = 0;
+          m.figs = [];
+          m.fig = null;
+        }
+      } else if (m.line) {
+        m.b++;
+        if (bar && m.b > 0.25 * sr) m.bars++;
+        if (m.bars >= m.need || m.idea !== m.sung) {
+          m.free = 1;
+          m.a = m.d = m.e = 0;
+        }
+      }
+    }
+    const turn = alive ? (m.free > 0 ? m.free : hand(m, i[2], q[3], sr) * q[3] * sr) : i[0] * q[3] * sr;
+    m.a += (turn - m.a) * k;
     const was = m.d;
     m.d += (m.a - m.d) * k;
-    const n = b.length;
     const v = Math.abs(m.d - was);
-    if (alive && (m.idea !== m.sung || m.sung === undefined)) {
-      // chaque idée se joue sur un autre mot, à partir de son attaque : le diamant se pose sur un son, pas sur un silence
+    if (alive && !m.line && m.fig) {
+      // chaque idée prend une autre phrase : le diamant se pose sur une attaque, pas sur un silence
       m.sung = m.idea;
-      const near = [...t.cuts].filter((c) => Math.abs(c / n - q[2]) < 0.12 && c < n - 0.8 * sr);
-      const all = near.length ? near : [...t.cuts].filter((c) => c < n * 0.9);
-      m.st = all.length ? Math.max(0, all[(Math.random() * all.length) | 0] - 0.01 * sr) : q[2] * n;
+      const mesure = (240 / (m.io.bpm || 120)) * sr;
+      m.line = pickLine(t, sr, q[2], clamp(mesure * 2, 2.4 * sr, 6 * sr), m.was);
+      m.st = Math.max(0, m.line[0] - 0.006 * sr);
+      // au tempo vif, deux mesures de gestes ; sinon une ou deux
+      m.need = mesure < 1.7 * sr || Math.random() < 0.4 ? 2 : 1;
+      m.bars = m.b = 0;
       m.e = 0;
     }
-    const x = (alive ? m.st : q[2] * n) + m.d;
-    const open = (m.c & 2 ? hi(m, 1, i[1]) : 1) ? (alive ? m.hand2[8] : 1) : 0;
+    const x = (alive ? m.st || 0 : q[2] * n) + m.d;
+    const open = (m.c & 2 ? hi(m, 1, i[1]) : 1) ? (!alive ? 1 : m.free > 0 ? clamp((m.line[1] - m.line[0] - m.free) / m.line[2], 0, 1) : m.hand2[8]) : 0;
     m.e += (open * Math.min(1, v * 5) - m.e) * coef(m, 1, 0.0015, sr);
     // au bout du son, le disque glisse dans le silence au lieu de sauter à l'autre bout
     o[0] = grain(m, b, x, v) * m.e * clamp(Math.min(x, n - x) / 240, 0, 1);
