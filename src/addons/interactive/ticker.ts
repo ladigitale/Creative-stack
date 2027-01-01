@@ -105,6 +105,8 @@ export class SonicTicker extends LitElement {
 
   private restart(): void {
     this.stop();
+    // retiré de la page : un attribut changé au même instant ne doit pas le relancer, plus rien ne l'arrêterait
+    if (!this.isConnected) return;
     if (!this.target || (document.hidden && !(this.background && this.mode === "interval"))) return;
     this.last = performance.now();
     if (this.mode === "raf") {
@@ -136,7 +138,8 @@ export class SonicTicker extends LitElement {
         const wait = this.currentInterval();
         if (elapsed < wait) return;
         // retour à zéro par `since` ; sinon, nouvel essai
-        elapsed = this.since ? Math.max(0, wait - RETRY) : 0;
+        // (négatif pour une attente plus courte que l'essai : sans cela, elle repartirait en rafale)
+        elapsed = this.since ? wait - RETRY : 0;
         this.emit(1000);
       }, Math.min(1000, this.currentInterval()));
       return;

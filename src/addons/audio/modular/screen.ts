@@ -1,6 +1,8 @@
 import { LitElement, css, html } from "lit";
 import { customElement, property, query, state } from "lit/decorators.js";
+import { listenDp } from "../../../shared/audio/dp";
 import { resolveAudioElement } from "../../../shared/audio/engine";
+import { revokeMediaUrls } from "../../../shared/mediaRef";
 import { nodeOf } from "../../interactive";
 import { set } from "@supersoniks/concorde/core/utils/PublisherProxy";
 import { ImageRack, type ImageNode } from "./image";
@@ -17,6 +19,15 @@ export function framing(w: number, h: number, share: number): number {
   return Math.min(2.8, Math.max(1, 1.05 / (w / h)) * (1 + 0.4 * x));
 }
 
+/** Taille d'un fond d'écran : les pixels de l'écran (ou ceux demandés), sans dépasser ce qu'une carte graphique mobile accepte. */
+export function wallpaper(w: number, h: number, max = 4096): { width: number; height: number } {
+  const k = Math.min(1, max / Math.max(w, h, 1));
+  return { width: Math.max(2, Math.round(w * k)), height: Math.max(2, Math.round(h * k)) };
+}
+
+/** Images calculées à la grande taille avant la photo : les calques agrandis retrouvent leur finesse. */
+const POSE = 6;
+
 /** Au-delà, l'image se montre même incomplète (ms). */
 const PATIENCE = 12000;
 /** L'appareil ne suit pas : moins de 25 images par seconde alors que la définition est déjà au plus bas. */
@@ -29,6 +40,7 @@ export function struggling(count: number, slow: number, scale: number): boolean 
  * Baisse seul la définition quand l'appareil ne suit pas. À dimensionner en CSS.
  * Polices du module WORDS : `--sonic-word-poster`, `--sonic-word-serif`, `--sonic-word-machine`, en raccourci CSS `font` à la taille `1px`
  * (`400 1px "Bangers"`).
+ * Photo à la définition de l'écran : DP `control` `{photo: n}`, à chaque nouveau `n` ; PNG publié dans `<id>Photo`.
  * Si même cela ne suffit pas, le DP `<id>State` reçoit une fois `{slow: true}` : à la page de prévenir.
  */
 @customElement("sonic-modular-screen")
@@ -44,6 +56,9 @@ export class SonicModularScreen extends LitElement {
   @property({ type: String }) engine = "";
   /** Hauteur maximale de calcul, en pixels. */
   @property({ type: Number, attribute: "max-size" }) maxSize = 1080;
+
+  /** DP de commande : `{ photo: n, width?, height? }`, une photo à chaque nouveau `n` non nul. */
+  @property({ type: String }) control = "";
 
   @state() private error = "";
   @query("canvas") private canvas!: HTMLCanvasElement | null;
@@ -75,9 +90,62 @@ export class SonicModularScreen extends LitElement {
   connectedCallback(): void {
     super.connectedCallback();
     this.raf = requestAnimationFrame(this.frame);
+    if (this.hasUpdated) this.listen();
+  }
+
+  protected updated(changed: Map<string | number | symbol, unknown>): void {
+    if (changed.has("control")) this.listen();
+  }
+
+  private unlisten: (() => void) | null = null;
+  private asked = 0;
+  private photoUrl = "";
+
+  private listen(): void {
+    this.unlisten?.();
+    this.unlisten = !this.control ? null : listenDp(this.control, (v) => {
+      const c = (v && typeof v === "object" ? v : {}) as { photo?: unknown; width?: unknown; height?: unknown };
+      const n = Number(c.photo) || 0;
+      if (n && n !== this.asked) void this.photo(Number(c.width) || 0, Number(c.height) || 0);
+      this.asked = n;
+    });
+  }
+
+  private posing: { left: number; done: (b: Blob | null) => void } | null = null;
+  private photos = 0;
+
+  /** Photo de l'image en cours, aux dimensions de l'écran par défaut. Refusée pendant un enregistrement. */
+  async photo(width = 0, height = 0): Promise<Blob | null> {
+    if (this.held || !this.images) return null;
+    const dpr = devicePixelRatio || 1;
+    const size = wallpaper(width || screen.width * dpr, height || screen.height * dpr);
+    this.held = size;
+    this.toggleAttribute("held", true);
+    const blob = await new Promise<Blob | null>((done) => (this.posing = { left: POSE, done }));
+    if (!blob || !this.isConnected) return blob;
+    if (this.photoUrl) revokeMediaUrls([this.photoUrl]);
+    this.photoUrl = URL.createObjectURL(blob);
+    if (this.id) set(`${this.id}Photo`, { url: this.photoUrl, mime: blob.type, size: blob.size, ...size, n: ++this.photos });
+    return blob;
+  }
+
+  /** La photo est prise juste après le dessin, tant que la toile est pleine ; l'écran reprend aussitôt sa taille. */
+  private pose(canvas: HTMLCanvasElement): void {
+    const p = this.posing;
+    if (!p || --p.left > 0) return;
+    this.posing = null;
+    canvas.toBlob(p.done, "image/png");
+    this.holdFrames(null);
   }
 
   disconnectedCallback(): void {
+    this.unlisten?.();
+    this.unlisten = null;
+    this.posing?.done(null);
+    this.posing = null;
+    this.held = null;
+    if (this.photoUrl) revokeMediaUrls([this.photoUrl]);
+    this.photoUrl = "";
     cancelAnimationFrame(this.raf);
     this.images?.dispose();
     this.images = null;
@@ -139,6 +207,11 @@ export class SonicModularScreen extends LitElement {
    * `null` rend la main à l'écran. L'écran montre alors le centre de l'image tenue.
    */
   holdFrames(size: { width: number; height: number } | null): void {
+    // un enregistrement qui commence passe avant la photo
+    if (size) {
+      this.posing?.done(null);
+      this.posing = null;
+    }
     const even = (v: number) => Math.min(1920, Math.max(90, Math.round(v / 2) * 2));
     this.held = size && size.width > 0 && size.height > 0 ? { width: even(size.width), height: even(size.height) } : null;
     this.toggleAttribute("held", !!this.held);
@@ -230,7 +303,7 @@ export class SonicModularScreen extends LitElement {
     const max = Math.min(this.maxSize, h * Math.min(2, devicePixelRatio || 1)) * this.best * sharp;
     const H = this.held?.height ?? Math.max(90, Math.round(Math.min(max, (2560 * h) / w) / 2) * 2);
     const W = this.held?.width ?? Math.round((H * w) / h / 2) * 2;
-    this.fit(images, W, H, this.held ? 1 : Math.min(1, this.scale / this.best / sharp), this.held ? framing(W, H, 0.5) : framing(w, h, h / (globalThis.innerHeight || h)));
+    this.fit(images, W, H, this.held ? 1 : Math.min(1, this.scale / this.best / sharp), this.held ? framing(W, H, this.posing ? 1 : 0.5) : framing(w, h, h / (globalThis.innerHeight || h)));
     this.read(engine);
     if (this.coming && (images.ready(this.coming) || now - this.since > PATIENCE)) {
       this.nodes = this.coming;
@@ -250,6 +323,7 @@ export class SonicModularScreen extends LitElement {
     if (this.count % 2 === 0) for (const n of this.nodes) if (n.type === "luma") engine.sense(n.id, images.measure(n.id));
     if (this.count % 6 === 1) this.thumbs(engine, images, W, H);
     images.show(this.nodes.find((n) => n.type === "screen")?.id ?? null, 0, 0, W, H);
+    this.pose(images.canvas);
     if (this.count % 30 === 7) engine.cite(images.credits());
     if (images.error && !this.error) {
       this.error = images.error;

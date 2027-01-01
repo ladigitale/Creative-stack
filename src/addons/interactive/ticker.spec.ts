@@ -38,6 +38,22 @@ describe("sonic-ticker patient", () => {
     vi.advanceTimersByTime(1000);
     expect(ticks).toBe(2);
   });
+  it("une attente courte ne repart pas en rafale quand l'action tarde", async () => {
+    el.interval = 200;
+    await turn("fin");
+    vi.advanceTimersByTime(20000);
+    expect(ticks).toBe(1);
+    vi.advanceTimersByTime(11000);
+    expect(ticks).toBe(2);
+  });
+  it("retiré de la page au moment où `since` change, il se tait pour toujours", async () => {
+    el.interval = 200;
+    el.since = "z";
+    el.remove();
+    await el.updateComplete;
+    vi.advanceTimersByTime(600000);
+    expect(ticks).toBe(0);
+  });
   it("ne compte pas la pause et ne saute pas de tour", () => {
     vi.advanceTimersByTime(100000);
     store().set({ on: false });
