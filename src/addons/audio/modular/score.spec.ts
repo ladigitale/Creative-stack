@@ -2,6 +2,7 @@ import { readFileSync } from "node:fs";
 import { resolve } from "node:path";
 import { describe, expect, it, vi } from "vitest";
 import { readRack, toGraph } from "./core";
+import { SAID } from "./paroles";
 import { Lyrics } from "./speech";
 
 type Mod = { id: string; o: Float64Array; out: Float64Array };
@@ -160,5 +161,17 @@ describe("intro, échos et voix", () => {
     expect(l.show(l.at(-0.1))).toBe("");
     expect(l.show(l.at(0))).toBe("la");
     expect(l.show(l.at(1))).toBe("et la ville écoute");
+  });
+  it("chaque phrase enregistrée a ses syllabes, et ses paroles vont jusqu'au dernier mot", async () => {
+    const files = await Promise.all(Array.from({ length: Math.ceil(SAID.length / 8) }, (_, k) => import(`./paroles/p${k}.ts`) as Promise<{ default: string[][] }>));
+    const all = files.flatMap((f) => f.default);
+    expect(all).toHaveLength(SAID.length);
+    SAID.forEach(([lang, text, per], k) => {
+      const notes = all[k][0].split(" ").map((n) => n.split(",").map(Number));
+      expect(per.split(",").reduce((a, b) => a + Number(b), 0), text).toBe(notes.length);
+      notes.forEach(([a, b, c]) => expect(a <= b && b < c, text).toBe(true));
+      const l = new Lyrics(text, lang);
+      expect(text.includes(l.show(l.at(1)).split(" ").pop()!), text).toBe(true);
+    });
   });
 });

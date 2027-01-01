@@ -1020,7 +1020,7 @@ function compose(seed, style, steps) {
     return z + d() * 0.9;
   };
   const comp = S.comp.map(fit).map((x) => [score(x), x]).sort((x, y) => x[0] - y[0])[0][1];
-  return { bars, replies, comp, bass: fit(any(S.bass)), third: d() < 0.6 };
+  return { bars, replies, comp, bass: fit(any(S.bass)), third: d() < 0.6, stomp: d() < 0.3 };
 }
 
 /** Temps avant le prochain coup, deviné : ce qui a suivi la dernière fois que deux mêmes écarts se sont présentés. */
@@ -2225,7 +2225,7 @@ const MODULAR = {
     const g = m.l;
     const buf = m.buf;
     // état : -1 repos, 0 consonne, 1 voyelle, 2 fin de phrase
-    const lead = (k) => Math.min(0.16 * sr, T[k * 5 + 1] - T[k * 5]);
+    const lead = (k) => Math.min((t.tail ? 0.3 : 0.16) * sr, T[k * 5 + 1] - T[k * 5]);
     const next = () => {
       if (m.k < 0 || m.k + 1 >= N) {
         // la phrase la plus proche de START
@@ -2246,8 +2246,40 @@ const MODULAR = {
     if (!m.past) m.past = new Float64Array(17);
     m.past[16]++;
     g[3]++;
-    if (up(m, 0, i[0])) {
-      const gap = m.c & 8 ? clamp(i[3] * sr, 0.08 * sr, 6 * sr) : clamp(ahead(m) || sr / 2, 0.08 * sr, 3 * sr);
+    let hit = up(m, 0, i[0]);
+    let room = 0;
+    if (q[9] > 0.5) {
+      // PARLÉ : la phrase garde le débit de la parole, chaque syllabe glissée sur la double croche la plus proche
+      const step = (15 / (m.io.bpm || 120)) * sr;
+      if (hit && !m.plan && sing && (g[8] === -1 || g[8] === 2)) {
+        m.k = -1;
+        const first = next();
+        const zero = Math.ceil((T[first * 5 + 1] - T[first * 5]) / step) * step;
+        m.plan = [];
+        for (let k = first, was = -1; k < N; k++) {
+          was = Math.max(was + 1, Math.round((T[k * 5 + 1] - T[first * 5 + 1]) / step));
+          m.plan.push(zero + was * step);
+        }
+        m.due = 0;
+        m.at = 0;
+      }
+      hit = false;
+      if (m.plan) {
+        const t0 = m.plan[m.at];
+        if (!m.at && !m.a && m.due >= t0 - lead(next())) (m.a = 1), start();
+        if (m.due >= t0) {
+          hit = true;
+          const then = m.plan[++m.at];
+          room = then === undefined ? T[N * 5 - 3] - T[N * 5 - 4] + 0.1 * sr : then - t0;
+          // une voyelle ne traîne pas : le silence de la parole reste un silence
+          if (T[m.k * 5 + 4]) room = Math.min(room, (T[m.k * 5 + 2] - T[m.k * 5 + 1]) * 1.3);
+          if (then === undefined) m.plan = null;
+        }
+        m.due++;
+      }
+    }
+    if (hit) {
+      const gap = room ? room : m.c & 8 ? clamp(i[3] * sr, 0.08 * sr, 6 * sr) : clamp(ahead(m) || sr / 2, 0.08 * sr, 3 * sr);
       const fresh = g[8] === -1 || g[8] === 2;
       // une phrase commencée va au bout ; une nouvelle attend que SING soit haut
       if (m.a) m.a = 0;
@@ -2257,7 +2289,7 @@ const MODULAR = {
         g[7] = 9;
         // déjà sur la voyelle au moment du coup : la consonne est partie en avance
         if (g[0] < T[m.k * 5 + 1] - 0.05 * sr) g[0] = T[m.k * 5 + 1] - 0.05 * sr;
-        g[4] = T[m.k * 5 + 4] ? gap * 0.86 : Math.max(gap * 0.4, gap - lead(next()));
+        g[4] = T[m.k * 5 + 4] ? gap * (room ? 1 : 0.86) : Math.max(gap * 0.4, gap - lead(next()));
       }
     }
     if (g[8] === 1 && !m.a && g[3] > g[4]) {
@@ -2312,7 +2344,7 @@ const MODULAR = {
         if (u > 0.25 + 0.8 * q[5]) g[1] = 1e9;
       } else {
         g[0] += step;
-        if (g[8] === 2 && g[0] > to + 0.09 * sr) g[8] = -1;
+        if (g[8] === 2 && g[0] > (t.tail ? Math.min(to + 0.45 * sr, m.k + 1 < N ? T[m.k * 5 + 5] : n) : to + 0.09 * sr)) g[8] = -1;
       }
       if (g[1] <= 0) g[1] += step;
       if (g[1] <= 0) g[1] = step;
@@ -2324,7 +2356,8 @@ const MODULAR = {
     buf[m.ph] = 0;
     m.ph = (m.ph + 1) & 8191;
     o[0] = x * (1 - 0.5 * deep * (0.5 + 0.5 * Math.sin(m.shk[0] - 1.2))) * q[7];
-    o[1] = clamp(m.k / Math.max(1, N - 1), 0, 1);
+    // avant le premier mot : négatif, pour que les paroles attendent
+    o[1] = m.k < 0 ? -0.1 : clamp(m.k / Math.max(1, N - 1), 0, 1);
   },
   robot(m, i, q, o, sr) {
     // une bouche calculée : un bourdon passe dans cinq résonances (la voyelle), un souffle dans une sixième (les consonnes)
@@ -2778,7 +2811,7 @@ const MODULAR = {
       g[12] = early ? 0.15 + 0.35 * clamp((g[1] + at / g[4]) / q[6], 0, 1) : [0.4, 0.46, 0.55, 0.6, 0.78, 1, 0.8, 0.45][n];
     }
     // la basse frappe avec la grosse caisse, sauf quand celle-ci marque tous les temps
-    if (kick && !low && g[15] < 4 && g[14] < 4) {
+    if (kick && !low && m.sheet && m.sheet.stomp && g[15] < 4 && g[14] < 4) {
       O[6] = i[5];
       low = 1.7;
     }

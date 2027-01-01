@@ -5,6 +5,7 @@
  * (`takes.ts`, un seul téléchargement) ; au-delà, d'une recherche en direct dans toute la collection.
  */
 
+import { loadSaid, SAID } from "./paroles";
 import { TAKEN, type Listed } from "./takes";
 
 const FIELD = "collection:radio-aporee-maps AND licenseurl:*publicdomain* AND title:";
@@ -32,6 +33,9 @@ export const KINDS: [name: string, query: string][] = [
   ["Sous l'eau", `${FIELD}(hydrophone OR underwater OR whales OR whale OR dolphins OR seals OR shrimp OR "sea lions" OR fish)`],
   ["Forêt", `${FIELD}(woodpecker OR nightingale OR owl OR cuckoo OR forest OR woodland OR dawn OR ravens OR jay OR wren OR robin OR thrush)`],
 ];
+/** Après les familles d'archive.org : les phrases d'une voix de synthèse (`paroles.ts`). */
+export const SPOKEN = KINDS.length;
+export const SPOKEN_NAME = "Synthèse";
 export const TAKES = 999;
 /** Premières prises : la liste vérifiée. */
 const LISTED = 900;
@@ -40,7 +44,7 @@ export const SECONDS = 12;
 /** Phrase entière : jusqu'à cette durée. */
 export const PHRASE = 20;
 
-export type Take = { data: Float32Array; cuts: Float32Array; title: string; by: string; url: string; f0?: Float32Array; hop?: number; mid?: number; notes?: Float32Array };
+export type Take = { data: Float32Array; cuts: Float32Array; title: string; by: string; url: string; f0?: Float32Array; hop?: number; mid?: number; notes?: Float32Array; tail?: boolean };
 export const takeKey = (kind: number, n: number): number => Math.round(kind) * 1000 + Math.round(n);
 /** La même prise, avec sa hauteur mesurée pas à pas : pour la faire chanter. */
 export const sungKey = (kind: number, n: number): number => 500000 + takeKey(kind, n);
@@ -184,6 +188,18 @@ async function fetchTake([id, file, title, from, size, start, end]: Listed, by: 
 }
 
 async function load(kind: number, n: number, ac: BaseAudioContext): Promise<Take> {
+  if (kind === SPOKEN) {
+    const { data, sr, notes, said } = await loadSaid(n % SAID.length, ac);
+    return {
+      data,
+      cuts: Float32Array.from(notes, (s) => Math.round(s[0] * sr)),
+      notes: Float32Array.from(notes.flatMap(([a, b, c, v, r]) => [Math.round(a * sr), Math.round(b * sr), Math.round(c * sr), v, r])),
+      tail: true,
+      title: said[0] ? "LJ Speech · Piper" : "SIWIS, Université d'Édimbourg · Piper, CC BY 4.0",
+      by: "",
+      url: said[0] ? "https://github.com/OHF-Voice/piper1-gpl" : "https://datashare.ed.ac.uk/handle/10283/2353",
+    };
+  }
   const list = TAKEN[kind];
   if (n >= LISTED) {
     try {
@@ -211,7 +227,7 @@ export function loadTake(kind: number, n: number, ac: BaseAudioContext): Promise
     cache.set(key, old);
     return old;
   }
-  const p = load(Math.min(KINDS.length - 1, Math.max(0, Math.round(kind))), Math.round(n), ac);
+  const p = load(Math.min(SPOKEN, Math.max(0, Math.round(kind))), Math.round(n), ac);
   cache.set(key, p);
   p.catch(() => cache.delete(key));
   if (cache.size > 16) cache.delete(cache.keys().next().value!);
@@ -276,7 +292,7 @@ export function voicePitch(data: Float32Array, sr: number): { f0: Float32Array; 
 export async function loadSung(kind: number, n: number, ac: BaseAudioContext): Promise<Take> {
   const t = await loadTake(kind, n, ac);
   const heard = voicePitch(t.data, ac.sampleRate);
-  return { ...t, ...heard, notes: voiceNotes(t.data, t.cuts, heard, ac.sampleRate) };
+  return { ...t, ...heard, notes: t.notes ?? voiceNotes(t.data, t.cuts, heard, ac.sampleRate) };
 }
 
 /**
