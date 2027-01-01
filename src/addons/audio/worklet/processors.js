@@ -504,6 +504,77 @@ function strike(h) {
   return h[3];
 }
 /** Extinction des instruments accordés du module JOUÉ, en secondes, par rang. */
+/**
+ * Gestes du module JEU : clavier ou non, écart entre deux cordes (s) ou pédale, une mesure de 16 pas, une de 12.
+ * Guitare : D U aller et retour, d u légers, x étouffé, p paume posée, B b basses, T trois doigts, 1-4 cordes depuis l'aigu, - main levée.
+ * Clavier, gauche|droite : W grave tenu, O octave, 1 5 3 8 degrés, S deux notes ; C c accord, r égrené, M octaves, m deux notes, t i dessus et milieu, g appoggiature, 1-4 notes de l'accord.
+ */
+const GESTES = [
+  [0, 0.014, "D...D.U...U.D.U.", "D...U.D...U."], // ballade au feu de bois
+  [0, 0.011, "D..UD.UUx.UUD.U.", "D..UD.U.D.UU"], // pop en doubles
+  [0, 0.008, "..U-..U-..U-..u-", "..U-..U-..U-"], // contretemps
+  [0, 0.006, "D-xxU-xUxxD-xUx-", "D-xU-xD-xUx-"], // cocottes
+  [0, 0.007, "p.p.p.pDp.p.p.D.", "p.p.D.p.p.D."], // paume posée
+  [0, 0.004, "B..T..T.b..T..T.", "B..T..b..T.."], // pouce et trois doigts
+  [0, 0.01, "D.xUD.UxD.xUDxUU", "D.xUD.xUD.UU"], // battement latin
+  [0, 0.004, "B.3.2.1.b.3.2.1.", "B.3.2.1.2.3."], // arpège
+  [0, 0.004, "B.2.b.1.B.3b.2.1", "B.2.1.b.2.1."], // picking
+  [0, 0.007, "D.--d.--D.--d.--", "D.--d.--D.--"], // quatre à la mesure
+  [1, 1, "W.......5...8...|C...i.t.c...i.t.", "W.....5.8...|C..i.t.c.i.t"], // ballade
+  [1, 0, "O...S...5...S...|..c...C...c..gt.", "O...S...S...|..c.C.c...C."], // pompe
+  [1, 1, "1.5.3.5.1.5.3.5.|C.......c...t.i.", "1.5.3.5.3.5.|C.....c...t."], // basse d'Alberti
+  [1, 0, "1.....5.8.....5.|M..M..M.m..M..M.", "1...5...8...|M..M..M..M.."], // montuno
+  [1, 0, "O.......1.......|C..C..C...C..c..", "O.....1.....|C..C..C..C.."], // plaqués
+  [1, 0, "S.........S.....|..c....c..r....c", "S.....S.....|..c..c..c..r"], // jazz
+];
+/** Doigté : pour chaque corde, la note de l'accord la plus proche du sillet ; la main bouge le moins possible. */
+function fret(notes, root, g) {
+  const open = [40, 45, 50, 55, 59, 64];
+  const pcs = new Set([...notes, root].map((n) => ((n % 12) + 12) % 12));
+  const bass = ((root % 12) + 12) % 12;
+  let best = null;
+  let low = 1e9;
+  for (let pos = 0; pos < 9; pos++) {
+    const N = open.map((s) => {
+      if (!pos && pcs.has(s % 12)) return s;
+      for (let f = Math.max(1, pos); f < Math.max(1, pos) + 4; f++) if (pcs.has((s + f) % 12)) return s + f;
+      return null;
+    });
+    // la basse de l'accord en bas : ce qui est dessous ne sonne pas
+    const from = N.findIndex((n, k) => n !== null && n % 12 === bass && k < 3);
+    for (let k = 0; k < Math.max(0, from); k++) N[k] = null;
+    const got = new Set(N.filter((n) => n !== null).map((n) => n % 12));
+    const cost = (from < 0 ? 4 : 0) + (pcs.size - got.size) * 3 + N.filter((n) => n === null).length + Math.abs(pos - g[6]) * 0.45 + pos * 0.25;
+    if (cost < low) (low = cost), (best = N), (g[8] = pos);
+  }
+  g[6] = g[8] || 0;
+  return best;
+}
+/** Deux mains : la basse à gauche, l'accord à droite dans le renversement le plus proche du précédent. */
+function keys(notes, root, g) {
+  const pc = (n) => ((n % 12) + 12) % 12;
+  const low = 36 + pc(root) + (pc(root) < 5 ? 12 : 0);
+  const has = (k) => notes.some((n) => pc(n) === pc(root + k));
+  const fifth = low + (has(7) ? 7 : has(6) ? 6 : has(8) ? 8 : 7);
+  const tenth = low + 12 + (has(4) ? 4 : has(3) ? 3 : has(5) ? 5 : 2);
+  const set = [...new Set(notes.map(pc))];
+  let hand = [];
+  let least = 1e9;
+  for (let turn = 0; turn < set.length * 2; turn++) {
+    let at = 54 + turn * 3;
+    const H = [];
+    for (let k = 0; k < set.length; k++) {
+      const n = set.map((p) => at + 1 + pc(p - at - 1)).filter((x) => !H.some((h) => pc(h) === pc(x))).sort((a, b) => a - b)[0];
+      H.push(n);
+      at = n;
+    }
+    const mid = H.reduce((a, b) => a + b, 0) / H.length;
+    const cost = Math.abs(mid - g[7]) + Math.abs(mid - 65) * 0.35;
+    if (cost < least) (least = cost), (hand = H);
+  }
+  g[7] = hand.reduce((a, b) => a + b, 0) / hand.length;
+  return { low, fifth, tenth, hand };
+}
 const RING = { 12: 0.17, 13: 0.32, 14: 0.4, 15: 0.8, 16: 0.45, 17: 0.3 };
 /** 2^x mémorisé tant que x ne bouge pas. */
 function p2(m, k, x) {
@@ -3204,6 +3275,178 @@ const MODULAR = {
     o[0] = g[5] * q[5];
     o[1] = g[2];
   },
+  jeu(m, i, q, o, sr) {
+    // les mains d'un musicien sur un instrument enregistré : le manche d'une guitare (six cordes, aller, retour, étouffés) ou un clavier à deux mains
+    const t = m.io.bank.get(900000 + q[0]);
+    if (!m.l) {
+      // pas, mesure, pas par mesure, depuis le dernier pas, échantillons d'un pas, attente du geste, position de la main, milieu de la main droite
+      m.l = Float64Array.from([-1, -1, 16, 0, sr / 8, 0, 0, 64, 0]);
+      m.voice = Array.from({ length: 18 }, () => ({ on: 0, wait: 0, at: 0, end: 0, inc: 1, amp: 0, fall: 0, lp: 1, a: 0, b: 0, str: 0, damp: 0 }));
+      m.neck = null;
+      m.was = "";
+    }
+    const g = m.l;
+    g[3]++;
+    if (up(m, 1, i[1])) {
+      if (g[0] >= 5) g[2] = g[0] + 1;
+      g[0] = -1;
+      g[1]++;
+    }
+    const G = GESTES[clamp(Math.round(q[1]), 0, GESTES.length - 1)];
+    if (up(m, 0, i[0])) {
+      if (g[3] > 0.01 * sr && g[3] < sr) g[4] = g[3];
+      g[3] = 0;
+      g[0]++;
+      // l'accord arrive parfois un bloc après le temps : les doigts l'attendent 3 ms
+      g[5] = BLOCK + 1;
+    }
+    if (!t || !t.cuts) return (o[0] = o[1] = 0);
+    if (g[5] > 0 && --g[5] === 0 && (!(m.c & 4) || i[2] > 0.5)) {
+      const T = m.io.tale;
+      const luck = (k) => frac(Math.sin((q[2] + 1) * 78.233 + k * 12.9898) * 43758.5453);
+      const notes = [3, 4, 5].filter((k) => m.c & (1 << k)).map((k) => Math.round(i[k] * 12) + 60);
+      if (!notes.length) notes.push(60, 64, 67);
+      const root = m.c & 64 ? Math.round(i[6] * 12) + 60 : Math.min(...notes);
+      const name = `${notes.join()}/${root}`;
+      const fresh = name !== m.was;
+      if (fresh) {
+        m.was = name;
+        m.neck = G[0] ? keys(notes, root, g) : fret(notes, root, g);
+      }
+      const bar = Math.max(0, g[1]);
+      const len = g[2];
+      const list = len === 12 && G[3] ? G[3] : G[2];
+      const at = Math.max(0, g[0]);
+      const lines = list.split("|");
+      const say = (line) => {
+        let c = line[at % line.length];
+        // la quatrième mesure respire autrement : un coup léger en plus ou en moins, le même à chaque retour
+        const dice = luck(((bar % 8) + 1) * 31 + at);
+        if (bar % 4 === 3 && at % 4 && at > len / 2 && dice < 0.3) c = G[0] ? (c === "." ? "c" : c) : c === "." ? "u" : c === "x" ? "U" : c;
+        else if (bar % 2 && /[uxcti]/.test(c) && dice > 0.86) c = ".";
+        return c;
+      };
+      const beat = at % 4 === 0 ? (at === 0 ? 1 : 0.86) : at % 2 === 0 ? 0.72 : 0.6;
+      const force = clamp(q[3] * (beat + (luck(bar * 64 + at) - 0.5) * 0.24 * (0.4 + q[4])) * (1 + 0.12 * T.peak), 0.08, 1);
+      const late = (Math.random() * 0.007 + (at % 2 ? 0.003 : 0)) * q[4] * sr;
+      const play = (str, pitch, wait, f, fall, tone) => {
+        const z = t.cuts;
+        const want = (pitch - 60) / 12;
+        let k = 0;
+        for (let j = 0, best = 1e9; j < z.length; j += 4) {
+          const far = (z[j + 2] - want) * 12;
+          const cost = (far < 0 ? -far * 1.3 : far) + Math.abs(z[j + 3] - f) * 6 + Math.random() * 0.4;
+          if (cost < best) (best = cost), (k = j);
+        }
+        let v = m.voice[0];
+        for (const x of m.voice) {
+          if (!x.on) {
+            v = x;
+            break;
+          }
+          if (x.amp < v.amp && !(x.wait > 0)) v = x;
+        }
+        v.on = 1;
+        v.wait = Math.max(1, late + wait * sr);
+        v.at = z[k];
+        v.end = z[k] + z[k + 1] - 2;
+        v.inc = exp2(want - z[k + 2] + ((Math.random() - 0.5) * 0.08 * q[4]) / 12);
+        v.amp = (0.2 + 0.8 * Math.pow(f, 1.3)) / Math.pow(Math.max(0.4, z[k + 3]), 0.7);
+        v.fall = 1 - Math.exp(-1 / (Math.max(0.005, fall) * sr));
+        v.lp = 1 - Math.exp((-TAU * Math.min(sr * 0.4, tone * (0.35 + 0.8 * f))) / sr);
+        v.a = v.b = v.damp = 0;
+        v.str = str;
+      };
+      const hush = (time) => {
+        for (const v of m.voice) if (v.on) v.wait > 0 ? (v.on = 0) : (v.damp = 1 - Math.exp(-1 / (time * sr)));
+      };
+      const ring = 0.25 + 2.6 * q[7];
+      if (!G[0]) {
+        // une guitare : la main gauche tient l'accord, la droite va et vient
+        const N = m.neck;
+        const c = say(lines[0]);
+        const gap = G[1] * (1.25 - 0.5 * force);
+        const row = (from, to, step, f, fall, tone) => {
+          let n = 0;
+          for (let s = from; s !== to + step; s += step) if (N[s] !== null) play(s, N[s], n++ * gap * (0.85 + 0.3 * Math.random()), f * (1 - 0.035 * n), fall, tone);
+        };
+        const low = N.findIndex((x) => x !== null);
+        // l'accord change : les cordes quittées se taisent
+        if (fresh && c !== ".") hush(0.03);
+        if (c === "D") row(low, 5, 1, force, ring, q[6]);
+        else if (c === "d") row(low, Math.min(5, low + 2), 1, force * 0.85, ring, q[6] * 0.8);
+        else if (c === "U") row(5, Math.max(low, 2), -1, force * 0.78, ring * 0.8, q[6] * 1.25);
+        else if (c === "u") row(5, Math.max(low, 3), -1, force * 0.55, ring * 0.7, q[6] * 1.1);
+        else if (c === "x") hush(0.006), row(low, 5, 1, force * 0.75, 0.014, q[6] * 0.55);
+        else if (c === "p") row(low, Math.min(5, low + 2), 1, force * 0.95, 0.075, q[6] * 0.3);
+        else if (c === "B") play(low, N[low], 0, force * 0.95, ring * 1.2, q[6] * 0.7);
+        else if (c === "b") {
+          const s = N.findIndex((x, k) => x !== null && k > low);
+          play(s < 0 ? low : s, N[s < 0 ? low : s], 0, force * 0.8, ring, q[6] * 0.7);
+        } else if (c === "T") for (const s of [5, 4, 3]) N[s] !== null && play(s, N[s], 0.002 * (5 - s), force * 0.72, ring, q[6]);
+        else if (c > "0" && c < "5") {
+          const s = 6 - Number(c);
+          if (N[s] !== null) play(s, N[s], 0, force * 0.7, ring, q[6]);
+        } else if (c === "-") hush(0.02);
+      } else {
+        // un clavier : la gauche porte, la droite répond ; la pédale change avec l'accord
+        const K = m.neck;
+        const pedal = G[1];
+        const held = pedal ? ring * 1.4 : Math.min(ring, (g[4] / sr) * 1.7);
+        const left = say(lines[0]);
+        const right = say(lines[1]);
+        if (fresh && (left !== "." || right !== ".")) hush(0.05);
+        const a = (n, f, wait = 0, len = held) => play(100 + n, n, wait, f, len, q[6] * (0.5 + 0.5 * f));
+        const l = force * 0.72;
+        if (left === "W") a(K.low - 12 < 28 ? K.low : K.low - 12, l, 0, ring * 2), a(K.low, l * 0.7, 0, ring * 2);
+        else if (left === "O") a(K.low, l), a(K.low + 12, l * 0.75, 0.003);
+        else if (left === "1") a(K.low, l);
+        else if (left === "5") a(K.fifth, l * 0.85);
+        else if (left === "3") a(K.tenth, l * 0.8);
+        else if (left === "8") a(K.low + 12, l * 0.85);
+        else if (left === "S") a(K.fifth + 12 > 62 ? K.fifth : K.fifth + 12, l * 0.7), a(K.tenth, l * 0.75, 0.004);
+        else if (left === "-") for (const v of m.voice) if (v.on && v.str < 156) v.damp = 1 - Math.exp(-1 / (0.03 * sr));
+        const H = K.hand;
+        const top = H[H.length - 1];
+        const f = force * 0.85;
+        const spread = 0.003 + 0.006 * q[4];
+        if (right === "C") {
+          H.forEach((n, k) => a(n, f * (k === H.length - 1 ? 1.05 : 0.85), k * spread * Math.random()));
+          if (force > 0.72 && H[0] + 12 < 84) a(H[0] + 12, f * 0.8, 0.004);
+        } else if (right === "c") H.forEach((n, k) => a(n, f * 0.62 * (k === H.length - 1 ? 1.1 : 0.85), k * spread * Math.random()));
+        else if (right === "r") H.forEach((n, k) => a(n, f * 0.8, k * 0.045));
+        else if (right === "M") a(H[bar % H.length], f), a(H[bar % H.length] + 12, f * 0.95, 0.003);
+        else if (right === "m") a(H[0], f * 0.8), a(H[Math.min(1, H.length - 1)], f * 0.8, 0.003);
+        else if (right === "t") a(top, f * 0.75);
+        else if (right === "i") a(H[Math.floor(H.length / 2)], f * 0.6);
+        else if (right === "g") a(top - 1, f * 0.45, 0, 0.05), a(top, f * 0.9, 0.06);
+        else if (right > "0" && right < "5") a(H[(Number(right) - 1) % H.length] + (Number(right) > H.length ? 12 : 0), f * 0.68);
+        else if (right === "-") for (const v of m.voice) if (v.on && v.str >= 156) v.damp = 1 - Math.exp(-1 / (0.03 * sr));
+      }
+      m.d = force;
+    }
+    let y = 0;
+    const b = t.data;
+    for (let k = 0; k < 18; k++) {
+      const v = m.voice[k];
+      if (!v.on) continue;
+      if (v.wait > 0) {
+        if (--v.wait > 0) continue;
+        // une corde, une touche : la note neuve fait taire l'ancienne
+        for (const w of m.voice) if (w !== v && w.on && w.str === v.str && !(w.wait > 0)) w.damp = 1 - Math.exp(-1 / (0.005 * sr));
+      }
+      const j = v.at | 0;
+      const x = (b[j] + (b[j + 1] - b[j]) * (v.at - j)) * v.amp;
+      v.at += v.inc;
+      v.amp *= 1 - v.fall - v.damp;
+      if (v.at >= v.end || v.amp < 1e-4) v.on = 0;
+      v.a += (x - v.a) * v.lp;
+      v.b += (v.a - v.b) * v.lp;
+      y += v.b;
+    }
+    o[0] = Math.tanh(y * 0.55) * q[5];
+    o[1] = m.d;
+  },
   cloud(m, i, q, o, sr) {
     const t = m.io.bank.get(q[0] * 1000 + q[1]);
     o[0] = o[1] = 0;
@@ -4354,6 +4597,9 @@ const BLOCKS = {
   },
   smp(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.smp(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  jeu(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.jeu(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
   },
   play(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.play(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
