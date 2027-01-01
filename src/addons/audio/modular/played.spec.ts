@@ -84,3 +84,51 @@ describe("JOUÉ : instruments enregistrés", () => {
     expect(click(x, SR)).toBe(1234);
   });
 });
+
+describe("JEU : les mains d'un musicien", () => {
+  /** Quatre mesures d'un accord de do tenu ; renvoie le module et le son. */
+  function hands(p: Record<string, number>, on = 1) {
+    const proc = new (boot())() as Proc & { mods: { id: string; neck: unknown }[] };
+    const dc = (id: string, v: number) => [{ id, type: "dc", p: { v: 1 } }, { id: `${id}0`, type: "att", p: { amt: v } }];
+    proc.receive(toGraph(readRack({
+      playing: true,
+      modules: [{ id: "1", type: "clock", p: { bpm: 120 } }, ...dc("2", 0.0001), ...dc("3", 4 / 12), ...dc("4", 7 / 12), ...dc("5", -1), ...dc("6", on), { id: "7", type: "jeu", p: { inst: 12, human: 0, ...p } }, { id: "8", type: "out", p: { lvl: 1 } }],
+      cables: [["1.o116", "7.clk"], ["1.obar", "7.bar"], ["2.oout", "20.in"], ["3.oout", "30.in"], ["4.oout", "40.in"], ["5.oout", "50.in"], ["6.oout", "60.in"], ["20.oout", "7.a"], ["30.oout", "7.b"], ["40.oout", "7.c"], ["50.oout", "7.low"], ["60.oout", "7.on"], ["7.oout", "8.l"]].map(([from, to]) => ({ from, to })),
+    })));
+    proc.receive(bank());
+    const out = new Float32Array(4 * SR);
+    for (let b = 0; (b + 1) * 128 <= out.length; b++) {
+      const o = [new Float32Array(128), new Float32Array(128)];
+      proc.process([], [o]);
+      out.set(o[0], b * 128);
+    }
+    const level = (a: number, z: number) => Math.sqrt(out.subarray(a * SR, z * SR).reduce((t, v) => t + v * v, 0) / ((z - a) * SR));
+    return { neck: proc.mods.find((m) => m.id === "7")!.neck, level };
+  }
+
+  it("la guitare pose un vrai doigté : la basse en bas, rien que des notes de l'accord, une main de quatre cases", () => {
+    const neck = hands({ geste: 0 }).neck as (number | null)[];
+    expect(neck).toHaveLength(6);
+    const notes = neck.filter((n): n is number => n !== null);
+    expect(notes.length).toBeGreaterThanOrEqual(4);
+    expect(notes.every((n) => [0, 4, 7].includes(n % 12))).toBe(true);
+    expect(notes[0] % 12).toBe(0);
+    const frets = neck.flatMap((n, k) => (n === null || n === [40, 45, 50, 55, 59, 64][k] ? [] : [n - [40, 45, 50, 55, 59, 64][k]]));
+    expect(Math.max(...frets) - Math.min(...frets)).toBeLessThan(4);
+  });
+
+  it("le piano a deux mains, la gauche sous la droite", () => {
+    const { low, fifth, hand } = hands({ geste: 10 }).neck as { low: number; fifth: number; hand: number[] };
+    expect(low % 12).toBe(0);
+    expect(fifth - low).toBe(7);
+    expect(hand.map((n) => n % 12).sort((a, b) => a - b)).toEqual([0, 4, 7]);
+    expect(Math.min(...hand)).toBeGreaterThan(fifth);
+  });
+
+  it("une corde étouffée s'éteint, un accord laissé sonne ; rien hors de sa section", () => {
+    // contretemps : la main se lève aussitôt ; feu de bois : l'accord sonne jusqu'au coup suivant
+    expect(hands({ geste: 2 }).level(2.05, 2.2)).toBeLessThan(0.01);
+    expect(hands({ geste: 0 }).level(2.05, 2.2)).toBeGreaterThan(0.05);
+    expect(hands({ geste: 0 }, 0).level(0, 4)).toBeLessThan(1e-4);
+  });
+});

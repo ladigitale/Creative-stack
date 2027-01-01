@@ -88,6 +88,8 @@ function lib(family: string, type: string, name: string, hint: string, images: s
   return img(family, type, name, hint, images, moves ? "CV MOVE" : "CV", made);
 }
 /** Prise d'archive.org (voir bank.ts) : famille et numéro. */
+/** Gestes du module JEU, dans l'ordre du moteur : dix de guitare, six de clavier. */
+export const GESTES = ["Feu de bois", "Pop", "Contretemps", "Cocottes", "Paume", "Bossa", "Latin", "Arpège", "Picking", "Pompe", "P. ballade", "P. stride", "P. Alberti", "P. montuno", "P. plaqués", "P. jazz"];
 const TAKE: Knob[] = [{ ...lin("kind", "SOUND", 0, SPOKEN, 0, 1), names: [...KINDS.map((k) => k[0]), SPOKEN_NAME] }, lin("n", "TAKE", 0, TAKES, 0, 1)];
 /** Modules MIDI et audio du monde extérieur (attributs `midi` et `input` du moteur). */
 const CH = lin("ch", "CH", 1, 16, 1, 1);
@@ -145,6 +147,7 @@ export const DEFS: ModuleDef[] = [
   def("smp", "cloud", "GRAINS SON", "Un son du dehors en nuage de grains", "POS V/OCT DENS", [...TAKE, lin("pos", "POS", 0, 1, 0.3), log("size", "SIZE", 0.01, 0.6, 0.12, 0, "s"), log("dens", "DENS", 0.5, 80, 12, 0, "Hz"), lin("spray", "SPRAY", 0, 1, 0.15), lin("semi", "½T", -24, 24, 0, 1)], "L:a R:a"),
   def("smp", "scrat", "SCRATCH", "Un son du dehors sous la main", "MOVE CUT TICK BAR", [...TAKE, lin("pos", "START", 0, 1, 0.2), log("wide", "WIDTH", 0.02, 3, 0.4, 0, "s"), log("heft", "WEIGHT", 0.002, 0.4, 0.02, 0, "s"), { ...lin("hand", "HAND", 0, 1, 0, 1), names: ["MOVE", "Libre"] }], "OUT:a"),
   def("smp", "play", "JOUÉ", "Un instrument enregistré, plusieurs prises par coup", "TRIG V/OCT VEL", [{ ...lin("inst", "SOUND", 0, PLAYED.length - 1, 0, 1), names: PLAYED.map((p) => p[0]) }, lin("semi", "TUNE", -24, 24, 0, 0.01, "½t"), log("d", "DECAY", 0.02, 6, 6, 0, "s"), lin("vel", "FORCE", 0, 1, 0.8), lin("human", "HUMAN", 0, 1, 0.3), lin("lvl", "LEVEL", 0, 1.5, 0.8), log("tone", "TONE", 200, 16000, 4500, 0, "Hz"), lin("shape", "SHAPE", 0, 1, 0.2)], "OUT:a FORCE:c"),
+  def("smp", "jeu", "JEU", "Les mains d’un musicien : allers-retours, cordes étouffées, piano à deux mains", "CLK BAR ON A B C LOW", [{ ...lin("inst", "SOUND", 0, PLAYED.length - 1, 13, 1), names: PLAYED.map((p) => p[0]) }, { ...lin("geste", "GESTE", 0, GESTES.length - 1, 0, 1), names: GESTES }, lin("draw", "DRAW", 0, 99, 0, 1), lin("vel", "FORCE", 0, 1, 0.8), lin("human", "HUMAN", 0, 1, 0.5), lin("lvl", "LEVEL", 0, 1.5, 0.8), log("tone", "TONE", 200, 16000, 4500, 0, "Hz"), lin("ring", "RING", 0, 1, 0.5)], "OUT:a FORCE:c"),
   def("src", "hands", "HANDS", "Claps, claquements de doigts, guiro : chaque coup est différent", "TRIG VEL", [{ ...lin("kind", "SOUND", 0, 2, 0, 1), names: ["Claps", "Doigts", "Guiro"] }, lin("n", "HANDS", 1, 8, 4, 1), lin("semi", "TUNE", -24, 24, 0, 0.01, "½t"), log("d", "DECAY", 0.02, 1, 0.2, 0, "s"), lin("vel", "FORCE", 0, 1, 0.7), lin("human", "HUMAN", 0, 1, 0.5), lin("room", "ROOM", 0, 1, 0.3), lin("lvl", "LEVEL", 0, 1.5, 0.8)], "OUT:a FORCE:c"),
   def("lfo", "lfo", "LFO", "Oscillateur lent", "FM RST", [log("rate", "RATE", 0.01, 60, 1, 0, "Hz"), lin("pw", "PW", 0.03, 0.97, 0.5)], "SIN:c TRI:c SAW:c SQR:g"),
   def("lfo", "quad", "LFO QUAD", "Quatre phases", "FM RST", [log("rate", "RATE", 0.01, 60, 0.5, 0, "Hz")], "0°:c 90°:c 180°:c 270°:c"),

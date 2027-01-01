@@ -607,7 +607,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.asking = setTimeout(() => {
       this.asking = null;
       const node = this.node;
-      const want = new Map(this.patch.modules.filter((m) => m.def.family === "smp").map((m) => (m.def.type === "play" ? [playedKey(m.p[0]), () => loadPlayed(m.p[0], node!.context)] : m.def.type === "chant" ? [sungKey(m.p[0], m.p[1]), () => loadSung(m.p[0], m.p[1], node!.context)] : [takeKey(m.p[0], m.p[1]), () => loadTake(m.p[0], m.p[1], node!.context)])));
+      const want = new Map(this.patch.modules.filter((m) => m.def.family === "smp").map((m) => (m.def.type === "play" || m.def.type === "jeu" ? [playedKey(m.p[0]), () => loadPlayed(m.p[0], node!.context)] : m.def.type === "chant" ? [sungKey(m.p[0], m.p[1]), () => loadSung(m.p[0], m.p[1], node!.context)] : [takeKey(m.p[0], m.p[1]), () => loadTake(m.p[0], m.p[1], node!.context)])));
       if (!node) return;
       for (const key of this.bank.keys())
         if (!want.has(key)) {
