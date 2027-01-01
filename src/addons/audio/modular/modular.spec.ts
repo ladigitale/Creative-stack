@@ -76,7 +76,7 @@ describe("modular : façades", () => {
   it("prises et potards sans doublon, réglages par défaut dans les bornes", () => {
     for (const d of ALL) {
       for (const l of [d.ins, d.outs, d.knobs]) expect(new Set(l.map((x) => x.id)).size, d.type).toBe(l.length);
-      expect(d.ins.length <= 8 && d.outs.length <= 6 && d.knobs.length <= 12, d.type).toBe(true);
+      expect(d.ins.length <= 8 && d.outs.length <= 8 && d.knobs.length <= 12, d.type).toBe(true);
       expect(FAMILIES[d.family], d.type).toBeTruthy();
       for (const o of d.outs) expect(o.kind && o.id.length > 1, d.type).toBeTruthy();
       for (const k of d.knobs) {
@@ -271,6 +271,8 @@ describe("modular : son", () => {
       if (d.family === "smp" || d.text !== undefined) continue;
       // MIDI et entrée audio : rien sans appareil (voir io.spec.ts)
       if (d.type === "out" || d.type === "dc" || d.family === "io") continue;
+      // ses huit sorties attendent des mesures : voir score.spec.ts
+      if (d.type === "score") continue;
       const free = ["sync", "pm", "fm", "pwm", "voct", "cv"];
       const rst = d.type === "latch" ? [] : ["rst"];
       let gates = 0;
@@ -288,8 +290,8 @@ const p = SETUP[d.type];
         modules: [{ id: "v", type: "vco", p: { freq: -12 } }, { id: "w", type: "vco", p: { freq: 7 } }, { id: "k", type: "clock", p: { bpm: 300 } }, { id: "r", type: "vco", p: { freq: -40.3 } }, { id: "m", type: d.type, p }],
         cables,
       })));
-      const lo = Array(6).fill(9);
-      const hi = Array(6).fill(-9);
+      const lo = Array(8).fill(9);
+      const hi = Array(8).fill(-9);
       spy(proc, "m", (o) =>
         o.forEach((v, i) => {
           lo[i] = Math.min(lo[i], v);

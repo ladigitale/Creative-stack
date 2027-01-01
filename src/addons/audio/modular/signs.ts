@@ -111,7 +111,7 @@ function word(g: Pen, text: string, face: number, fonts: WordFonts): void {
     const font = sized(fonts.serif);
     // français : majuscule au premier mot seulement
     const n = WORDS.indexOf(text);
-    const french = n >= 32 && n < 192;
+    const french = n < 0 || (n >= 32 && n < 192);
     const soft = words.map((w, i) => (french && i ? w.toLowerCase() : w[0] + w.slice(1).toLowerCase()));
     // deux lignes au plus de deux mots, sinon une par mot
     const rows = soft.length > 3 ? [soft.slice(0, 2).join(" "), soft.slice(2).join(" ")] : soft.length > 1 ? [soft[0], soft.slice(1).join(" ")] : soft;
@@ -389,8 +389,8 @@ function sign(g: Pen, n: number): void {
   SIGNS[n][1](g);
 }
 
-/** Dessine un mot (`iword`) ou un signe (`isign`) : trait en rouge, halo en vert. */
-export function drawSheet(g: Pen, type: string, at: number, face: number, fonts = WORD_FONTS): void {
+/** Dessine un mot (`iword`), des paroles (`iparo`, dans `text`) ou un signe (`isign`) : trait en rouge, halo en vert. */
+export function drawSheet(g: Pen, type: string, at: number, face: number, fonts = WORD_FONTS, text = ""): void {
   g.setTransform(1, 0, 0, 1, 0, 0);
   g.globalCompositeOperation = "source-over";
   g.shadowBlur = 0;
@@ -404,7 +404,8 @@ export function drawSheet(g: Pen, type: string, at: number, face: number, fonts 
       g.shadowColor = "#0f0";
       g.shadowBlur = S * 0.07;
     }
-    if (type === "iword") word(g, WORDS[at], face, fonts);
+    if (type === "iparo") word(g, text, face, fonts);
+    else if (type === "iword") word(g, WORDS[at], face, fonts);
     else sign(g, at);
     g.restore();
   }

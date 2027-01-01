@@ -152,3 +152,41 @@ export function syllables(text: string, lang: number): Syllable[] {
   }
   return out;
 }
+
+/** Les paroles à l'écran : quel mot se dit à quelle syllabe, et les mots à montrer ensemble. */
+export class Lyrics {
+  private words: string[];
+  /** Rang de la première syllabe de chaque mot. */
+  private first: number[] = [];
+  /** Rang du premier mot de la ligne de chaque mot. */
+  private row: number[] = [];
+  private total: number;
+  constructor(text: string, lang: number) {
+    const raw = text.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
+    this.words = raw.map((w) => w.replace(/^[^\p{L}\p{N}]+|[.,;:!?…"»)]+$/gu, ""));
+    this.total = Math.max(1, syllables(text, lang).length);
+    let n = 0;
+    let row = 0;
+    raw.forEach((w, k) => {
+      this.first.push(n);
+      // une ligne : quatre mots ou vingt-deux lettres au plus, et jamais par-dessus une ponctuation
+      const line = this.words.slice(row, k + 1).join(" ");
+      if (k > row && (k - row >= 4 || line.length > 22 || /[.,;:!?…]$/.test(raw[k - 1]))) row = k;
+      this.row.push(row);
+      n = Math.max(n, Math.min(this.total - 1, syllables(raw.slice(0, k + 1).join(" "), lang).length));
+    });
+  }
+  /** Mot dit à la position `pos` (0..1) donnée par la voix. */
+  at(pos: number): number {
+    // la voix n'a encore rien dit
+    if (pos < 0) return -1;
+    const s = Math.round(pos * Math.max(1, this.total - 1));
+    let k = this.first.length - 1;
+    while (k > 0 && (this.first[k] > s || this.first[k] === this.first[k - 1])) k--;
+    return k;
+  }
+  /** La ligne en cours, jusqu'au mot `k` : les mots s'ajoutent en rythme. */
+  show(k: number): string {
+    return k < 0 ? "" : this.words.slice(this.row[k] ?? 0, k + 1).join(" ");
+  }
+}

@@ -445,6 +445,7 @@ Le DataProvider `rack` est un store :
 - Signaux : audio et tensions entre −1 et 1 ; hauteur en octaves, 0 = do4 (261,6 Hz) ; porte haute au-dessus de 0,5.
 - Le rack n'écrit pas le patch : il envoie `plug` `{from, to, moved?}`, `unplug` `{from, to}`, `knob` `{id, k, v}` et `select` `{id}` à `target`.
 - `arrange` range les façades pour raccourcir les câbles.
+- Musique écrite d'un seul geste : `score` (CHEF) reçoit les doubles croches (CLK), la mesure (BAR), l'accord (A B C), sa basse (LOW), la tonique (KEY) et la grosse caisse (KICK). Il écrit huit mesures où chaque partie tient compte des autres : le thème (LEAD, V/OCT : un motif repris, varié, conclu), la réponse dans ses silences (REPLY, V/OCT2), les accords là où le thème respire (COMP), la basse posée sur la grosse caisse (BASS, V/OCT3) et la courbe de tension de la phrase (ARC). TIRAGE change la partition, STYLE le vocabulaire rythmique.
 - Liste des types, potards et prises : `modular/defs.ts` (`MODULAR_DEFS`, `MODULAR_FAMILIES`).
 
 Une prise vide a parfois un rôle : `sh.in` sans câble échantillonne du bruit, `flip.d` sans câble fait une bascule.
