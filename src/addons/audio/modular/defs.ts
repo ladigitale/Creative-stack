@@ -2,7 +2,7 @@
  * Modules du rack (`sonic-modular`) : façade de chaque type. L'ordre des entrées, potards et sorties
  * est celui du traitement (`worklet/processors.js`, table MODULAR). Une fonction par module.
  */
-import { KINDS, TAKES } from "./bank";
+import { KINDS, SPOKEN, SPOKEN_NAME, TAKES } from "./bank";
 import { PALETTE_NAMES } from "./palettes";
 import { PLAYED } from "./played";
 import { ART_COUNT } from "./art";
@@ -88,7 +88,7 @@ function lib(family: string, type: string, name: string, hint: string, images: s
   return img(family, type, name, hint, images, moves ? "CV MOVE" : "CV", made);
 }
 /** Prise d'archive.org (voir bank.ts) : famille et numéro. */
-const TAKE: Knob[] = [{ ...lin("kind", "SOUND", 0, KINDS.length - 1, 0, 1), names: KINDS.map((k) => k[0]) }, lin("n", "TAKE", 0, TAKES, 0, 1)];
+const TAKE: Knob[] = [{ ...lin("kind", "SOUND", 0, SPOKEN, 0, 1), names: [...KINDS.map((k) => k[0]), SPOKEN_NAME] }, lin("n", "TAKE", 0, TAKES, 0, 1)];
 /** Modules MIDI et audio du monde extérieur (attributs `midi` et `input` du moteur). */
 const CH = lin("ch", "CH", 1, 16, 1, 1);
 const CH_IN: Knob = { ...lin("ch", "CH", 0, 16, 0, 1), names: ["Tous", ...Array.from({ length: 16 }, (_, i) => String(i + 1))] };
@@ -132,7 +132,7 @@ export const DEFS: ModuleDef[] = [
   def("src", "op", "OP", "Sinus pour la FM", "V/OCT PM INDEX FB", [lin("ratio", "RATIO", 0.5, 16, 1, 0.5), lin("idx", "INDEX", 0, 2, 0.4), lin("fb", "FDBK", 0, 1, 0)], "OUT:a"),
   def("src", "harm", "HARMO", "Somme de huit harmoniques", "V/OCT", [1, 0.5, 0.33, 0.25, 0, 0, 0, 0].map((v, i) => lin(`h${i + 1}`, String(i + 1), 0, 1, v)), "OUT:a"),
   def("smp", "smp", "SAMPLE", "Un son du dehors, coupé sur ses attaques", "TRIG V/OCT POS SPEED", [...TAKE, lin("pos", "START", 0, 1, 0), log("len", "LEN", 0.002, 20, 1, 0, "s"), lin("speed", "SPEED", -2, 2, 1), lin("lvl", "LEVEL", 0, 1.5, 0.8)], "OUT:a POS:c"),
-  def("smp", "chant", "SINGER", "Fait chanter une voix parlée : une syllabe par coup, à la hauteur demandée", "TRIG V/OCT SING LEN", [...TAKE.map((k) => (k.id === "kind" ? { ...k, def: 12 } : k)), lin("start", "START", 0, 1, 0), lin("semi", "TUNE", -24, 24, 0, 1, "½t"), lin("tune", "AUTOTUNE", 0, 1, 1), lin("hold", "HOLD", 0, 1, 1), lin("glide", "GLIDE", 0, 1, 0.1), lin("lvl", "LEVEL", 0, 1.5, 0.8), lin("vib", "VIBRATO", 0, 1, 0.5)], "OUT:a POS:c"),
+  def("smp", "chant", "SINGER", "Fait chanter une voix parlée : une syllabe par coup, à la hauteur demandée", "TRIG V/OCT SING LEN", [...TAKE.map((k) => (k.id === "kind" ? { ...k, def: 12 } : k)), lin("start", "START", 0, 1, 0), lin("semi", "TUNE", -24, 24, 0, 1, "½t"), lin("tune", "AUTOTUNE", 0, 1, 1), lin("hold", "HOLD", 0, 1, 1), lin("glide", "GLIDE", 0, 1, 0.1), lin("lvl", "LEVEL", 0, 1.5, 0.8), lin("vib", "VIBRATO", 0, 1, 0.5), { ...lin("talk", "DICTION", 0, 1, 0, 1), names: ["Chantée", "Parlée"] }], "OUT:a POS:c"),
   {
     ...def("src", "robot", "ROBOT", "Une voix calculée dit le texte : une syllabe par coup, à la hauteur demandée", "TRIG V/OCT SING LEN", [{ ...lin("lang", "LANG", 0, 1, 0, 1), names: ["Français", "English"] }, lin("size", "SIZE", 0.75, 1.5, 1), lin("semi", "TUNE", -24, 24, 0, 1, "½t"), lin("rate", "RATE", 1, 10, 4.5), lin("hold", "HOLD", 0, 1, 1), lin("glide", "GLIDE", 0, 1, 0.1), lin("air", "BREATH", 0, 1, 0.05), lin("lvl", "LEVEL", 0, 1.5, 0.8), lin("vib", "VIBRATO", 0, 1, 0.5)], "OUT:a POS:c"),
     text: "Bonjour, je suis Oleg Tintamarre",

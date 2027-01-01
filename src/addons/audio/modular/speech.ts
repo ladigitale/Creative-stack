@@ -6,6 +6,8 @@
  * anglaises &(cat) V(cup) 6(sit) U(book) 3(bird). Glissantes : j w H(huit). Consonnes : p t k b d g f s S(ch) v z Z(j) m n
  * N(gn) G(sing) l R r(anglais) T(thin) D(this) h.
  */
+import { SAID } from "./paroles";
+
 export const SOUNDS = "aeE29@ioOuyAQI&V6U3jwHptkbdgfsSvzZmnNGlRrTDh";
 const VOWELS = "aeE29@ioOuyAQI&V6U3";
 /** Longueur gardée d'un texte. */
@@ -162,18 +164,23 @@ export class Lyrics {
   private row: number[] = [];
   private total: number;
   constructor(text: string, lang: number) {
+    const said = SAID.find((x) => x[0] === lang && x[1] === text && x[2]);
     const raw = text.trim().split(/\s+/).filter((w) => /[\p{L}\p{N}]/u.test(w));
     this.words = raw.map((w) => w.replace(/^[^\p{L}\p{N}]+|[.,;:!?…"»)]+$/gu, ""));
-    this.total = Math.max(1, syllables(text, lang).length);
+    // une phrase de `paroles.ts` : ses syllabes sont comptées sur l'enregistrement
+    const per = said ? said[2].split(",").map(Number) : null;
+    const sum = (k: number): number => per!.slice(0, k).reduce((a, b) => a + b, 0);
+    this.total = Math.max(1, per ? sum(per.length) : syllables(text, lang).length);
     let n = 0;
     let row = 0;
     raw.forEach((w, k) => {
+      if (per) n = Math.min(this.total - 1, sum(k));
       this.first.push(n);
       // une ligne : quatre mots ou vingt-deux lettres au plus, et jamais par-dessus une ponctuation
       const line = this.words.slice(row, k + 1).join(" ");
       if (k > row && (k - row >= 4 || line.length > 22 || /[.,;:!?…]$/.test(raw[k - 1]))) row = k;
       this.row.push(row);
-      n = Math.max(n, Math.min(this.total - 1, syllables(raw.slice(0, k + 1).join(" "), lang).length));
+      if (!per) n = Math.max(n, Math.min(this.total - 1, syllables(raw.slice(0, k + 1).join(" "), lang).length));
     });
   }
   /** Mot dit à la position `pos` (0..1) donnée par la voix. */
@@ -182,7 +189,7 @@ export class Lyrics {
     if (pos < 0) return -1;
     const s = Math.round(pos * Math.max(1, this.total - 1));
     let k = this.first.length - 1;
-    while (k > 0 && (this.first[k] > s || this.first[k] === this.first[k - 1])) k--;
+    while (k > 0 && this.first[k] > s) k--;
     return k;
   }
   /** La ligne en cours, jusqu'au mot `k` : les mots s'ajoutent en rythme. */

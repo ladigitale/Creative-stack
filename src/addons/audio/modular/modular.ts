@@ -10,7 +10,7 @@ import { SonicMidi } from "../midi";
 import { encode, type MidiMessage } from "../midi/core";
 import { readRack, toGraph, type Rack, steadyOptions } from "./core";
 import { syllables } from "./speech";
-import { loadSung, loadTake, sungKey, takeKey, type Take } from "./bank";
+import { loadSung, loadTake, SPOKEN, sungKey, takeKey, type Take } from "./bank";
 import { loadPlayed, playedKey } from "./played";
 import { macroValue, type Macro } from "./macro";
 import "../patch";
@@ -30,10 +30,11 @@ export type ModularState = {
 };
 
 /** D'où vient un son : pour ranger les crédits. */
-export type SoundKind = "voix" | "musique" | "nature" | "lieu" | "instrument";
+export type SoundKind = "voix" | "parole" | "musique" | "nature" | "lieu" | "instrument";
 export const soundKind = (key: number): SoundKind => {
   if (key >= playedKey(0)) return "instrument";
   const k = Math.floor((key % 100_000) / 1000);
+  if (k === SPOKEN) return "parole";
   return [0, 12].includes(k) ? "voix" : [1, 6, 11].includes(k) ? "musique" : [2, 9, 10].includes(k) || k >= 13 ? "nature" : "lieu";
 };
 
@@ -612,8 +613,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
           (t) => {
             if (this.node !== node || !this.bank.has(key)) return;
             this.bank.set(key, t);
-            const { f0, hop, mid, notes } = t as Take;
-            const sung = f0 ? { f0, hop, mid, notes } : {};
+            const { f0, hop, mid, notes, tail } = t as Take;
+            const sung = f0 ? { f0, hop, mid, notes, tail } : {};
             node.port.postMessage({ k: "bank", key, data: t.data, cuts: t.cuts, ...sung });
             this.publish();
           },
