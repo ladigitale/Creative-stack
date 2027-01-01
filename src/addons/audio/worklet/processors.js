@@ -944,7 +944,7 @@ function dicer(seed) {
   };
 }
 /** Le morceau écrit d'avance : huit mesures, un motif, sa reprise, un contraste plus haut, le retour. */
-function compose(seed, style, steps) {
+function compose(seed, style, steps, turn = 0) {
   const d = dicer(seed);
   const any = (x) => x[(d() * x.length) | 0];
   const S = SCORE[style];
@@ -998,6 +998,26 @@ function compose(seed, style, steps) {
     bars.push({ ...plan[k * 4], from: plan[k * 4 + 2], end: 0 });
     bars.push({ ...plan[k * 4 + 1], from: plan[k * 4 + 3], end: plan[k * 4 + 1] === Te ? 2 : plan[k * 4 + 1] === Tc ? 1 : 0 });
   }
+  // la reprise brode : une note longue se dédouble en passant par sa voisine, une attaque s'avance d'un pas
+  if (turn)
+    for (let n = 0; n < 8; n++) {
+      const bar = bars[n];
+      let r = bar.rhythm;
+      const S2 = [...bar.steps];
+      const marks = [...r].map((c, k) => (c === "X" || c === "x" ? k : -1)).filter((k) => k >= 0);
+      const long = marks.findIndex((k, j) => j > 0 && (marks[j + 1] ?? steps) - k >= 4 && r.slice(k + 1, k + 4) === "---");
+      if (long > 0 && long < marks.length - 1 && d() < 0.75) {
+        const at = marks[long] + 2;
+        const way = (S2[long + 1] || 1) > 0 ? 1 : -1;
+        r = `${r.slice(0, at)}x${r.slice(at + 1)}`;
+        S2.splice(long + 1, 0, way);
+        if (S2[long + 2] !== undefined) S2[long + 2] -= way;
+      } else if (n % 2 === 0 && marks.length > 3 && d() < 0.5) {
+        const k = marks[marks.length - 2];
+        if (k > 1 && r[k - 1] === "-" && r[k] !== "." ) r = `${r.slice(0, k - 1)}${r[k]}-${r.slice(k + 1)}`;
+      }
+      bars[n] = { ...bar, rhythm: r, steps: S2 };
+    }
   // la réponse : le début du motif, glissé dans la tenue ou le silence de la fin de phrase
   const echo = [];
   for (let k = 0; k < steps && echo.length < 4; k++) if (head[k] === "X" || head[k] === "x") echo.push(k);
@@ -1023,6 +1043,37 @@ function compose(seed, style, steps) {
   return { bars, replies, comp, bass: fit(any(S.bass)), third: d() < 0.6, stomp: d() < 0.3 };
 }
 
+/** Ce qui résonne quand on frappe : rapports des modes, leur force, leur durée. Un corps par matière. */
+const BODIES = [
+  [[1, 4, 10.1], [1, 0.34, 0.1], [1, 0.3, 0.1]], // lame de bois
+  [[1, 2.32, 4.25, 6.63], [1, 0.3, 0.16, 0.07], [1, 0.6, 0.35, 0.2]], // verre
+  [[0.5, 1, 1.189, 1.5, 2, 3, 4.2], [0.35, 1, 0.3, 0.3, 0.5, 0.2, 0.08], [1.4, 1, 0.6, 0.5, 0.6, 0.35, 0.2]], // cloche
+  [[1, 1.004, 2.83, 2.842, 5.42], [0.8, 0.5, 0.35, 0.22, 0.1], [1, 1, 0.7, 0.7, 0.4]], // bol
+  [[1, 1.59, 2.14, 2.65], [1, 0.4, 0.22, 0.12], [1, 0.4, 0.28, 0.2]], // peau
+  [[1, 2, 3, 4.01, 5.03, 6.05], [1, 0.5, 0.35, 0.18, 0.1, 0.06], [1, 0.75, 0.55, 0.4, 0.3, 0.22]], // corde frappée
+];
+/** Timbres du module TABLE, du plus doux au plus serré : force des seize premiers harmoniques. */
+const SPECTRA = [
+  [1, 0.05],
+  [1, 0, 0.35, 0, 0.12, 0, 0.05],
+  [1, 0.7, 0.1, 0.5, 0, 0.1, 0, 0.3],
+  [0.6, 0.5, 1, 0.7, 0.2, 0.08, 0.05, 0.1, 0.12],
+  [0.8, 1, 0.3, 0.1, 0.1, 0.25, 0.6, 0.5, 0.2],
+  [0.5, 0.25, 0.2, 0.3, 0.8, 0.9, 0.4, 0.1, 0.1, 0.2, 0.3],
+  [0.9, 0.45, 0.3, 0.22, 0.18, 0.15, 0.13, 0.11, 0.1, 0.09, 0.08, 0.07, 0.07, 0.06, 0.06, 0.05],
+  [0.7, 0, 0.1, 0, 0.1, 0, 0.5, 0, 0.6, 0, 0.4, 0, 0.15, 0, 0.1],
+];
+/** Quatre versions de chaque timbre, de moins en moins riches vers l'aigu : jamais de repliement. */
+let TABLES = null;
+const tables = () =>
+  (TABLES ||= SPECTRA.map((h) =>
+    [16, 8, 4, 2].map((top) => {
+      const t = new Float32Array(1025);
+      const all = h.reduce((a, v) => a + v * v, 0);
+      for (let j = 0; j < 1025; j++) for (let k = 0; k < Math.min(top, h.length); k++) t[j] += (h[k] / Math.sqrt(all)) * Math.sin((TAU * (k + 1) * j) / 1024 + k * k * 0.7);
+      return t;
+    }),
+  ));
 /** Temps avant le prochain coup, deviné : ce qui a suivi la dernière fois que deux mêmes écarts se sont présentés. */
 function ahead(m) {
   const p = m.past || (m.past = new Float64Array(17));
@@ -1689,6 +1740,7 @@ const MODULAR = {
     // CV : le tempo suit la tension, un volt = deux fois plus vite
     const bpm = q[0] * p2(m, 0, clamp(i[1], -2, 2));
     m.io.bpm = bpm;
+    m.io.beat8 = m.ph * 2;
     m.ph += bpm / 60 / sr;
     if (m.ph >= 4) m.ph -= 4;
   },
@@ -2034,6 +2086,7 @@ const MODULAR = {
     o[0] = (i[0] + y) * 0.65;
   },
   smp(m, i, q, o, sr) {
+    // CALÉ : après chaque silence, la voix attend la croche suivante ; les mots gardent leur débit
     // sans câble sur TRIG, le passage tourne en boucle
     const t = m.io.bank.get(q[0] * 1000 + q[1]);
     if (!t) return (o[0] = o[1] = 0);
@@ -2063,6 +2116,30 @@ const MODULAR = {
     }
     let y = 0;
     const v = (q[4] + i[3]) * p2(m, 0, i[1]);
+    if (q[6] > 0.5 && m.b && v > 0 && m.ph < len) {
+      if (!m.rest) m.rest = new Float64Array(3); // niveau, silence en cours (échantillons), attente
+      const g = m.rest;
+      if (m.ph < 2) g[1] = sr;
+      const a = Math.abs(b[Math.min(n - 1, (m.k + m.ph + sr * 0.004) | 0)]);
+      g[0] = a > g[0] ? a : g[0] * (1 - 25 / sr);
+      if (g[0] < 0.035) g[1]++;
+      else {
+        if (g[1] > 0.13 * sr && g[2] <= 0) {
+          // le mot arrive : combien d'ici la prochaine croche de l'horloge ?
+          const eighth = (30 / (m.io.bpm || 120)) * sr;
+          const left = (1 - (((m.io.beat8 || 0) % 1) + 1) % 1) * eighth;
+          g[2] = left < eighth * 0.94 ? left : 0;
+        }
+        g[1] = 0;
+      }
+      if (g[2] > 0) {
+        g[2]--;
+        m.d *= 1 - 330 / sr;
+        m.e = m.d;
+        o[0] = m.e * q[5];
+        return;
+      }
+    }
     if (m.b && m.ph < len) {
       const x = m.k + (v < 0 ? len - 1 - m.ph : m.ph);
       const j = x | 0;
@@ -2679,8 +2756,13 @@ const MODULAR = {
       const key = `${q[3]}/${q[0]}/${g[4]}`;
       if (key !== m.key2) {
         m.key2 = key;
-        m.sheet = compose(Math.round(q[3]), clamp(Math.round(q[0]), 0, 4), g[4]);
+        const style = clamp(Math.round(q[0]), 0, 4);
+        const seed = Math.round(q[3]);
+        // exposition, reprise brodée, un second air sur la même basse, puis la reprise
+        const A = compose(seed, style, g[4]);
+        m.sheets = [A, compose(seed, style, g[4], 1), { ...compose(seed + 7919, style, g[4]), bass: A.bass, stomp: A.stomp }, compose(seed, style, g[4], 1)];
       }
+      m.sheet = m.sheets[wrap(Math.floor((g[1] - Math.round(q[6])) / 8), 4)];
     }
     const S = SCALES[Math.round(q[2])] || SCALES[0];
     // le degré de la gamme le plus proche, puis k degrés plus loin
@@ -3122,6 +3204,153 @@ const MODULAR = {
     // plus la note est haute, moins on la module, comme sur les synthés FM : sinon l'aigu devient métallique
     const soft = f > 330 ? Math.pow(330 / f, 0.6) : 1;
     o[0] = Math.sin(TAU * (m.ph + i[1] * clamp(q[1] + i[2] * 2, 0, 1.4) * soft + m.a * clamp(q[2] + i[3], 0, 1) * 0.25 * soft));
+  },
+  modal(m, i, q, o, sr) {
+    // un corps frappé : chaque mode est une résonance à deux pôles, un bref souffle les met en mouvement
+    if (!m.l) {
+      m.l = new Float64Array(36); // par mode : coefficient, amortissement, deux mémoires, force
+      m.n = 0;
+      m.a = 0;
+    }
+    const l = m.l;
+    const M = BODIES[clamp(Math.round(q[0]), 0, 5)];
+    const N = M[0].length;
+    if (up(m, 0, i[0])) {
+      m.n = m.e = Math.round(sr * (0.0004 + 0.0018 * (1 - q[2])));
+      m.a = 1 / m.n;
+      m.k = 0;
+      // la frappe tombe un peu ailleurs à chaque fois
+      m.d = clamp(q[3] + (Math.random() - 0.5) * 0.14, 0.02, 0.98);
+      m.w = 1;
+    }
+    if (!(m.beat = ((m.beat || 0) + 1) & 15) || m.k === 0) {
+      const f = C4 * p2(m, 0, i[1]);
+      // un maillet mou touche longtemps et atteint mal l'aigu : on lui rend le volume de la fondamentale, pas son éclat
+      const z = Math.PI * f * ((m.e || 48) / sr);
+      const even = Math.min(5, 1 / Math.max(0.2, Math.abs(Math.sin(z) / z))) * Math.pow(f / 262, 0.25);
+      for (let k = 0; k < N; k++) {
+        const g = f * M[0][k];
+        // l'aigu d'un corps s'éteint plus vite que son grave
+        const t = q[1] * M[2][k] * Math.min(1.5, Math.pow(262 / f, 0.5));
+        const r = g < sr * 0.42 ? Math.exp(-6.9 / (t * sr)) : 0;
+        l[k * 5] = 2 * r * Math.cos((TAU * g) / sr);
+        l[k * 5 + 1] = -r * r;
+        l[k * 5 + 4] = r ? M[1][k] * Math.pow(0.35 + 0.65 * q[2], k) * (0.45 + 0.55 * Math.abs(Math.sin(Math.PI * (k + 1) * (m.d || 0.3)))) * Math.sin((TAU * g) / sr) * even : 0;
+      }
+    }
+    m.k = 1;
+    let x = i[2] * 0.06;
+    if (m.n > 0) {
+      m.n--;
+      x += m.a * (0.75 + 0.5 * Math.random()) * 1.1;
+    }
+    let y = 0;
+    for (let k = 0; k < N; k++) {
+      const v = l[k * 5] * l[k * 5 + 2] + l[k * 5 + 1] * l[k * 5 + 3] + x * l[k * 5 + 4];
+      l[k * 5 + 3] = l[k * 5 + 2];
+      l[k * 5 + 2] = Math.abs(v) < 1e-12 ? 0 : v;
+      y += v;
+    }
+    o[0] = softClip(y * 0.8);
+  },
+  reed(m, i, q, o, sr) {
+    // un souffle entretenu dans un tuyau (ANCHE) ou un crin sur une corde (ARCHET) : le son naît du va-et-vient, il n'y a pas d'oscillateur
+    const b = buf(m, 4096);
+    const bow = q[0] > 0.5;
+    const p = clamp(i[1], 0, 1);
+    m.a += (p - m.a) * (p > m.a ? 60 / sr : 30 / sr);
+    m.n = p > 0.05 ? m.n + 1 : 0;
+    const vib = 1 + 0.06 * Math.sin((m.shk ? m.shk[0] : 0) || 0) * shake(m, m.n, q[3], sr);
+    const f = C4 * p2(m, 0, i[0]) * vib;
+    const noise = Math.random() * 2 - 1;
+    const c = 0.3 + 0.6 * q[1];
+    // le filtre de la boucle retarde un peu : on raccourcit le tuyau d'autant
+    const late = (1 - c) / c;
+    if (bow) {
+      // l'archet coupe la corde en deux : vers le chevalet, vers le sillet
+      if (!m.l) m.l = new Float32Array(4096);
+      const all = clamp(sr / f - late + 0.5, 8, 4090);
+      const near = readAt(m.l, m.w, Math.max(2, all * 0.13));
+      const far = readAt(b, m.w, Math.max(2, all * 0.87));
+      m.b += (near - m.b) * c;
+      const bridge = -0.97 * m.b;
+      const nut = -0.995 * far;
+      const slide = m.a * (0.22 + 0.03 * noise * q[2]) - (bridge + nut);
+      const grip = Math.min(1, Math.pow(Math.abs((slide + 0.001) * (4.6 - 2.4 * m.a)) + 0.75, -4));
+      const push = m.a > 0.002 ? slide * grip : 0;
+      b[m.w] = bridge + push;
+      m.l[m.w] = nut + push;
+      o[0] = Math.tanh(m.b * 3.2) * 0.8;
+    } else {
+      const y = readAt(b, m.w, clamp(sr / f / 2 - late + 0.25, 2, 4090));
+      m.b += (y - m.b) * c;
+      const mouth = m.a * (0.95 + 0.25 * noise * q[2]);
+      const gap = -0.95 * m.b - mouth;
+      const lips = clamp(0.7 - 0.4 * gap, -1, 1);
+      const in_ = mouth + gap * lips;
+      b[m.w] = in_;
+      o[0] = Math.tanh(in_ * 1.2) * 0.8;
+    }
+    if (++m.w >= 4096) m.w = 0;
+    // le continu n'a rien à faire dans le son
+    m.d += (o[0] - m.d) * (120 / sr);
+    o[0] -= m.d;
+  },
+  pulsar(m, i, q, o, sr) {
+    // des bouffées dans chaque période : la hauteur vient de leur retour, le timbre de leur vitesse ; ils bougent séparément
+    const f = C4 * p2(m, 0, i[0]);
+    m.ph += Math.min(0.45, f / sr);
+    if (m.ph >= 1) {
+      m.ph -= 1;
+      m.a = clamp(q[0] * exp2(i[1] * 2) * (1 + 0.012 * (Math.random() - 0.5)), f, sr * 0.2) / f;
+      m.b = Math.max(1, Math.min(Math.round(q[1]), Math.floor(m.a)));
+    }
+    const x = m.ph * (m.a || 1);
+    const k = x | 0;
+    const v = k < (m.b || 1) ? Math.sin(Math.PI * (x - k)) ** 2 * Math.pow(q[2], k) : 0;
+    m.d += (v - m.d) * Math.min(1, (f * 0.8) / sr);
+    o[0] = (v - m.d) * 1.5;
+  },
+  phased(m, i, q, o, sr) {
+    // une horloge tordue lit un sinus : il devient scie, carré ou résonance sans passer par un filtre
+    const f = C4 * p2(m, 0, i[0]);
+    m.ph += Math.min(0.45, f / sr);
+    if (m.ph >= 1) m.ph -= 1;
+    const x = m.ph;
+    const d = clamp(q[1] + i[1], 0, 1) * Math.min(1, 2400 / f);
+    const kind = Math.round(q[0]);
+    if (kind === 2) {
+      const r = 1 + d * 11;
+      const w = 1 - x;
+      o[0] = (1 - Math.cos(TAU * x * r)) * w - w * 0.9;
+      o[0] = o[0] * 0.9 - 0.05;
+    } else {
+      const e = 0.5 - 0.46 * d;
+      let t;
+      if (kind === 1) t = x < 0.5 ? Math.min(0.5, (x * 0.5) / e) : 0.5 + Math.min(0.5, ((x - 0.5) * 0.5) / e);
+      else t = x < e ? (x * 0.5) / e : 0.5 + ((x - e) * 0.5) / (1 - e);
+      o[0] = -Math.cos(TAU * t);
+    }
+    m.d += (o[0] - m.d) * (60 / sr);
+    o[0] = (o[0] - m.d) * 0.85;
+  },
+  table(m, i, q, o, sr) {
+    // le timbre glisse d'un dessin au suivant : POS le promène
+    const T = tables();
+    const f = C4 * p2(m, 0, i[0]);
+    m.ph += Math.min(0.45, f / sr);
+    if (m.ph >= 1) m.ph -= 1;
+    const at = clamp(q[0] + i[1], 0, 1) * (T.length - 1.001);
+    m.a += (at - m.a) * (200 / sr);
+    const k = m.a | 0;
+    const u = m.a - k;
+    const rich = f < 700 ? 0 : f < 1400 ? 1 : f < 2800 ? 2 : 3;
+    const x = m.ph * 1024;
+    const j = x | 0;
+    const z = x - j;
+    const a = T[k][rich];
+    const b = T[k + 1][rich];
+    o[0] = ((a[j] + (a[j + 1] - a[j]) * z) * (1 - u) + (b[j] + (b[j + 1] - b[j]) * z) * u) * 0.9;
   },
   harm(m, i, q, o, sr) {
     const f = C4 * p2(m, 0, i[0]);

@@ -71,11 +71,11 @@ describe("chef d'orchestre", () => {
     expect(leaps / all).toBeLessThan(0.05);
     expect(on / strong).toBeGreaterThan(0.9);
   });
-  it("redonne le même air à chaque période, et un autre avec un autre tirage", () => {
+  it("fait revenir l'air en le brodant, et en écrit un autre avec un autre tirage", () => {
     const notes = (t: number) => play(1, t)[0].map((n) => `${Math.round(n.at) % 128}:${n.p}`);
     const x = notes(7);
     const half = x.slice(0, x.length / 2);
-    expect(x.slice(x.length / 2).filter((v) => half.includes(v)).length / half.length).toBeGreaterThan(0.85);
+    expect(x.slice(x.length / 2).filter((v) => half.includes(v)).length / half.length).toBeGreaterThan(0.45);
     expect(notes(8)).not.toEqual(x);
   });
   it("répond quand le chant se tait ou tient, et la basse pose l'accord", () => {
@@ -173,5 +173,50 @@ describe("intro, échos et voix", () => {
       const l = new Lyrics(text, lang);
       expect(text.includes(l.show(l.at(1)).split(" ").pop()!), text).toBe(true);
     });
+  });
+  it("un discours calé repart sur la croche après chaque silence", () => {
+    // des « mots » de 0,3 s séparés de silences quelconques
+    const at = [0, 0.71, 1.37, 2.2, 2.93, 3.81];
+    const data = new Float32Array(48000 * 5);
+    for (const t of at) for (let k = 0; k < 14400; k++) data[Math.round(t * 48000) + k] = 0.5 * Math.sin(k * 0.05);
+    const said = (sync: number) => {
+      const p = new (reg["cs-modular"] as new () => Proc)();
+      p.receive({ k: "bank", key: 12001, data, cuts: Float32Array.from([0]) });
+      p.receive(toGraph(readRack({ modules: [{ id: "0", type: "clock", p: { bpm: 100 } }, { id: "1", type: "smp", p: { kind: 12, n: 1, len: 5, sync } }, { id: "9", type: "count", p: { n: 32 } }, { id: "4", type: "out", p: {} }], cables: [{ from: "0.obar", to: "9.clk" }, { from: "9.ocar", to: "1.trig" }, { from: "1.oout", to: "4.l" }] } as never)));
+      const starts: number[] = [];
+      let quiet = 1;
+      for (let b = 0; b < (7 * 48000) / 128; b++) {
+        const out = [new Float32Array(128), new Float32Array(128)];
+        p.process([], [out]);
+        const loud = out[0].some((v) => Math.abs(v) > 0.02);
+        if (loud && quiet > 0.1) starts.push((b * 128) / 48000);
+        quiet = loud ? 0 : quiet + 128 / 48000;
+      }
+      return starts;
+    };
+    const off = (t: number[]) => t.slice(1).map((x) => Math.abs(x / 0.3 - Math.round(x / 0.3)) * 0.3);
+    const free = said(0);
+    const tied = said(1);
+    expect(tied).toHaveLength(free.length);
+    expect(Math.max(...off(tied))).toBeLessThan(0.035);
+    expect(Math.max(...off(free))).toBeGreaterThan(0.06);
+  });
+});
+
+describe("sources", () => {
+  it.each([["reed", { kind: 0 }], ["reed", { kind: 1 }], ["pulsar", {}], ["phased", { kind: 0, depth: 0.8 }], ["phased", { kind: 2, depth: 0.7 }], ["table", { pos: 0.6 }], ["modal", { mat: 0, dec: 2 }], ["modal", { mat: 3, dec: 2 }]] as [string, Record<string, number>][])("%s %j joue juste", (type, p) => {
+    const proc = new (reg["cs-modular"] as new () => Proc)();
+    proc.receive(toGraph(readRack({ modules: [{ id: "0", type: "clock", p: { bpm: 30 } }, { id: "d", type: "dc", p: { v: 0.8 } }, { id: "1", type, p }, { id: "4", type: "out", p: {} }], cables: type === "reed" ? [{ from: "d.oout", to: "1.press" }, { from: "1.oout", to: "4.l" }] : type === "modal" ? [{ from: "0.o14", to: "1.trig" }, { from: "1.oout", to: "4.l" }] : [{ from: "1.oout", to: "4.l" }] } as never)));
+    const x: number[] = [];
+    for (let b = 0; b < 375; b++) {
+      const out = [new Float32Array(128), new Float32Array(128)];
+      proc.process([], [out]);
+      if (b > 200) x.push(...out[0]);
+    }
+    const like = (lag: number) => x.slice(0, 8000).reduce((a, v, k) => a + v * x[k + lag], 0);
+    let best = 0;
+    for (let lag = 140; lag < 240; lag++) if (!best || like(lag) > like(best)) best = lag;
+    expect(Math.abs(1200 * Math.log2(48000 / best / 261.626))).toBeLessThan(25);
+    expect(Math.max(...x.map(Math.abs))).toBeGreaterThan(0.02);
   });
 });
