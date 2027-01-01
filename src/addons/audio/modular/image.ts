@@ -1,4 +1,5 @@
 import { LIB, LIB_KINDS } from "./image-lib";
+import { Lyrics } from "./speech";
 import { SHEET, SIGNS, WORDS, WORD_FONTS, type WordFonts, drawSheet } from "./signs";
 import { ART_COUNT, artFrame, type Photo } from "./art";
 import { paletteTones } from "./palettes";
@@ -21,6 +22,7 @@ export const IMAGE_GLSL: Record<string, string> = {
   iwave: "float y=(texture(W,vec2(u.x,.5)).r*2.-1.)*k[0],e=1.5/px.y,s=abs(dFdx(y))*px.y;o=vec3(smoothstep(k[1]*.2+e*(1.+s*.7),k[1]*.2,abs(p.y-y*.45)));",
   // `ph` : rang du dessin, qui décide de sa place dans le cadre ; k : numéro, mise en page ou répétition, taille, halo
   iword: "float z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=(p-spot(z))/z+.5,b=step(abs(q-.5),vec2(.5));vec2 t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
+  iparo: "float z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=(p-spot(z))/z+.5,b=step(abs(q-.5),vec2(.5));vec2 t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
   isign: "float n=k[1],z=max(.05,k[2]*2.*exp2(c[1]))*min(1.,px.x/px.y);vec2 q=n<1.5?(p-spot(z))/z+.5:fract(p/z*n+.5);vec2 b=step(abs(q-.5),vec2(.5)),t=texture(W,vec2(q.x,1.-q.y)).rg*b.x*b.y;o=vec3(max(t.r,t.g*k[3]));",
   // la photo couvre le cadre et s'y promène ; pas encore de photo : des nuages
   iactu: "float z=k[1]*(1.1-.1*cos(ph*2.5))*(1.+.08*clamp(c[1],0.,1.));vec2 s=vec2(textureSize(W,0));float a=px.x*s.y/(px.y*s.x);vec2 v=(a<1.?vec2(a,1.):vec2(1.,1./a))/z,q=.5+(u-.5)*v;vec3 x;if((mask&1024)==0){float n=.6*noise(vec3(p*3.+ph*.1,ph*.3))+.4*noise(vec3(p*8.,ph*.4+9.));x=vec3(smoothstep(.25,.75,n));}else x=texture(W,vec2(q.x,1.-q.y)).rgb;o=mix(x,smoothstep(.25,.75,x),k[3]);",
@@ -183,6 +185,8 @@ export function sources(key: string): [vert: string, frag: string] {
 
 /** Modules qui montrent un mot ou un signe dessiné. */
 const SHEETS: Record<string, number> = { iword: WORDS.length, isign: SIGNS.length };
+/** Paroles sans nouveau mot depuis ce temps (s) : l'image se vide. */
+const HUSH = 2.6;
 /** Mot ou signe montré : huit pas par volt, sans hésiter sur une limite. */
 export function sheetAt(cv: number, last: number): number {
   const x = cv * 8 + 0.5;
@@ -213,6 +217,8 @@ export type ImageNode = {
   view?: number;
   /** Prise de sortie branchée sur chaque entrée d'image (`module.oimg`). */
   from: (string | null)[];
+  /** Texte dit (module LYRICS). */
+  text?: string;
   cv: ArrayLike<number>;
   mask: number;
 };
@@ -237,6 +243,7 @@ export class ImageRack {
   /** Position et vitesse des grains d'un module. */
   private clouds = new Map<string, { sides: Side[]; at: number; fresh: boolean }>();
   private nodes = new Map<string, ImageNode>();
+  private songs = new Map<string, { key: string; lyrics: Lyrics }>();
   private readonly deep: boolean;
   private readonly exact: boolean;
   private readonly later: { COMPLETION_STATUS_KHR: number } | null;
@@ -467,6 +474,12 @@ export class ImageRack {
       if (!s) this.states.set(n.id, (s = { type: n.type, cv: new Float32Array(4), phase: 0, turns: new Float32Array(4), at: 0 }));
       const jumpy = SWITCHES.has(n.type) ? 1 : 0.6;
       if (n.type in SHEETS || n.type === "iactu") s.at = sheetAt(n.cv[0] ?? 0, s.at);
+      if (n.type === "iparo") {
+        // phase : le temps passé sur le même mot
+        const at = this.lines(n).at(n.cv[0] ?? 0);
+        s.phase = at === s.at ? Math.min(s.phase + dt, 999) : 0;
+        s.at = at;
+      }
       for (let j = 0; j < 4; j++) {
         s.cv[j] += ((n.cv[j] ?? 0) - s.cv[j]) * jumpy;
         s.turns[j] = (s.turns[j] + (n.k[j] ?? 0) * dt) % 3600;
@@ -513,6 +526,10 @@ export class ImageRack {
         this.bind(pr, "tS", 3, memo);
         if (n.type === "iwave") this.scope(pr, trace(n.id));
         if (n.type in SHEETS) this.bind(pr, "W", 4, this.sheet(n.type, wrap(s.at + Math.round(n.k[0] ?? 0), SHEETS[n.type]), n.type === "iword" ? Math.round(n.k[1] ?? 0) : 0));
+        if (n.type === "iparo") {
+          const t = s.phase < HUSH ? this.lines(n).show(s.at) : "";
+          this.bind(pr, "W", 4, t ? this.sheet(n.type, 0, Math.round(n.k[1] ?? 0), t) : this.black);
+        }
         const art = n.type === "iactu" ? this.art(n.id, wrap(s.at + Math.round(n.k[0] ?? 1) - 1, ART_COUNT)) : null;
         if (n.type === "iactu") this.bind(pr, "W", 4, art ?? this.black);
         const loc = pr.loc!;
@@ -597,9 +614,18 @@ export class ImageRack {
   }
 
   /** Texture d'un mot ou d'un signe ; les dernières servies sont gardées. */
-  private sheet(type: string, at: number, face: number): WebGLTexture {
+  /** Paroles découpées du module `n`, gardées tant que le texte ne change pas. */
+  private lines(n: ImageNode): Lyrics {
+    const lang = Math.round(n.k[0] ?? 0);
+    const key = `${lang}${n.text ?? ""}`;
+    let l = this.songs.get(n.id);
+    if (l?.key !== key) this.songs.set(n.id, (l = { key, lyrics: new Lyrics(n.text ?? "", lang) }));
+    return l!.lyrics;
+  }
+
+  private sheet(type: string, at: number, face: number, text = ""): WebGLTexture {
     const gl = this.gl;
-    const key = `${type}:${at}:${face}`;
+    const key = `${type}:${at}:${face}:${text}`;
     let tex = this.sheets.get(key);
     if (tex) this.sheets.delete(key);
     else {
@@ -609,7 +635,7 @@ export class ImageRack {
         this.pen = c.getContext("2d");
       }
       if (!this.pen) return this.black;
-      drawSheet(this.pen, type, at, face, this.fonts);
+      drawSheet(this.pen, type, at, face, this.fonts, text);
       if (this.sheets.size >= 10) {
         const [old, t] = this.sheets.entries().next().value!;
         gl.deleteTexture(t);

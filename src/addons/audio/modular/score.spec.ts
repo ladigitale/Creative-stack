@@ -1,0 +1,164 @@
+import { readFileSync } from "node:fs";
+import { resolve } from "node:path";
+import { describe, expect, it, vi } from "vitest";
+import { readRack, toGraph } from "./core";
+import { Lyrics } from "./speech";
+
+type Mod = { id: string; o: Float64Array; out: Float64Array };
+type Proc = { receive(d: unknown): void; process(i: unknown[], o: Float32Array[][]): boolean; mods: Mod[] };
+const reg: Record<string, unknown> = {};
+new Function("AudioWorkletProcessor", "registerProcessor", "sampleRate", "currentTime", readFileSync(resolve(process.cwd(), "src/addons/audio/worklet/processors.js"), "utf8"))(
+  class { port = { postMessage() {}, onmessage: null }; }, (n: string, c: unknown) => (reg[n] = c), 48000, 0);
+
+type Note = { at: number; p: number; len: number; chord: number[] };
+/** Seize mesures à 120, la mineur naturel, quatre accords. */
+const play = (style: number, tune: number, bars = 16) => {
+  const p = new (reg["cs-modular"] as new () => Proc)();
+  p.receive(toGraph(readRack({
+    modules: [
+      { id: "0", type: "clock", p: { bpm: 120 } },
+      { id: "1", type: "seq", p: { s1: 0, s2: 8, s3: 5, s4: 7, n: 4 } },
+      { id: "2", type: "chord", p: { root: 9, scale: 2, type: 1 } },
+      { id: "3", type: "score", p: { style, root: 9, scale: 2, tune } },
+      { id: "4", type: "out", p: { lvl: 1 } },
+    ],
+    cables: ["0.obar>1.clk", "1.ovoct>2.in", "0.o116>3.clk", "0.obar>3.bar", "2.oa>3.a", "2.ob>3.b", "2.oc>3.c", "2.obass>3.low", "3.olead>4.l"].map((c) => ({ from: c.split(">")[0], to: c.split(">")[1] })),
+  } as never)));
+  const m = p.mods.find((x) => x.id === "3")!;
+  const chord = p.mods.find((x) => x.id === "2")!;
+  const voices: Note[][] = [[], [], [], []];
+  const was = [0, 0, 0, 0];
+  const gates = [[0, 1], [2, 3], [4, -1], [5, 6]];
+  for (let b = 0; b < (bars * 2 * 48000) / 128; b++) {
+    p.process([], [[new Float32Array(128), new Float32Array(128)]]);
+    const t = (b * 128) / 48000 / 0.125;
+    gates.forEach(([g, v], k) => {
+      const on = m.out[g];
+      if (on > 0.5 && was[k] < 0.5) voices[k].push({ at: t, p: v < 0 ? 0 : Math.round(m.out[v] * 12), len: 0, chord: [...chord.o].slice(0, 4).map((x) => Math.round(x * 12)) });
+      if (on > 0.5 && voices[k].length) voices[k][voices[k].length - 1].len += 128 / 6000;
+      was[k] = on;
+    });
+  }
+  return voices;
+};
+const mod = (x: number) => ((x % 12) + 12) % 12;
+
+vi.setConfig({ testTimeout: 30000 });
+
+describe("chef d'orchestre", () => {
+  it("écrit un air chantant : pas conjoints, dans la gamme, appuis sur l'accord", () => {
+    const scale = [0, 2, 3, 5, 7, 8, 10].map((x) => mod(x + 9));
+    let small = 0, all = 0, leaps = 0, on = 0, strong = 0;
+    for (let tune = 1; tune < 9; tune++) {
+      const [lead] = play(tune % 4, tune);
+      expect(lead.length).toBeGreaterThan(20);
+      for (let k = 0; k < lead.length; k++) {
+        expect(scale).toContain(mod(lead[k].p));
+        if (k) {
+          const d = Math.abs(lead[k].p - lead[k - 1].p);
+          all++;
+          if (d <= 4) small++;
+          if (d > 9) leaps++;
+        }
+        if (Math.round(lead[k].at) % 16 === 0) {
+          strong++;
+          if (lead[k].chord.slice(1).some((c) => mod(c) === mod(lead[k].p))) on++;
+        }
+      }
+    }
+    expect(small / all).toBeGreaterThan(0.7);
+    expect(leaps / all).toBeLessThan(0.05);
+    expect(on / strong).toBeGreaterThan(0.9);
+  });
+  it("redonne le même air à chaque période, et un autre avec un autre tirage", () => {
+    const notes = (t: number) => play(1, t)[0].map((n) => `${Math.round(n.at) % 128}:${n.p}`);
+    const x = notes(7);
+    const half = x.slice(0, x.length / 2);
+    expect(x.slice(x.length / 2).filter((v) => half.includes(v)).length / half.length).toBeGreaterThan(0.85);
+    expect(notes(8)).not.toEqual(x);
+  });
+  it("répond quand le chant se tait ou tient, et la basse pose l'accord", () => {
+    for (const tune of [3, 4, 5]) {
+      const [lead, reply, comp, bass] = play(1, tune);
+      expect(reply.length).toBeGreaterThan(4);
+      expect(comp.length).toBeGreaterThan(8);
+      const first = bass.filter((n) => Math.round(n.at) % 16 === 0);
+      expect(first.length).toBeGreaterThan(13);
+      for (const n of first) expect(mod(n.p)).toBe(mod(n.chord[0]));
+      const clash = reply.filter((r) => Math.round(r.at / 16) % 2 && lead.some((l) => Math.abs(l.at - r.at) < 0.4 && l.len < 3));
+      expect(clash.length / reply.length).toBeLessThan(0.35);
+    }
+  });
+});
+
+describe("adsr humaine", () => {
+  it("ne coupe pas une note longue après deux notes brèves", () => {
+    const p = new (reg["cs-modular"] as new () => Proc)();
+    // deux brèves, puis une tenue : 1 0 1 0 1 1 1 1 1 1 1 1 …
+    const steps = [1, 0, 1, 0, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 1, 0];
+    const rack = readRack({
+      modules: [
+        { id: "0", type: "clock", p: { bpm: 120 } },
+        { id: "1", type: "seq", p: { n: 16, ...Object.fromEntries(steps.map((v, k) => [`s${k + 1}`, v * 12])) } },
+        { id: "2", type: "adsr", p: { a: 0.01, d: 0.1, s: 0.6, r: 0.02 } },
+        { id: "4", type: "out", p: { lvl: 1 } },
+      ],
+      cables: [{ from: "0.o116", to: "1.clk" }, { from: "1.ovoct", to: "2.gate" }, { from: "2.oenv", to: "4.l" }],
+    } as never);
+    p.receive(toGraph(rack));
+    const env = p.mods.find((x) => x.id === "2")! as Mod & { hand: number[] | null };
+    const seq = p.mods.find((x) => x.id === "1")!;
+    env.hand = [1, 0, 0, 1, 1, 0.5];
+    let held = 0;
+    let low = 1;
+    for (let b = 0; b < (12 * 48000) / 128; b++) {
+      p.process([], [[new Float32Array(128), new Float32Array(128)]]);
+      held = seq.o[0] > 0.5 ? held + 1 : 0;
+      if (held > 40) low = Math.min(low, env.o[0]);
+    }
+    expect(low).toBeGreaterThan(0.3);
+  });
+});
+
+describe("intro, échos et voix", () => {
+  const run = (modules: unknown[], cables: string[], sec: number, see: (p: Proc, t: number) => void) => {
+    const p = new (reg["cs-modular"] as new () => Proc)();
+    p.receive(toGraph(readRack({ modules, cables: cables.map((c) => ({ from: c.split(">")[0], to: c.split(">")[1] })) } as never)));
+    for (let b = 0; b < (sec * 48000) / 128; b++) {
+      p.process([], [[new Float32Array(128), new Float32Array(128)]]);
+      see(p, (b * 128) / 48000);
+    }
+  };
+  const band = [{ id: "0", type: "clock", p: { bpm: 120 } }, { id: "2", type: "chord", p: { root: 0, scale: 2, type: 1 } }];
+  const wires = ["0.o116>3.clk", "0.obar>3.bar", "2.oa>3.a", "2.ob>3.b", "2.oc>3.c", "2.obass>3.low", "3.olead>4.l"];
+  it("le thème attend la fin de l'intro, la basse et les accords non", () => {
+    let lead = 99;
+    let chords = 99;
+    run([...band, { id: "3", type: "score", p: { intro: 4 } }, { id: "4", type: "out", p: {} }], wires, 12, (p, t) => {
+      const o = p.mods.find((x) => x.id === "3")!.out;
+      if (o[0] > 0.5) lead = Math.min(lead, t);
+      if (o[4] > 0.5) chords = Math.min(chords, t);
+    });
+    expect(chords).toBeLessThan(0.2);
+    expect(lead).toBeGreaterThan(7.9);
+    expect(lead).toBeLessThan(9);
+  });
+  it("une voix lente chante l'air sans se presser", () => {
+    const at: number[] = [];
+    let was = 0;
+    run([...band, { id: "3", type: "score", p: { style: 1 } }, { id: "5", type: "canto", p: { wait: 0, turn: 4, slow: 0.3 } }, { id: "4", type: "out", p: {} }],
+      [...wires, "0.o116>5.clk", "0.obar>5.bar", "2.oa>5.a", "2.ob>5.b", "2.oc>5.c", "3.olead>5.line", "3.ovoct>5.voct", "5.otrig>4.r"], 30, (p, t) => {
+        const g = p.mods.find((x) => x.id === "5")!.o[0];
+        if (g > 0.5 && was < 0.5) at.push(t);
+        was = g;
+      });
+    expect(at.length).toBeGreaterThan(10);
+    at.slice(1).forEach((t, k) => expect(t - at[k]).toBeGreaterThan(0.27));
+  });
+  it("les paroles avancent avec la voix et se taisent avant elle", () => {
+    const l = new Lyrics("la nuit tourne, et la ville écoute", 0);
+    expect(l.show(l.at(-0.1))).toBe("");
+    expect(l.show(l.at(0))).toBe("la");
+    expect(l.show(l.at(1))).toBe("et la ville écoute");
+  });
+});

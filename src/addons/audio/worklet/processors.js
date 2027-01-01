@@ -877,6 +877,152 @@ const SONGS = {
 };
 const CADENCE = { 16: ["b..a............", "c...b...a.......", "a..b..a........."], 12: ["b..a........", "c..b..a....."] };
 
+// --- le chef d'orchestre : une seule écriture pour toutes les voix ---
+// X attaque appuyée, x attaque, - tenue, . silence. « head » pose le motif, « open » reste en l'air, « close » se pose.
+const SCORE = [
+  {
+    head: ["X-----x-X---x---", "X---x---X-----x-", "..x-X---x---X---"],
+    open: ["X-----x-X-------", "x---X-------....", "X---x-x-X-------"],
+    close: ["X-----------....", "x---X-------....", "x-x-X-------...."],
+    head12: ["X-----x---x-", "X---x---X---", "X-----X---x-"],
+    open12: ["X---x-X-----", "X-------x---"],
+    close12: ["X---------..", "x---X-----.."],
+    comp: ["X---------------", "X-------x-------", "X-------....x---"],
+    bass: ["r---------f-----", "r-----------f---", "r-------f-------"],
+  },
+  {
+    head: ["X-x-x-X---x-x---", "..x-x-X-x---X---", "X---x-x-X-x-x---", "X-x-X---x-x-X---"],
+    open: ["X---x---X-------", "x-x-X---x-------", "X-x-x---X-------"],
+    close: ["X---x---X-----..", "x-X-------......", "X-x-X-------...."],
+    head12: ["X---x-x-x---", "X-x-x---x-x-", "..x-X---x-x-"],
+    open12: ["X---x---x---", "x-x-X-------"],
+    close12: ["X---X-----..", "x-X-------.."],
+    comp: ["X-----..x---....", "....X---....X---", "X---..x---..x---"],
+    bass: ["r-----r-f---..a-", "r---..r-..f-r---", "r-----f-r-----a-"],
+  },
+  {
+    head: ["X--x--X---x-X---", "..x-X--x--X---x-", "X--x---X--x--X--"],
+    open: ["X--x--X---------", "..x-X-----x-----", "X---x--X--------"],
+    close: ["X--x--X-----....", "..x-X-------....", "x-X-------......"],
+    head12: ["X-x-x-X-x---", "X---x-X-x-x-"],
+    open12: ["X-x-X-------", "X---x-------"],
+    close12: ["X-x-X-----..", "x---X-----.."],
+    comp: ["X-..x-..x-..X-..", "..X-..x-X-..x-..", "X--x--x---x-x---"],
+    bass: ["r-----f-r-----f-", "r-----f-....r-f-", "r-----r-----f---"],
+  },
+  {
+    head: ["X-.xX-..x-X-....", "X..X..X-..x-X-..", "..x-X-.xX-..X-..", "X-x-..x-X-..x-.."],
+    open: ["X-..X---..x-X---", "..x-X---x-------", "X..x..X---------"],
+    close: ["X-..X---........", "..X-x-X---......", "X-x-X-----......"],
+    head12: ["X-.xX-..x-..", "X..X..x-X-.."],
+    open12: ["X-..X---x---", "x-X-------.."],
+    close12: ["X-..X---....", "x-X---......"],
+    comp: ["....X-.x....X-..", "..X-....x-..X-..", "X-....X-..x-...."],
+    bass: ["r-..r-....f-r-..", "r--r..o-..r-..a-", "r-....r-r-..f-.."],
+  },
+  {
+    head: ["X-------x---X---", "X-----------x-x-", "X-----X-----x---"],
+    open: ["X---------------", "x---X-----------"],
+    close: ["X-----------....", "X-------........"],
+    head12: ["X-------x---", "X-----X-----"],
+    open12: ["X-----------", "x---X-------"],
+    close12: ["X-------....", "X---------.."],
+    comp: ["X-----------....", "X---------------"],
+    bass: ["r---------------", "r-------r-------"],
+  },
+];
+/** Un écho réglé pour un tempo suit l'horloge quand elle en change : `ref` est le tempo de son réglage, 0 pour un temps fixe. */
+const pace = (m, ref) => (ref > 0 && m.io.bpm > 0 ? clamp(ref / m.io.bpm, 0.25, 4) : 1);
+/** Hasard fixé par un nombre : le même tirage redonne le même air. */
+function dicer(seed) {
+  let a = (seed * 2654435761 + 974711) >>> 0;
+  return () => {
+    a = (a + 0x6d2b79f5) >>> 0;
+    let t = Math.imul(a ^ (a >>> 15), a | 1);
+    t ^= t + Math.imul(t ^ (t >>> 7), t | 61);
+    return ((t ^ (t >>> 14)) >>> 0) / 4294967296;
+  };
+}
+/** Le morceau écrit d'avance : huit mesures, un motif, sa reprise, un contraste plus haut, le retour. */
+function compose(seed, style, steps) {
+  const d = dicer(seed);
+  const any = (x) => x[(d() * x.length) | 0];
+  const S = SCORE[style];
+  const tri = steps % 3 === 0 && steps % 16 !== 0;
+  const fit = (x) => {
+    let y = x;
+    while (y.length < steps) y += x;
+    y = y.slice(0, steps);
+    return y;
+  };
+  const pick = (k) => fit(any(S[tri ? `${k}12` : k]));
+  // un motif : des pas de la gamme, surtout conjoints ; un saut se rattrape en sens inverse
+  const motif = (n) => {
+    const out = [0];
+    let last = 0;
+    for (let k = 1; k < n; k++) {
+      const rise = k < n * 0.55 ? 0.68 : 0.26;
+      let s;
+      if (Math.abs(last) > 2) s = -Math.sign(last);
+      else {
+        const r = d();
+        const size = r < 0.1 ? 0 : r < 0.74 ? 1 : r < 0.92 ? 2 : 4;
+        s = size * (d() < rise ? 1 : -1);
+      }
+      out.push(s);
+      last = s;
+    }
+    return out;
+  };
+  const count = (x) => [...x].filter((c) => c === "X" || c === "x").length;
+  const head = pick("head");
+  let other = pick("head");
+  for (let k = 0; k < 4 && other === head; k++) other = pick("head");
+  const a = { rhythm: head, steps: motif(count(head)) };
+  const b = { rhythm: other, steps: motif(count(other)) };
+  const open = pick("open");
+  const close = pick("close");
+  const last = pick("close");
+  const tail = (x) => ({ rhythm: x, steps: motif(count(x)).map((s, k) => (k ? -Math.abs(s) || -1 : s)) });
+  const To = tail(open);
+  const Tc = tail(close);
+  const Te = tail(last);
+  const high = 2 + ((d() * 2) | 0);
+  const plan = any([
+    [a, To, 0, 0, a, Tc, 0, 0, b, To, high, high - 1, a, Te, 0, 0],
+    [a, To, 0, 0, a, Tc, 1, 0, a, To, high, high, b, Te, 1, 0],
+    [a, Tc, 0, 0, b, To, 1, 1, a, Tc, 0, 0, b, Te, high, 0],
+  ]);
+  const bars = [];
+  for (let k = 0; k < 4; k++) {
+    bars.push({ ...plan[k * 4], from: plan[k * 4 + 2], end: 0 });
+    bars.push({ ...plan[k * 4 + 1], from: plan[k * 4 + 3], end: plan[k * 4 + 1] === Te ? 2 : plan[k * 4 + 1] === Tc ? 1 : 0 });
+  }
+  // la réponse : le début du motif, glissé dans la tenue ou le silence de la fin de phrase
+  const echo = [];
+  for (let k = 0; k < steps && echo.length < 4; k++) if (head[k] === "X" || head[k] === "x") echo.push(k);
+  const replies = bars.map((bar, n) => {
+    const row = new Array(steps).fill(0);
+    if (n % 2 === 0) return row;
+    let free = 0;
+    for (let k = 0; k < steps; k++) if (bar.rhythm[k] === "X" || bar.rhythm[k] === "x") free = k;
+    const start = Math.min(steps - 2, Math.ceil((free + 3) / 2) * 2);
+    for (const k of echo) {
+      const at = start + k - echo[0];
+      if (at < steps) row[at] = 1;
+    }
+    return row;
+  });
+  // l'accompagnement qui tombe le moins sur les notes du chant : il remplit, il ne double pas
+  const score = (x) => {
+    let z = 0;
+    for (let k = 1; k < steps; k++) if ((x[k] === "X" || x[k] === "x") && (head[k] === "X" || head[k] === "x")) z++;
+    return z + d() * 0.9;
+  };
+  const comp = S.comp.map(fit).map((x) => [score(x), x]).sort((x, y) => x[0] - y[0])[0][1];
+  return { bars, replies, comp, bass: fit(any(S.bass)), third: d() < 0.6 };
+}
+
 /** Temps avant le prochain coup, deviné : ce qui a suivi la dernière fois que deux mêmes écarts se sont présentés. */
 function ahead(m) {
   const p = m.past || (m.past = new Float64Array(17));
@@ -1162,7 +1308,8 @@ const MODULAR = {
     if (m.hand) {
       m.n++;
       // tenue au-delà de la porte, une seconde et demie au plus : après un silence, rien ne s'éternise
-      if (m.w > 0) g = m.n < m.w && (g || m.n < sr * 1.5) ? 1 : 0;
+      // la longueur d'avant ne coupe jamais une note dont la porte est ouverte : elle la laisse seulement s'alléger
+      if (m.w > 0 && !g && m.n < m.w && m.n < sr * 1.5) g = 1;
     }
     if (!g) m.e += (0 - m.e) * coef(m, 2, q[3] / 4, sr);
     else if (m.b) {
@@ -1171,7 +1318,8 @@ const MODULAR = {
         m.e = 1;
         m.b = 0;
       }
-    } else m.e += (q[2] - m.e) * coef(m, 1, q[1] / 4, sr);
+    } else if (m.hand && m.w > 0 && m.n > m.w) m.e += (q[2] * 0.6 - m.e) * coef(m, 3, Math.max(0.3, q[1]) / 4, sr);
+    else m.e += (q[2] - m.e) * coef(m, 1, q[1] / 4, sr);
     if (m.e < 1e-6) m.e = 0;
     o[0] = m.hand ? m.e * (1 - m.hand[1] * (1 - m.hand[3])) : m.e;
     o[1] = 1 - o[0];
@@ -1286,7 +1434,9 @@ const MODULAR = {
       }
     }
     l[4] += ((l[7] > 0 ? (l[7]--, 1) : 0) - l[4]) * (150 / sr);
-    const y = readAt(b, m.w, clamp(q[0] * sr, 1, 131070));
+    const t = clamp(q[0] * pace(m, q[7]) * sr, 1, 131070);
+    m.d = m.d === 0 ? t : m.d + (t - m.d) * 0.0006;
+    const y = readAt(b, m.w, m.d);
     // la boucle s'assombrit et s'allège à chaque répétition
     l[8] += (y - l[8]) * Math.min(1, (6.283 * q[4]) / sr);
     l[9] += (l[8] - l[9]) * (1100 / sr);
@@ -1523,6 +1673,7 @@ const MODULAR = {
       if (up(m, 0, i[0])) m.e = at;
       const x = at - (m.e > at ? (m.e = 0) : m.e);
       const h = L.run && x >= 0;
+      if (L.step > 0) m.io.bpm = L.step * 60 * sr;
       m.ph = h ? x % 4 : 0;
       for (let k = 0; k < 4; k++) o[k] = h && (k ? (x * (1 << (k - 1))) % 1 : x % 4) < 0.5 ? 1 : 0;
       return;
@@ -1536,7 +1687,9 @@ const MODULAR = {
     const y = (x * 4) % 2;
     o[3] = y < 0.5 || (y >= 1 + q[1] && y < 1.5 + q[1]) ? 1 : 0;
     // CV : le tempo suit la tension, un volt = deux fois plus vite
-    m.ph += (q[0] / 60 / sr) * p2(m, 0, clamp(i[1], -2, 2));
+    const bpm = q[0] * p2(m, 0, clamp(i[1], -2, 2));
+    m.io.bpm = bpm;
+    m.ph += bpm / 60 / sr;
     if (m.ph >= 4) m.ph -= 4;
   },
   div(m, i, q, o) {
@@ -1843,7 +1996,7 @@ const MODULAR = {
   },
   delay(m, i, q, o, sr) {
     const b = buf(m, 131072);
-    const t = clamp(q[0] * p2(m, 0, i[1]) * sr, 1, 131070);
+    const t = clamp(q[0] * p2(m, 0, i[1]) * pace(m, q[3]) * sr, 1, 131070);
     m.d = m.d === 0 ? t : m.d + (t - m.d) * 0.0006;
     const y = readAt(b, m.w, m.d);
     b[m.w] = softClip((i[0] + y * q[1]) * 0.5) * 2;
@@ -1853,7 +2006,7 @@ const MODULAR = {
   },
   ping(m, i, q, o, sr) {
     if (!m.l) m.l = [new Float32Array(131072), new Float32Array(131072)];
-    const t = clamp(q[0] * sr, 1, 131070);
+    const t = clamp(q[0] * pace(m, q[3]) * sr, 1, 131070);
     m.d = m.d === 0 ? t : m.d + (t - m.d) * 0.0006;
     const a = readAt(m.l[0], m.w, m.d);
     const b = readAt(m.l[1], m.w, m.d);
@@ -2370,6 +2523,7 @@ const MODULAR = {
       m.bars = [];
       m.sing = 0;
       m.gap = 0.3;
+      m.since = 1e9;
     }
     const g = m.l;
     g[3]++;
@@ -2407,6 +2561,7 @@ const MODULAR = {
       if (g[3] > 0.01 * sr && g[3] < sr) g[4] = g[3];
       g[3] = 0;
       g[0]++;
+      if (!(m.c & 32)) m.since++;
       // tempo très vif : la phrase s'étale sur deux mesures
       const wide = g[4] < 0.092 * sr ? 2 : 1;
       const line = (n) => {
@@ -2419,23 +2574,236 @@ const MODULAR = {
       if (m.bars.length) {
         const c = line(g[0]);
         const start = m.first && m.sing && g[0] < 3;
-        if (c !== "." || (g[0] === 0 && m.first && m.sing)) {
+        if (!(m.c & 32) && ((c !== "." && m.since * g[4] >= 0.95 * q[4] * sr) || (g[0] === 0 && m.first && m.sing))) {
           g[6] = c === "." ? 0 : c.charCodeAt(0) - 97;
           g[5] = 0.012 * sr;
           let n = 1;
-          while (n < 24 && line(g[0] + n) === ".") n++;
+          while (n < 24 && (line(g[0] + n) === "." || n * g[4] < 0.95 * q[4] * sr)) n++;
+          m.since = 0;
           m.gap = (n * g[4]) / sr;
         }
         if (!start) m.first = m.first && g[0] < 3;
         o[1] = start ? 1 : 0;
       } else o[1] = 0;
     }
+    if (m.c & 32) {
+      // un air est branché : la voix le chante, une syllabe par note, à sa hauteur
+      m.since++;
+      if (up(m, 2, i[5]) && m.sing && m.since >= 0.95 * q[4] * sr) {
+        m.since = 0;
+        g[5] = 0.012 * sr;
+        // la syllabe tient jusqu'à la prochaine note chantée : celles qui viennent trop vite passent sans mot
+        const line = m.io.line || "";
+        let k = (m.io.pos || 0) + 1;
+        while (k < line.length && (!/x/i.test(line[k]) || (k - m.io.pos) * m.io.step < 0.95 * q[4])) k++;
+        m.gap = (k - (m.io.pos || 0)) * (m.io.step || 0.25);
+      }
+    }
     if (g[5] > 0) g[5]--;
     o[0] = g[5] > 0 ? 1 : 0;
+    if (m.c & 64) {
+      o[2] = i[6];
+      // la deuxième voix : la note de l'accord au-dessus, à une tierce au moins
+      let best = 9;
+      for (let k = 2; k < 5; k++) {
+        const v = i[k] + Math.ceil(i[6] + 0.2 - i[k]);
+        if (v < best) best = v;
+      }
+      o[3] = best;
+      o[4] = m.gap;
+      return;
+    }
     o[2] = i[2 + g[6]];
     // la deuxième voix : la note de l'accord juste au-dessus
     o[3] = g[6] === 2 ? i[2] + 1 : i[3 + g[6]];
     o[4] = m.gap;
+  },
+  score(m, i, q, o, sr) {
+    if (!m.l) {
+      // 0 pas, 1 mesure, 2 depuis le dernier pas, 3 durée d'un pas, 4 pas par mesure, 5-8 reste des notes (chant, réponse, accords, basse)
+      // avant INTRO mesures, le thème se tait : basse à la tonique, accords posés ; il entre au début de sa phrase
+      // 9 hauteur du chant, 10 rang de la note, 11 énergie, 12 but de l'énergie, 13 rang de la réponse, 14 coups de grosse caisse, 15 mesure d'avant
+      m.l = new Float64Array(16);
+      m.l[0] = m.l[1] = -1;
+      m.l[3] = sr / 8;
+      m.l[4] = 16;
+      m.l[9] = NaN;
+      m.out = new Float64Array(8);
+      m.key2 = "";
+    }
+    const g = m.l;
+    const O = m.out;
+    g[2]++;
+    const root = Math.round(q[1] + i[6] * 12);
+    const bar = up(m, 1, i[1]);
+    if (bar) {
+      if (g[0] >= 7) g[4] = clamp(Math.round(g[0] + 1), 8, 32);
+      g[0] = -1;
+      g[1]++;
+      g[10] = g[13] = 0;
+      g[15] = g[14];
+      g[14] = 0;
+      const key = `${q[3]}/${q[0]}/${g[4]}`;
+      if (key !== m.key2) {
+        m.key2 = key;
+        m.sheet = compose(Math.round(q[3]), clamp(Math.round(q[0]), 0, 4), g[4]);
+      }
+    }
+    const S = SCALES[Math.round(q[2])] || SCALES[0];
+    // le degré de la gamme le plus proche, puis k degrés plus loin
+    const walk = (p, k) => {
+      const x = p - root;
+      let best = 0;
+      let bd = 1e9;
+      const base = Math.floor(x / 12);
+      for (let v = (base - 1) * S.length; v < (base + 2) * S.length; v++) {
+        const e = Math.abs(S[wrap(v, S.length)] + 12 * Math.floor(v / S.length) - x);
+        if (e < bd) {
+          bd = e;
+          best = v;
+        }
+      }
+      best += k;
+      return root + S[wrap(best, S.length)] + 12 * Math.floor(best / S.length);
+    };
+    // la note de l'accord la plus proche, dans le sens du geste s'il y en a un
+    const settle = (p, way, only) => {
+      let best = p;
+      let bd = 1e9;
+      for (let k = 2; k < (only ? 3 : 6); k++) {
+        const c = (only ? i[5] : i[k]) * 12;
+        for (let w = -3; w < 4; w++) {
+          const v = Math.round(c) + 12 * w;
+          const e = Math.abs(v - p) + (way && Math.sign(v - p) === -way ? 0.6 : 0);
+          if (e < bd) {
+            bd = e;
+            best = v;
+          }
+        }
+      }
+      return best;
+    };
+    // l'accord change sur le temps, mais il lui faut un instant pour arriver jusqu'ici : on lit les notes 4 ms après le top
+    const wait = Math.round(0.004 * sr);
+    if (m.c & 128 && up(m, 2, i[7])) m.due2 = wait;
+    const kick = m.due2 > 0 && --m.due2 === 0;
+    if (kick) g[14]++;
+    let low = 0;
+    if (up(m, 0, i[0])) m.due = wait;
+    if (m.due > 0 && --m.due === 0 && m.sheet) {
+      if (g[2] > 0.01 * sr && g[2] < sr) g[3] = g[2];
+      g[2] = 0;
+      g[0]++;
+      const at = g[0];
+      const W = m.sheet;
+      const early = g[1] < Math.round(q[6]);
+      const n = wrap(g[1] - Math.round(q[6]), 8);
+      const B = W.bars[n];
+      const hold = (x, k) => {
+        let z = 1;
+        while (k + z < x.length && x[k + z] === "-") z++;
+        return z;
+      };
+      const c = early ? "." : B.rhythm[at];
+      const center = q[4];
+      if (c === "X" || c === "x") {
+        const k = g[10]++;
+        const len = hold(B.rhythm, at);
+        const notes = B.steps.length;
+        const fresh = Number.isNaN(g[9]);
+        const span = q[5];
+        // près des bords de l'ambitus, la ligne se retourne au lieu de sauter d'une octave
+        let step = B.steps[k] || 0;
+        if (!fresh && g[9] + step > center + span * 0.65 && step > 0) step = -Math.min(2, step);
+        if (!fresh && g[9] + step < center - span * 0.55 && step < 0) step = Math.min(2, -step);
+        // chaque motif repart de sa propre hauteur : on le reconnaît ; ailleurs on continue d'où l'on est
+        const start = k === 0 && (n % 2 === 0 || fresh);
+        let p = start ? walk(center, B.from) : walk(g[9], k === 0 && !step ? -1 : step);
+        const held = len >= 4;
+        const way = Math.sign(step);
+        const goal = B.end ? settle(Math.min(fresh ? center : g[9], center + 4), -1, B.end === 2) : 0;
+        if (B.end && k === notes - 1) p = goal;
+        else if (B.end && k === notes - 2 && !held) p = walk(goal, g[9] > goal || fresh ? 1 : -1);
+        else if (at === 0 || held || (c === "X" && at % 8 === 0)) {
+          p = settle(p, way);
+          // un appui qui retombe sur la même note : on va jusqu'à la note d'accord suivante
+          if (!fresh && p === g[9] && way && !start) {
+            const far = settle(p + 3 * way, way);
+            if (Math.abs(far - p) < 6 && Math.sign(far - p) === way) p = far;
+          }
+        } else if (len > 2) {
+          for (let z = 2; z < 5; z++) if (Math.abs(wrap(p - Math.round(i[z] * 12) + 6, 12) - 6) === 1) p = walk(p, way || -1);
+        }
+        if (!fresh && Math.abs(p - g[9]) > 9) p += p > g[9] ? -12 : 12;
+        g[9] = p;
+        O[1] = p / 12;
+        g[5] = Math.max(0.05 * sr, (len - (len > 2 ? 0.18 : 0.3)) * g[3]);
+        // pour qui dit des mots sur cet air : où l'on en est, et les notes qui viennent
+        m.io.line = B.rhythm;
+        m.io.pos = at;
+        m.io.step = g[3] / sr;
+        m.edge = 1;
+      }
+      if (!early && W.replies[n][at]) {
+        const k = g[13]++;
+        const head = W.bars[0].steps;
+        let p = Number.isNaN(m.ans) || k === 0 || m.ans === undefined ? settle(center - 7, 0) : settle(walk(m.ans, head[k] || (k & 1 ? 1 : -1)), head[k] || 1);
+        if (p > center - 1) p -= 12;
+        m.ans = p;
+        O[3] = p / 12;
+        g[6] = 1.6 * g[3];
+        m.edge2 = 1;
+      } else if (!early && W.third && (n === 4 || n === 6) && (c === "X" || (c === "x" && at % 4 === 0))) {
+        // au sommet, la deuxième voix double à la tierce ou à la sixte, sur les appuis
+        O[3] = settle(g[9] - 4, -1) / 12;
+        if (O[3] * 12 > g[9] - 2.5) O[3] = settle(g[9] - 7, -1) / 12;
+        g[6] = (hold(B.rhythm, at) - 0.2) * g[3];
+        m.edge2 = 1;
+      }
+      const v = early ? (at ? "." : "X") : W.comp[at];
+      if (v === "X" || v === "x" || (!early && n === 7 && at === g[4] - 2)) {
+        g[7] = (early ? g[4] - 1 : v === "." || v === "-" ? 1.5 : hold(W.comp, at) - 0.25) * g[3];
+        m.edge3 = 1;
+      }
+      const w = early && W.bass[at] !== "r" ? "." : W.bass[at];
+      if (w !== "." && w !== "-") {
+        const r = Math.round(i[5] * 12);
+        const fifth = walk(r + 7, 0);
+        O[6] = (w === "f" && at ? fifth : w === "o" ? r + 12 : w === "a" ? walk(r, -1) : r) / 12;
+        low = hold(W.bass, at) - 0.2;
+        // les broderies laissent passer le chant : pas de quinte sous une attaque appuyée
+        if (w !== "r" && c === "X" && at % 4) low = 0;
+      }
+      // l'énergie monte jusqu'au contraste, puis retombe
+      g[12] = early ? 0.15 + 0.35 * clamp((g[1] + at / g[4]) / q[6], 0, 1) : [0.4, 0.46, 0.55, 0.6, 0.78, 1, 0.8, 0.45][n];
+    }
+    // la basse frappe avec la grosse caisse, sauf quand celle-ci marque tous les temps
+    if (kick && !low && g[15] < 4 && g[14] < 4) {
+      O[6] = i[5];
+      low = 1.7;
+    }
+    if (low) {
+      g[8] = low * g[3];
+      m.edge4 = 1;
+    }
+    // un souffle d'une milliseconde entre deux notes : chaque attaque repart
+    const gate = (k, e) => {
+      if (m[e]) {
+        m[e] = 0;
+        g[k] = Math.max(g[k], 0.03 * sr);
+        m[`${e}z`] = Math.round(0.0015 * sr);
+      }
+      if (g[k] <= 0) return 0;
+      g[k]--;
+      return m[`${e}z`] > 0 ? (m[`${e}z`]--, 0) : 1;
+    };
+    O[0] = gate(5, "edge");
+    O[2] = gate(6, "edge2");
+    O[4] = gate(7, "edge3");
+    O[5] = gate(8, "edge4");
+    g[11] += (g[12] - g[11]) / (0.9 * sr);
+    O[7] = g[11];
+    for (let k = 0; k < 4; k++) o[k] = O[k];
   },
   play(m, i, q, o, sr) {
     // un instrument joué : la prise la plus proche en hauteur et en force, jamais deux fois de suite la même
@@ -3510,6 +3878,14 @@ const BLOCKS = {
       m.y[4 * BLOCK + s] = m.o[4];
     }
   },
+  score(r, m) {
+    for (let s = 0; s < BLOCK; s++) {
+      feed(m, s);
+      MODULAR.score(m, m.i, m.q, m.o, sampleRate);
+      put(r, m, s);
+      for (let k = 4; k < 8; k++) m.y[k * BLOCK + s] = m.out[k];
+    }
+  },
   ride(r, m) {
     for (let s = 0; s < BLOCK; s++) {
       feed(m, s);
@@ -3543,12 +3919,12 @@ const looper = (f, five) => (r, m, s, end) => {
     if (five && outs & 16) y[4 * BLOCK + s] = o[4];
   }
 };
-const LOOPS = Object.fromEntries(Object.keys(MODULAR).map((t) => [t, looper(MODULAR[t], t === "ride" || t === "canto")]));
+const LOOPS = Object.fromEntries(Object.keys(MODULAR).map((t) => [t, looper(MODULAR[t], t === "ride" || t === "canto" || t === "score")]));
 
 function newModule(id, t, io) {
   const m = {
     id, t, io, f: MODULAR[t], loop: LOOPS[t], steady: STEADY.has(t), whole: WHOLE[t] || null, block: BLOCKS[t] || null, calm: false, beat: 3, still: false, c: 0, hop: 1, to: [], ti: [], need: true, shut: false, asleep: false,
-    i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(6), y: new Float64Array(6 * BLOCK), outs: 0, lag: new Uint8Array(8), at: 0, group: 0, cut: false, dry: null,
+    i: new Float64Array(8), q: new Float64Array(12), p: new Float64Array(12), o: new Float64Array(6), y: new Float64Array(8 * BLOCK), outs: 0, lag: new Uint8Array(8), at: 0, group: 0, cut: false, dry: null,
     src: new Array(8).fill(null), so: new Uint8Array(8), sg: new Float64Array(8), nsrc: new Array(8).fill(null), nso: new Uint8Array(8), nin: 0, from: new Array(8).fill(NONE), fading: true, turning: true,
     g: new Uint8Array(4), kx: new Float64Array(4).fill(NaN), ky: new Float64Array(4),
     ph: 0, a: t === "div" || t === "count" || t === "seq" || t === "euclid" || t === "sseq" || t === "form" || t === "slfo" ? -1 : 0, b: 0, d: 0, e: 0, n: 0, k: 0, w: 0, buf: null, l: null,

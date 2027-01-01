@@ -22,11 +22,19 @@ export type ModularState = {
   cables: number;
   playing: boolean;
   /** Sons chargés pour ce patch (modules SAMPLE, GRAINS SON, SCRATCH) : à citer. */
-  samples: { title: string; by: string; url: string }[];
+  samples: { title: string; by: string; url: string; kind: SoundKind }[];
   /** Tableaux montrés par le module ART : auteur et licence à citer. */
   photos: { title: string; by: string; license: string; url: string }[];
   /** Sons encore en route. */
   loading: number;
+};
+
+/** D'où vient un son : pour ranger les crédits. */
+export type SoundKind = "voix" | "musique" | "nature" | "lieu" | "instrument";
+export const soundKind = (key: number): SoundKind => {
+  if (key >= playedKey(0)) return "instrument";
+  const k = Math.floor((key % 100_000) / 1000);
+  return [0, 12].includes(k) ? "voix" : [1, 6, 11].includes(k) ? "musique" : [2, 9, 10].includes(k) || k >= 13 ? "nature" : "lieu";
 };
 
 const SCOPE = 64;
@@ -253,7 +261,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       modules: this.patch.modules.length,
       cables: this.patch.cables.length,
       playing: this.patch.playing,
-      samples: [...this.bank.values()].filter((t): t is Take => !!t?.url).map(({ title, by, url }) => ({ title, by, url })),
+      samples: [...this.bank].filter((x): x is [number, Take] => !!x[1]?.url).map(([key, { title, by, url }]) => ({ title, by, url, kind: soundKind(key) })),
       photos: this.photos,
       loading: [...this.bank.values()].filter((t) => t === null).length,
     };
@@ -577,10 +585,10 @@ export class SonicModular extends LitElement implements SonicAudioSource {
 
   /** Envoie au processeur les syllabes des textes changés. */
   private speak(port: MessagePort): void {
-    const now = new Map(this.patch.modules.filter((m) => m.text !== undefined).map((m) => [m.id, `${m.p[0]}${m.text}`]));
+    const now = new Map(this.patch.modules.filter((m) => m.text !== undefined && !m.def.image).map((m) => [m.id, `${m.p[0]}${m.text}`]));
     for (const id of this.said.keys()) if (!now.has(id)) port.postMessage({ k: "bank", key: `t${id}` });
     for (const m of this.patch.modules)
-      if (m.text !== undefined && this.said.get(m.id) !== now.get(m.id)) port.postMessage({ k: "bank", key: `t${m.id}`, data: syllables(m.text, m.p[0]) });
+      if (m.text !== undefined && !m.def.image && this.said.get(m.id) !== now.get(m.id)) port.postMessage({ k: "bank", key: `t${m.id}`, data: syllables(m.text, m.p[0]) });
     this.said = now;
   }
 

@@ -70,7 +70,7 @@ function def(family: string, type: string, name: string, hint: string, ins: stri
 /** Images construites autour d'un point : X et Y le déplacent (±1 = bords du cadre). */
 const CENTERED = new Set("ishape ispir irayo ifleu ionde iquas iliss ifrac itor icube igyr itempl irot izoom ikalei ipolar itunl idros itour irond imiro iinve iplis iglob ivril iiris imire iecho".split(" "));
 /** Dessins sans échelle propre à changer : un mot, un signe, une couleur, un signal. */
-const FLAT = new Set("ishape iword isign iactu icolor iramp iwave".split(" "));
+const FLAT = new Set("ishape iword iparo isign iactu icolor iramp iwave".split(" "));
 function img(family: string, type: string, name: string, hint: string, images: string, cvs: string, knobs: Knob[], outs: ModuleDef["outs"] = [{ id: "oimg", label: "IMG", kind: "image" }]): ModuleDef {
   const ins = images.split(" ").filter(Boolean).map((label, i) => ({ id: i ? `img${i + 1}` : "img", label, kind: "image" as const }));
   const placed = CENTERED.has(type) ? [...knobs, lin("cx", "X", -1, 1, 0), lin("cy", "Y", -1, 1, 0)] : [...knobs];
@@ -223,7 +223,8 @@ export const DEFS: ModuleDef[] = [
   def("seq", "form", "SECTION", "Quelles voies jouent, étape par étape", "CLK RST TICK BAR", [...[10, 11, 15, 15, 6, 7, 15, 13].map((v, i) => ({ ...lin(`s${i + 1}`, String(i + 1), 0, 15, v, 1), names: VOICES })), lin("n", "LEN", 1, 8, 8, 1), lin("var", "VAR", 0, 1, 0), lin("die", "TIRAGE", 0, 99, 1, 1), lin("odd", "SURPRISE", 0, 1, 0)], "1:g 2:g 3:g 4:g KEY:p TEMPO:c"),
   def("seq", "euclid", "EUCLID", "Rythme réparti", "CLK RST", [lin("n", "LEN", 1, 32, 16, 1), lin("hits", "HITS", 0, 32, 5, 1), lin("rot", "ROT", 0, 31, 0, 1)], "GATE:g"),
   def("seq", "turing", "TURING", "Boucle qui se transforme", "CLK", [lin("p", "CHANCE", 0, 1, 0.1), lin("n", "LEN", 2, 16, 8, 1)], "CV:c GATE:g"),
-  def("seq", "canto", "PHRASE", "Le phrasé d’une voix : quand elle entre, sur quels temps, sur quelle note de l’accord", "CLK BAR A B C", [{ ...lin("style", "STYLE", 0, 3, 1, 1), names: ["Ballade", "Chanson", "Latin", "Rap"] }, lin("wait", "WAIT", 0, 16, 4, 1), lin("turn", "TURN", 1, 8, 4, 1), lin("vary", "VARY", 0, 1, 0.5)], "TRIG:g SING:g V/OCT:p V/OCT2:p LEN:c"),
+  def("seq", "score", "CHEF", "Écrit la musique de toutes les voix : chant, réponse, accords et basse partagent la même phrase", "CLK BAR A B C LOW KEY KICK", [{ ...lin("style", "STYLE", 0, 4, 1, 1), names: ["Ballade", "Chanson", "Latin", "Groove", "Calme"] }, { ...lin("root", "ROOT", 0, 11, 0, 1), names: NOTES }, { ...lin("scale", "SCALE", 0, SCALE_NAMES.length - 1, 2, 1), names: SCALE_NAMES }, lin("tune", "TIRAGE", 0, 999, 1, 1), lin("mid", "HAUTEUR", -12, 24, 7, 1, "½t"), lin("span", "AMBITUS", 5, 19, 11, 1, "½t"), lin("intro", "INTRO", 0, 32, 0, 1)], "LEAD:g V/OCT:p REPLY:g V/OCT2:p COMP:g BASS:g V/OCT3:p ARC:c"),
+  def("seq", "canto", "PHRASE", "Le phrasé d’une voix : quand elle entre, sur quels temps, sur quelle note de l’accord", "CLK BAR A B C LINE V/OCT", [{ ...lin("style", "STYLE", 0, 3, 1, 1), names: ["Ballade", "Chanson", "Latin", "Rap"] }, lin("wait", "WAIT", 0, 16, 4, 1), lin("turn", "TURN", 1, 8, 4, 1), lin("vary", "VARY", 0, 1, 0.5), lin("slow", "LENTEUR", 0, 1, 0, 0, "s")], "TRIG:g SING:g V/OCT:p V/OCT2:p LEN:c"),
   def("seq", "sseq", "SWITCH 4", "Passer d’une entrée à l’autre", "CLK RST 1 2 3 4", [lin("n", "LEN", 1, 4, 4, 1)], "OUT:c"),
   def("seq", "oct", "OCTAVE", "Transposer", "IN", [lin("oct", "OCT", -4, 4, 0, 1), lin("semi", "½T", -12, 12, 0, 1)], "OUT:p"),
   def("log", "logic", "LOGIC", "Et, ou, ou exclusif", "A B", [], "AND:g OR:g XOR:g"),
@@ -238,9 +239,9 @@ export const DEFS: ModuleDef[] = [
   def("log", "bern", "CHANCE", "Pile ou face", "GATE CV", [lin("p", "PROB", 0, 1, 0.5)], "A:g B:g"),
   def("log", "sw", "SWITCH", "Choisir A ou B", "A B SEL", [], "OUT:c"),
   def("log", "route", "ROUTE", "Envoyer vers A ou B", "IN SEL", [], "A:c B:c"),
-  def("fx", "delay", "DELAY", "Retard", "IN CV", [log("t", "TIME", 0.0005, 2.7, 0.35, 0, "s"), lin("fb", "FDBK", 0, 1.1, 0.4), lin("mix", "MIX", 0, 1, 0.35)], "WET:a MIX:a"),
-  def("fx", "jet", "JET", "Un seul coup part dans l’écho, à un endroit qui change", "IN TRIG BAR", [log("t", "TIME", 0.02, 2.7, 0.35, 0, "s"), lin("fb", "FDBK", 0, 0.9, 0.55), lin("lvl", "ECHO", 0, 1.5, 0.7), lin("n", "BARS", 1, 16, 4, 1), log("tone", "TONE", 300, 9000, 2400, 0, "Hz"), lin("tint", "TINT", 0, 1, 0), lin("dry", "DRY BP", 0, 1, 0)], "OUT:a SEND:c"),
-  def("fx", "ping", "PING PONG", "Retard gauche-droite", "IN", [log("t", "TIME", 0.01, 2.7, 0.3, 0, "s"), lin("fb", "FDBK", 0, 0.98, 0.5), lin("mix", "MIX", 0, 1, 0.4)], "L:a R:a"),
+  def("fx", "delay", "DELAY", "Retard", "IN CV", [log("t", "TIME", 0.0005, 2.7, 0.35, 0, "s"), lin("fb", "FDBK", 0, 1.1, 0.4), lin("mix", "MIX", 0, 1, 0.35), { ...lin("bpm", "FOR BPM", 0, 400, 0, 0.1), hide: true }], "WET:a MIX:a"),
+  def("fx", "jet", "JET", "Un seul coup part dans l’écho, à un endroit qui change", "IN TRIG BAR", [log("t", "TIME", 0.02, 2.7, 0.35, 0, "s"), lin("fb", "FDBK", 0, 0.9, 0.55), lin("lvl", "ECHO", 0, 1.5, 0.7), lin("n", "BARS", 1, 16, 4, 1), log("tone", "TONE", 300, 9000, 2400, 0, "Hz"), lin("tint", "TINT", 0, 1, 0), lin("dry", "DRY BP", 0, 1, 0), { ...lin("bpm", "FOR BPM", 0, 400, 0, 0.1), hide: true }], "OUT:a SEND:c"),
+  def("fx", "ping", "PING PONG", "Retard gauche-droite", "IN", [log("t", "TIME", 0.01, 2.7, 0.3, 0, "s"), lin("fb", "FDBK", 0, 0.98, 0.5), lin("mix", "MIX", 0, 1, 0.4), { ...lin("bpm", "FOR BPM", 0, 400, 0, 0.1), hide: true }], "L:a R:a"),
   def("fx", "taps", "4 TAPS", "Retard à quatre têtes", "IN", [log("t", "TIME", 0.004, 2.7, 0.6, 0, "s")], "1:a 2:a 3:a 4:a"),
   def("fx", "flang", "FLANGER", "Peigne qui balaie", "IN", [log("rate", "RATE", 0.02, 10, 0.2, 0, "Hz"), lin("depth", "DEPTH", 0, 1, 0.6), lin("fb", "FDBK", -1, 1, 0.6)], "OUT:a"),
   def("fx", "grano", "GRAINS LIVE", "Le son qui entre, relu en grains", "L R POS V/OCT DENS GEL TRIG", [lin("pos", "POS", 0, 1, 0.1), log("size", "SIZE", 0.01, 1.5, 0.15, 0, "s"), log("dens", "DENS", 0.5, 100, 14, 0, "Hz"), lin("shape", "SHAPE", 0, 1, 0.5), lin("spray", "SPRAY", 0, 1, 0.1), lin("semi", "½T", -24, 24, 0, 1), lin("jump", "JUMP", 0, 1, 0), lin("back", "REVERSE", 0, 1, 0), lin("fb", "FDBK", 0, 1, 0.2), lin("mix", "MIX", 0, 1, 0.5), lin("wide", "WIDTH", 0, 1, 0.7)], "L:a R:a"),
@@ -268,6 +269,10 @@ export const DEFS: ModuleDef[] = [
   img("isrc", "iramp", "RAMP", "Dégradé", "", "SHIFT", [lin("a", "ANGLE", -180, 180, 0, 1, "°")]),
   img("isrc", "iwave", "WAVE", "Dessine le signal reçu", "", "IN", [log("gain", "GAIN", 0.1, 8, 1), lin("fat", "THICK", 0, 1, 0.05)]),
   img("isrc", "iword", "WORDS", "Un mot, choisi par la tension", "", "WORD SIZE", [{ ...lin("at", "WORD", 0, WORDS.length - 1, 0, 1), names: WORDS }, { ...lin("face", "FACE", 0, FACES.length - 1, 0, 1), names: FACES }, lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
+  {
+    ...img("isrc", "iparo", "LYRICS", "Le texte dit par une voix, mot après mot ; POS vient du module ROBOT", "", "POS SIZE", [{ ...lin("lang", "LANG", 0, 1, 0, 1), names: ["Français", "English"] }, { ...lin("face", "FACE", 0, FACES.length - 1, 0, 1), names: FACES }, lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
+    text: "Bonjour, je suis Oleg Tintamarre",
+  },
   img("isrc", "isign", "SIGNS", "Un symbole ancien ou de lutte, choisi par la tension", "", "SIGN SIZE", [{ ...lin("at", "SIGN", 0, SIGNS.length - 1, 0, 1), names: SIGNS.map((x) => x[0]) }, lin("n", "TILE", 1, 6, 1, 1), lin("size", "SIZE", 0.1, 1, 0.5), lin("halo", "HALO", 0, 1, 0.3)]),
   img("isrc", "iactu", "ART", "Un tableau du domaine public, choisi par la tension (Wikimedia Commons)", "", "PHOTO ZOOM", [lin("at", "WORK", 1, ART_COUNT, 1, 1), log("zoom", "ZOOM", 1, 8, 1.2, 0, "×"), SPEED(0.3), lin("sharp", "SHARP", 0, 1, 0.2)]),
   img("isrc", "icolor", "COLOR", "Couleur unie", "", "HUE VAL", [lin("h", "HUE", 0, 1, 0.05), lin("s", "SAT", 0, 1, 0.8), lin("v", "VAL", 0, 1, 1)]),
