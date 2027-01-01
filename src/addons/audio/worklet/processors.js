@@ -2389,7 +2389,17 @@ const MODULAR = {
     const g = m.l;
     const buf = m.buf;
     // état : -1 repos, 0 consonne, 1 voyelle, 2 fin de phrase
-    const lead = (k) => Math.min((t.tail ? 0.3 : 0.16) * sr, T[k * 5 + 1] - T[k * 5]);
+    // ce qui mène à la voyelle : la fin de la voyelle d'avant (elle glisse déjà vers la suite), puis toutes les consonnes
+    const lead = (k) => {
+      const from = T[k * 5 + 1];
+      const old = k > 0 && !T[k * 5 - 1] ? Math.min(T[k * 5], T[k * 5 - 3]) - Math.min(0.06 * sr, 0.28 * (T[k * 5 - 3] - T[k * 5 - 4])) : T[k * 5];
+      return Math.min((t.tail ? (k > 0 && !T[k * 5 - 1] ? 0.4 : 0.22) : 0.16) * sr, from - old);
+    };
+    // les consonnes ne sautent jamais : en retard, elles passent plus vite
+    const hurry = (left) => {
+      const far = T[m.k * 5 + 1] - g[0];
+      m.haste = far > 0 ? clamp(far / Math.max(1, left), 1, 2.4) : 1;
+    };
     const next = () => {
       if (m.k < 0 || m.k + 1 >= N) {
         // la phrase la plus proche de START
@@ -2451,8 +2461,9 @@ const MODULAR = {
       if (g[8] >= 0 && g[8] < 2) {
         g[3] = 0;
         g[7] = 9;
-        // déjà sur la voyelle au moment du coup : la consonne est partie en avance
-        if (g[0] < T[m.k * 5 + 1] - 0.05 * sr) g[0] = T[m.k * 5 + 1] - 0.05 * sr;
+        // presque sur la voyelle au moment du coup : la consonne est partie en avance ; sinon elle se presse
+        hurry(Math.min(0.09 * sr, 0.35 * gap));
+        m.until = gap;
         g[4] = T[m.k * 5 + 4] ? gap * (room ? 1 : 0.86) : Math.max(gap * 0.4, gap - lead(next()));
       }
     }
@@ -2463,6 +2474,7 @@ const MODULAR = {
       } else {
         m.a = 1;
         start();
+        hurry(m.until - g[3]);
       }
     }
     if (g[8] >= 0 && --g[1] <= 0) {
@@ -2503,11 +2515,12 @@ const MODULAR = {
         // la voyelle avance vers les trois quarts de sa durée et y reste, en respirant un peu, le temps qu'il faut
         const u = Math.min(1, g[3] / Math.max(1, g[4]));
         const rest = from + (to - from) * (0.12 + 0.6 * u);
-        g[0] = Math.max(from, rest + (to - from) * 0.06 * Math.sin(g[3] / (0.07 * sr)));
+        // l'entrée se parcourt à sa vitesse : c'est elle qui dit la consonne
+        g[0] = Math.max(from, Math.min(g[0] + step, rest + (to - from) * 0.06 * Math.sin(g[3] / (0.07 * sr))));
         // HOLD bas : la note se raccourcit
         if (u > 0.25 + 0.8 * q[5]) g[1] = 1e9;
       } else {
-        g[0] += step;
+        g[0] += g[8] === 0 ? step * (m.haste || 1) : step;
         if (g[8] === 2 && g[0] > (t.tail ? Math.min(to + 0.45 * sr, m.k + 1 < N ? T[m.k * 5 + 5] : n) : to + 0.09 * sr)) g[8] = -1;
       }
       if (g[1] <= 0) g[1] += step;
