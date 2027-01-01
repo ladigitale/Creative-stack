@@ -27,6 +27,8 @@ export type ModularState = {
   photos: { title: string; by: string; license: string; url: string }[];
   /** Sons encore en route. */
   loading: number;
+  /** Fins entendues depuis le début de ce morceau (module RÉCIT) : 0 tant qu'il n'est pas fini. */
+  ends: number;
 };
 
 /** D'où vient un son : pour ranger les crédits. */
@@ -105,6 +107,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   private lastState = "";
   /** Sons envoyés au processeur, et ceux qui arrivent, par prise. */
   private photos: ModularState["photos"] = [];
+  private ends = 0;
   private bank = new Map<number, Take | null>();
   private said = new Map<string, string>();
   private asking: ReturnType<typeof setTimeout> | null = null;
@@ -265,6 +268,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       samples: [...this.bank].filter((x): x is [number, Take] => !!x[1]?.url).map(([key, { title, by, url }]) => ({ title, by, url, kind: soundKind(key) })),
       photos: this.photos,
       loading: [...this.bank.values()].filter((t) => t === null).length,
+      ends: this.ends,
     };
   }
 
@@ -514,7 +518,11 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       this.error = "le processeur audio s'est arrêté";
       this.publish();
     };
-    this.node.port.onmessage = (e: MessageEvent<{ ids: string[]; data: Float32Array; cv?: Float32Array; n?: number; ev?: Emitted[]; t?: number; sr?: number }>) => {
+    this.node.port.onmessage = (e: MessageEvent<{ ids: string[]; data: Float32Array; cv?: Float32Array; n?: number; ev?: Emitted[]; t?: number; sr?: number; end?: number }>) => {
+      if (e.data.end !== undefined) {
+        this.ends = e.data.end;
+        return this.publish();
+      }
       if (e.data.ev) return this.emitMidi(e.data.ev, e.data.t ?? 0, e.data.sr ?? 48000);
       const cv = e.data.cv;
       if (cv) {

@@ -1258,6 +1258,8 @@ const MOUTH = [
   [500, 1500, 2500, 150, 0, 0, 2000, 0, 0.055, 0.55, 0.4], // h
 ];
 
+/** Arrondi des volumes commandés : part du chemin faite à chaque échantillon. */
+const SOFT = 1 - Math.exp(-1 / (0.00045 * sampleRate));
 const MODULAR = {
   vco(m, i, q, o, sr) {
     const w = m.l || (m.l = new Wave(4));
@@ -1414,7 +1416,8 @@ const MODULAR = {
     }
     if (!g) m.e += (0 - m.e) * coef(m, 2, q[3] / 4, sr);
     else if (m.b) {
-      m.e += (1.25 - m.e) * coef(m, 0, q[0] / 1.6, sr);
+      // jamais moins de deux millisecondes et demie : plus court, l'oreille entend un clic
+      m.e += (1.25 - m.e) * coef(m, 0, Math.max(0.0025, q[0]) / 1.6, sr);
       if (m.e >= 1) {
         m.e = 1;
         m.b = 0;
@@ -1456,7 +1459,13 @@ const MODULAR = {
     o[0] = Math.min(1, m.e * 1.5);
   },
   vca(m, i, q, o) {
-    o[0] = i[0] * q[0] * (m.c & 2 ? clamp(i[1], 0, 2) : 1);
+    if (!(m.c & 2)) o[0] = i[0] * q[0];
+    else if (m.hop > 1) o[0] = i[0] * q[0] * clamp(i[1], 0, 2);
+    else {
+      m.d += (clamp(i[1], 0, 2) - m.d) * SOFT;
+      m.e += (m.d - m.e) * SOFT;
+      o[0] = i[0] * q[0] * m.e;
+    }
   },
   mix(m, i, q, o) {
     // sature en douceur quand on le pousse, comme un mélangeur à transistors
@@ -1788,7 +1797,7 @@ const MODULAR = {
     const y = (x * 4) % 2;
     o[3] = y < 0.5 || (y >= 1 + q[1] && y < 1.5 + q[1]) ? 1 : 0;
     // CV : le tempo suit la tension, un volt = deux fois plus vite
-    const bpm = q[0] * p2(m, 0, clamp(i[1], -2, 2));
+    const bpm = q[0] * p2(m, 0, clamp(i[1], -2, 2)) * (1 - m.io.tale.slow);
     m.io.bpm = bpm;
     m.io.beat8 = m.ph * 2;
     m.ph += bpm / 60 / sr;
@@ -1854,6 +1863,19 @@ const MODULAR = {
       m.b += (m.a - m.b) * m.ky[0];
       y = m.b;
     }
+    if (q[3] > 0 && q[0] > 0) {
+      // du grain : le son frémit, mord un peu d'un seul côté et laisse passer un souffle, jamais deux notes pareilles
+      const r = m.rub || (m.rub = new Float64Array(5)); // frémissement (deux pôles), suiveur, souffle, mordant de cette note
+      if (m.w > 0.9999 * l[4]) r[4] = 0.4 + 1.1 * Math.random();
+      const z = Math.random() * 2 - 1;
+      r[0] += (z - r[0]) * (290 / sr);
+      r[1] += (r[0] - r[1]) * (290 / sr);
+      const a = Math.abs(y);
+      r[2] += (a - r[2]) * ((a > r[2] ? 900 : 60) / sr);
+      r[3] += (z - r[3]) * 0.16;
+      const g = q[3] * (r[4] || 1);
+      y = y * (1 + 9 * g * r[1]) + g * 0.22 * (y * y - r[2] * r[2] * 0.5) + r[3] * r[2] * g * 0.17;
+    }
     o[0] = y * l[1] * (1 + 0.45 * q[0]);
     o[1] = l[0];
   },
@@ -1889,13 +1911,14 @@ const MODULAR = {
     const ty = Math.round(q[2]);
     const low = Math.round(q[3]);
     const key = root + 64 + 256 * (sc + 32 * (ty + 16 * (low + 24)));
-    if (m.a === i[0] && m.b === key && m.l) return;
-    m.a = i[0];
+    const home = m.io.tale.last ? 0 : i[0];
+    if (m.a === home && m.b === key && m.l) return;
+    m.a = home;
     m.b = key;
     const S = SCALES[sc] || SCALES[0];
     const n = S.length;
     const at = (k) => S[wrap(k, n)] + 12 * Math.floor(k / n);
-    const x = i[0] * 12;
+    const x = home * 12;
     let d = m.l ? m.l.d : 0;
     let bd = Math.abs(at(d) - x) - 0.2;
     for (let k = Math.floor(x / 12) * n - 1; k <= (Math.floor(x / 12) + 1) * n; k++) {
@@ -1970,7 +1993,21 @@ const MODULAR = {
         s = s & b ? (thin ? all : s ^ b) : s | b;
       }
     }
-    if (q[11] > 0 && m.c & 12) s = detour(m, i, q, o, s, at);
+    const T = m.io.tale;
+    if (q[11] > 0 && m.c & 12) {
+      const d = detour(m, i, q, o, s, at);
+      // pas de surprise pendant la montée, le sommet et la fin : ils en sont une
+      if (T.rise > 0 || T.peak || T.last) o[4] = o[5] = 0;
+      else s = d;
+    }
+    if (T.rise > 0 || T.peak || T.last) {
+      let all = 0;
+      for (let k = 0; k < n; k++) all |= Math.round(q[k]);
+      if (T.last) s = all & 7;
+      else if (T.peak) s = all;
+      else if (T.kind === 0 && all & 6) s = all & 6;
+      else if (T.kind === 2 && all & 8) s = T.rise < 0.5 ? all & 9 : all & 8;
+    }
     for (let k = 0; k < 4; k++) o[k] = (s >> k) & 1;
   },
   turing(m, i, q, o) {
@@ -2778,6 +2815,110 @@ const MODULAR = {
     o[3] = g[6] === 2 ? i[2] + 1 : i[3 + g[6]];
     o[4] = m.gap;
   },
+  story(m, i, q, o, sr) {
+    // le récit du morceau : une montée, un sommet, une fin. Il parle aux autres par `io.tale` (niveau, accords, voix, tempo)
+    const T = m.io.tale;
+    if (!m.l) {
+      // pas dans la mesure, mesure, pas par mesure, depuis le dernier pas, durée d'un pas, corps du roulement, éclat, sous-grave (force, phase), claque, filtres du souffle (deux), attente du coup suivant
+      m.l = new Float64Array(16);
+      m.l[0] = m.l[1] = -1;
+      m.l[2] = 16;
+      m.l[4] = sr / 8;
+      m.b = 0;
+      T.on = true;
+    }
+    const g = m.l;
+    const kind = clamp(Math.round(q[0]), 0, 3);
+    const per = Math.max(1, Math.round(q[2]));
+    const total = Math.max(2, Math.round(q[1])) * per;
+    const peak = clamp(Math.round(q[3]), 1, Math.round(q[1]) - 1) * per;
+    const climb = Math.min(per, kind === 1 ? 4 : 8);
+    g[3]++;
+    if (up(m, 1, i[1])) {
+      if (g[0] >= 5) g[2] = g[0] + 1;
+      g[0] = -1;
+      g[1]++;
+      if (g[1] === peak) {
+        // l'arrivée
+        g[6] = [1, 0.9, 0.55, 0.3][kind];
+        g[7] = [1, 0.35, 0.5, 0][kind];
+      }
+      if (g[1] === total && q[4] > 0.5) {
+        g[6] = [0.9, 0.7, 0.4, 0.25][kind];
+        g[7] = [0.9, 0.3, 0.4, 0][kind];
+        T.last = 1;
+      }
+      if (g[1] === total + 2 && q[4] > 0.5) T.end = 1;
+      if (g[1] === total + 4 && q[4] > 0.5) T.again = 1;
+      if (g[1] >= total && q[4] <= 0.5) g[1] = 0;
+    }
+    if (up(m, 0, i[0])) {
+      if (g[3] > 0.01 * sr && g[3] < sr) g[4] = g[3];
+      g[3] = 0;
+      g[0]++;
+    }
+    const bar = Math.max(0, g[1]) + clamp((g[0] + Math.min(1, g[3] / g[4])) / g[2], 0, 1);
+    const last = g[1] >= total && q[4] > 0.5;
+    const top = !last && g[1] >= peak && g[1] < peak + per;
+    const r = !last && bar < peak && bar >= peak - climb ? (bar - peak + climb) / climb : 0;
+    o[1] = r;
+    o[2] = top ? 1 : 0;
+    o[3] = last ? 1 : 0;
+    T.rise = r;
+    T.kind = kind;
+    T.peak = o[2];
+    // niveau : on garde de la réserve, le sommet la prend
+    const left = (peak - bar) * g[2];
+    const hole = r > 0 && ((kind === 0 && left < g[2] / 4) || (kind === 2 && left < g[2] / 2));
+    const rest = g[1] < peak ? 0.84 : 0.9;
+    T.level = last ? (bar - total < 1 ? 1 : 0.5 + 0.5 * Math.cos(Math.PI * clamp(bar - total - 1, 0, 1))) : hole ? 0 : top ? 1 : r > 0 ? (kind === 0 ? rest * (1 - 0.1 * r) : rest - 0.1 + 0.2 * r) : rest;
+    // le grave s'en va pendant la montée électronique, et revient d'un coup
+    T.cut = kind === 0 && r > 0 ? 20 * Math.pow(26, r) : 20;
+    const close = total - bar;
+    T.slow = q[4] > 0.5 && !last && close < 2 ? [0, 0.16, 0, 0.3][kind] * (1 - close / 2) ** 1.5 : last ? [0, 0.16, 0, 0.3][kind] : 0;
+    // ce que le récit fait entendre lui-même
+    let y = 0;
+    const noise = Math.random() * 2 - 1;
+    if (r > 0 && !hole) {
+      if (kind === 0 || kind === 3) {
+        // un souffle qui s'ouvre
+        const f = kind === 0 ? 350 * Math.pow(16, r) : 700 * Math.pow(6, r);
+        const c = Math.min(0.9, (TAU * f) / sr);
+        g[10] += c * g[11];
+        const h = noise - g[10] - 0.7 * g[11];
+        g[11] += c * h;
+        y += g[11] * r * r * (kind === 0 ? 0.13 : 0.07);
+      }
+      if (kind < 2 && (kind === 0 || r > 0.5)) {
+        // le roulement se resserre : croches, doubles, triples
+        const every = kind === 0 ? (r < 0.5 ? 2 : r < 0.8 ? 1 : 0.5) : r < 0.8 ? 1 : 0.5;
+        if (--g[12] <= 0) {
+          g[12] = every * g[4] * (1 + 0.03 * (Math.random() - 0.5));
+          g[5] = (kind === 0 ? 0.25 + 0.75 * r : r * r) * (0.75 + 0.35 * Math.random());
+          g[13] = 1;
+        }
+      } else g[12] = 0;
+    }
+    if (g[5] > 1e-4) {
+      g[9] += (TAU * (kind === 0 ? 185 : 128) * (1 + 0.5 * g[13])) / sr;
+      g[13] *= 1 - 60 / sr;
+      g[14] += (noise - g[14]) * 0.35;
+      y += g[5] * (Math.sin(g[9]) * (kind === 0 ? 0.1 : 0.2) + g[14] * (kind === 0 ? 0.16 : 0.08));
+      g[5] *= 1 - (kind === 0 ? 26 : 17) / sr;
+    }
+    if (g[6] > 1e-4) {
+      // la cymbale : du bruit sans grave, longue
+      g[15] += (noise - g[15]) * 0.42;
+      y += (noise - g[15]) * g[6] * 0.085;
+      g[6] *= 1 - (kind === 3 ? 1.1 : 1.9) / sr;
+    }
+    if (g[7] > 1e-4) {
+      g[8] += (TAU * (36 + 58 * g[7] ** 3)) / sr;
+      y += Math.sin(g[8]) * g[7] * 0.34;
+      g[7] *= 1 - 2.6 / sr;
+    }
+    o[0] = y;
+  },
   score(m, i, q, o, sr) {
     if (!m.l) {
       // 0 pas, 1 mesure, 2 depuis le dernier pas, 3 durée d'un pas, 4 pas par mesure, 5-8 reste des notes (chant, réponse, accords, basse)
@@ -2861,6 +3002,21 @@ const MODULAR = {
       g[0]++;
       const at = g[0];
       const W = m.sheet;
+      const tale = m.io.tale;
+      if (tale.last) {
+        // la fin : tout le monde tient la tonique
+        if (at === 0 && !m.over) {
+          m.over = 1;
+          const p = Number.isNaN(g[9]) ? q[4] : g[9];
+          const t = root + 12 * Math.round((p - root) / 12);
+          O[1] = t / 12;
+          O[3] = (settle(t - 5, -1) || t) / 12;
+          O[6] = i[5];
+          g[5] = g[6] = g[7] = g[8] = 2 * g[4] * g[3];
+          m.edge = m.edge2 = m.edge3 = m.edge4 = 1;
+        }
+        g[12] = 0.3;
+      }
       const early = g[1] < Math.round(q[6]);
       const n = wrap(g[1] - Math.round(q[6]), 8);
       const B = W.bars[n];
@@ -2869,8 +3025,8 @@ const MODULAR = {
         while (k + z < x.length && x[k + z] === "-") z++;
         return z;
       };
-      const c = early ? "." : B.rhythm[at];
-      const center = q[4];
+      const c = early || tale.last ? "." : B.rhythm[at];
+      const center = q[4] + (tale.peak ? 4 : 0);
       if (c === "X" || c === "x") {
         const k = g[10]++;
         const len = hold(B.rhythm, at);
@@ -2909,7 +3065,7 @@ const MODULAR = {
         m.io.step = g[3] / sr;
         m.edge = 1;
       }
-      if (!early && W.replies[n][at]) {
+      if (!early && !tale.last && W.replies[n][at]) {
         const k = g[13]++;
         const head = W.bars[0].steps;
         let p = Number.isNaN(m.ans) || k === 0 || m.ans === undefined ? settle(center - 7, 0) : settle(walk(m.ans, head[k] || (k & 1 ? 1 : -1)), head[k] || 1);
@@ -2918,19 +3074,19 @@ const MODULAR = {
         O[3] = p / 12;
         g[6] = 1.6 * g[3];
         m.edge2 = 1;
-      } else if (!early && W.third && (n === 4 || n === 6) && (c === "X" || (c === "x" && at % 4 === 0))) {
+      } else if (!early && !tale.last && (tale.peak || (W.third && (n === 4 || n === 6))) && (c === "X" || (c === "x" && at % 4 === 0))) {
         // au sommet, la deuxième voix double à la tierce ou à la sixte, sur les appuis
         O[3] = settle(g[9] - 4, -1) / 12;
         if (O[3] * 12 > g[9] - 2.5) O[3] = settle(g[9] - 7, -1) / 12;
         g[6] = (hold(B.rhythm, at) - 0.2) * g[3];
         m.edge2 = 1;
       }
-      const v = early ? (at ? "." : "X") : W.comp[at];
-      if (v === "X" || v === "x" || (!early && n === 7 && at === g[4] - 2)) {
+      const v = tale.last ? "." : early ? (at ? "." : "X") : W.comp[at];
+      if (v === "X" || v === "x" || (!early && !tale.last && n === 7 && at === g[4] - 2)) {
         g[7] = (early ? g[4] - 1 : v === "." || v === "-" ? 1.5 : hold(W.comp, at) - 0.25) * g[3];
         m.edge3 = 1;
       }
-      const w = early && W.bass[at] !== "r" ? "." : W.bass[at];
+      const w = tale.last || (early && W.bass[at] !== "r") ? "." : W.bass[at];
       if (w !== "." && w !== "-") {
         const r = Math.round(i[5] * 12);
         const fifth = walk(r + 7, 0);
@@ -2940,10 +3096,10 @@ const MODULAR = {
         if (w !== "r" && c === "X" && at % 4) low = 0;
       }
       // l'énergie monte jusqu'au contraste, puis retombe
-      g[12] = early ? 0.15 + 0.35 * clamp((g[1] + at / g[4]) / q[6], 0, 1) : [0.4, 0.46, 0.55, 0.6, 0.78, 1, 0.8, 0.45][n];
+      if (!tale.last) g[12] = tale.peak ? 1.15 : early ? 0.15 + 0.35 * clamp((g[1] + at / g[4]) / q[6], 0, 1) : [0.4, 0.46, 0.55, 0.6, 0.78, 1, 0.8, 0.45][n];
     }
     // la basse frappe avec la grosse caisse, sauf quand celle-ci marque tous les temps
-    if (kick && !low && m.sheet && m.sheet.stomp && g[15] < 4 && g[14] < 4) {
+    if (kick && !low && !m.io.tale.last && m.sheet && m.sheet.stomp && g[15] < 4 && g[14] < 4) {
       O[6] = i[5];
       low = 1.7;
     }
@@ -4068,7 +4224,7 @@ const SAMPLED = { sh: 1, asr: 1, img: 255 };
 /** Modules sans mémoire longue : au repos tant que rien d'audible ne les écoute. */
 const DROWSY = new Set("vco saws sub op harm noise ring mix vca lpg xfade vcf ladder acid sallen pole vowel fold tfold wrap cheby curve sat diode clip rect rate bits xmod dcb".split(" "));
 /** Mêmes entrées, même sortie : rien à refaire tant que rien ne bouge. */
-const STEADY = new Set("dc att ofs inv sum mix vca xfade curve rect logic not comp chord form".split(" "));
+const STEADY = new Set("dc att ofs inv sum mix vca xfade curve rect logic not comp".split(" "));
 /** Commande de tempo : lue avec un bloc de retard, sinon l'horloge et tout ce qu'elle entraîne formeraient une seule boucle. */
 const late = (m, k) => m.t === "clock" && k === 1;
 const NOCUT = new Set();
@@ -4090,8 +4246,18 @@ const WHOLE = {
     const g = q[0];
     const i = m.so[0] * BLOCK;
     const j = m.so[1] * BLOCK;
-    if (m.c & 2) for (let s = 0; s < BLOCK; s++) y[s] = a[i + s] * g * clamp(b[j + s], 0, 2);
-    else for (let s = 0; s < BLOCK; s++) y[s] = a[i + s] * g;
+    if (m.c & 2) {
+      // le volume ne saute jamais : deux pôles d'un tiers de milliseconde arrondissent l'attaque et la coupure, sans clic
+      let d = m.d;
+      let e = m.e;
+      for (let s = 0; s < BLOCK; s++) {
+        d += (clamp(b[j + s], 0, 2) - d) * SOFT;
+        e += (d - e) * SOFT;
+        y[s] = a[i + s] * g * e;
+      }
+      m.d = Math.abs(d) < 1e-9 ? 0 : d;
+      m.e = Math.abs(e) < 1e-9 ? 0 : e;
+    } else for (let s = 0; s < BLOCK; s++) y[s] = a[i + s] * g;
   },
   mix(m, x, q, y) {
     y.fill(0, 0, BLOCK);
@@ -4273,6 +4439,9 @@ function newModule(id, t, io) {
   return m;
 }
 
+/** Ce que le récit (module `story`) dit à tout le circuit. */
+const newTale = () => ({ on: false, rise: 0, kind: 0, peak: 0, last: 0, level: 1, cut: 20, slow: 0, end: 0, again: 0 });
+
 class CsModular extends AudioWorkletProcessor {
   constructor(options) {
     super();
@@ -4295,8 +4464,11 @@ class CsModular extends AudioWorkletProcessor {
     this.life = "";
     this.beats = 0;
     this.lit = 0;
+    this.ends = 0;
+    this.vol = 1;
+    this.now = null;
     this.arc = 0;
-    this.io = { bank: new Map(), in: null, out: [], link: { on: false, seen: false, run: false, starts: 0, beat: 0, at: 0, bpm: 120, ph: 0, step: 0 } };
+    this.io = { tale: newTale(), bank: new Map(), in: null, out: [], link: { on: false, seen: false, run: false, starts: 0, beat: 0, at: 0, bpm: 120, ph: 0, step: 0 } };
     this.port.onmessage = (e) => this.receive(e.data);
     const first = options && options.processorOptions && options.processorOptions.graph;
     if (first) this.receive(first);
@@ -4343,7 +4515,7 @@ class CsModular extends AudioWorkletProcessor {
   stage(d) {
     this.queue = [];
     // nouvelle prise : rien de l'ancien circuit ne survit, ni échos ni compteurs
-    const anew = this.mods.length > 0 && (d.take || "") !== this.take;
+    const anew = this.mods.length > 0 && (d.again || (d.take || "") !== this.take);
     const todo = d.mods.filter((s) => {
       const old = this.byId.get(s.id);
       return MODULAR[s.t] && (anew || !(old && old.t === s.t));
@@ -4390,7 +4562,13 @@ class CsModular extends AudioWorkletProcessor {
   }
 
   graph(d, made) {
-    const anew = (d.take || "") !== this.take;
+    const anew = d.again || (d.take || "") !== this.take;
+    this.now = d;
+    if (anew || !d.mods.some((s) => s.t === "story")) {
+      this.io.tale = newTale();
+      this.vol = this.low = 0;
+    }
+    if (anew && !d.again) this.port.postMessage({ ids: [], end: 0 });
     this.take = d.take || "";
     this.life = d.life || "";
     if (anew) this.beats = this.lit = 0;
@@ -4701,6 +4879,9 @@ class CsModular extends AudioWorkletProcessor {
       return this.alive;
     }
     const outs = mods.filter((m) => m.t === "out");
+    const T = this.io.tale;
+    const M = this.hush || (this.hush = new Float64Array(4));
+    if (!(this.vol >= 0)) this.vol = 1;
     const fade = 1 / (sampleRate * 0.003);
     for (let base = 0; base < n; base += BLOCK) {
       for (let j = 0; j < mods.length; j++) if (mods[j].turning) this.smooth(mods[j]);
@@ -4724,6 +4905,21 @@ class CsModular extends AudioWorkletProcessor {
           l += outs[j].y[s];
           r += outs[j].y[BLOCK + s];
         }
+        if (T.on) {
+          // montée, sommet, fin : le niveau et le grave de l'ensemble
+          this.vol += (T.level - this.vol) * (T.level < this.vol ? 400 : 1200) / sampleRate;
+          const c = (TAU * T.cut) / sampleRate;
+          M[0] += (l - M[0]) * c;
+          M[1] += (r - M[1]) * c;
+          M[2] += (l - M[0] - M[2]) * c;
+          M[3] += (r - M[1] - M[3]) * c;
+          // sous 25 Hz de coupure, le grave passe entier
+          const w = clamp((T.cut - 20) / 20, 0, 1);
+          l -= w * (M[0] + M[2]);
+          r -= w * (M[1] + M[3]);
+          l *= this.vol;
+          r *= this.vol;
+        }
         L[base + s] = l * g;
         if (R !== L) R[base + s] = r * g;
       }
@@ -4741,6 +4937,15 @@ class CsModular extends AudioWorkletProcessor {
     if (this.io.out && this.io.out.length) {
       this.port.postMessage({ ids: [], ev: this.io.out, t: currentTime, sr: sampleRate });
       this.io.out = [];
+    }
+    if (T.end === 1) {
+      T.end = 2;
+      this.port.postMessage({ ids: [], end: ++this.ends });
+    }
+    if (T.again === 1 && !this.next) {
+      // personne n'a changé de morceau : il recommence, compteurs à zéro, avec les réglages du moment
+      T.again = 2;
+      this.stage({ ...this.now, again: true, mods: this.now.mods.map((s) => ({ ...s, p: [...(this.byId.get(s.id)?.p.slice(0, s.p.length) ?? s.p)] })) });
     }
     if (++this.tick % 5 === 0) this.sendCv();
     if (this.tick >= 15) {

@@ -1,7 +1,6 @@
 /**
- * Tableaux du module ART : des œuvres du domaine public, une vingtaine par jour tirée d'une liste choisie (paysages,
- * scènes, abstractions ; ni portraits ni scènes de mort). L'image vient de l'article de Wikipédia sur l'œuvre, donc de
- * Wikimedia Commons ; auteur et licence sont gardés.
+ * Tableaux du module ART : des œuvres du domaine public, une vingtaine par jour tirée d'une liste choisie (d'abord
+ * des œuvres de femmes et de l'art engagé ; ni portraits ni scènes de mort). Les images viennent de Wikimedia Commons ; auteur et licence sont gardés.
  */
 export type Photo = { title: string; by: string; license: string; url: string; src: string };
 export type Frame = Photo & { image: ImageData };
@@ -13,7 +12,90 @@ const DAY = 864e5;
 /** Largeur demandée, une de celles que Wikimedia garde prêtes. */
 const WIDTH = 960;
 
-/** Articles de Wikipédia sur les œuvres. */
+/** D'abord : œuvres de femmes et art engagé. « File: » nomme une image de Commons, sinon l'article de Wikipédia sur l'œuvre. */
+export const FIRST: readonly string[] = [
+  "File:Hilma af Klint 1907 - The key to the work up to this point.jpg",
+  "File:Hilma af Klint - 1920 - Buddha's Standpoint in the Earthly Life - No 3a.jpg",
+  "File:Tree of Knowledge No. 1, Hilma af Klint, 1913-1915, Glenstone 2023.jpg",
+  "File:10 hilma af klint, no 98 group III, 1916.jpg",
+  "File:Painterly Architectonic (Lyubov Popova, 1917).jpg",
+  "File:Lyubov Popova, Space-Force Construction (1921).jpg",
+  "File:Lyubov Popova, Composition, 1921.jpg",
+  "File:'Architectonic Painting' by Lyubov Popova, 1917, LACMA.JPG",
+  "File:Factory and Bridge (Rozanova, 1913).jpg",
+  "File:Flight of Airplane (Rozanova, 1916).jpg",
+  "File:Fire in the city (Rozanova, 1914).jpeg",
+  "File:Cityscape (Rozanova, 1914).jpg",
+  "File:Suprematism (Rozanova, 1916).jpg",
+  "File:Marianne von Werefkin - Rote Stadt 1909.jpg",
+  "File:Marianne von Werefkin Polizeiposten Wilna 1914.jpg",
+  "File:Marianne von Werefkin, Herbst (Schule), 1907.jpg",
+  "File:Marianne von Werefkin - In die Nacht hinein (ca.1911).jpg",
+  "File:Marianne von Werefkin - Phantastische Nacht (1917).jpg",
+  "File:Marianne von Werefkin - The Storm.jpg",
+  "File:Sophie Taeuber-Arp Vertical-Horizontal Composition 1916.jpg",
+  "File:Sophie Taeuber-Arp, Composition désaxée à lignes blanches.jpg",
+  "File:Alexandra Exter - Carnival in Venice.jpg",
+  "File:Dynamics of color by Alexandra Exter (1882-1949).jpg",
+  "File:Käthe Kollwitz (German, 1867-1945) - Beim Dengeln, Part 3 of the series \"Peasants' War\" (Beim Dengeln, Blatt 3 aus dem Zyklus \"Bauernkrieg\"), - 2014.348 - Cleveland Museum of Art.jpg",
+  "File:Etching No 5 of \"War of Farmers\" by Käthe Kollwitz.jpg",
+  "File:Passion Leidenschaft-Kollwitz-Aufruhr DSC7510.jpg",
+  "File:Käthe Kollwitz (1867-1945), Plakat »Nie wieder Krieg«, 1924.jpg",
+  "File:\"Die Mütter\" - Käthe Kollwitz ; Felsing (printer). LCCN2009630850.jpg",
+  "File:The Storm Spirits, by Evelyn De Morgan.jpg",
+  "File:Evelyn de Morgan - The Captives.jpg",
+  "File:Evelyn de Morgan - Port After Stormy Seas.jpg",
+  "File:Anna Ancher - Harvesters - Google Art Project.jpg",
+  "File:Anna Ancher - Sunlight in the blue room - Google Art Project.jpg",
+  "File:Harriet Backer - Blue Interior - Google Art Project.jpg",
+  "File:Harriet Backer-Ved lampelys.jpg",
+  "File:Helene Schjerfbeck - Clothes Drying.jpg",
+  "File:Helene Schjerfbeck - Shadow on the Wall II (Green Bench) - A-2002-454 - Finnish National Gallery.jpg",
+  "File:Amrita Sher-Gil Elephants Bathing in a Green Pool 1938 Saraya.jpg",
+  "File:Amrita Sher-Gil painting South Indian Villagers Going to Market 1937 Simla.jpg",
+  "File:Amrita Sher-Gil Village Scene 1938 Simla.jpg",
+  "File:Amrita Sher-Gil Hill Scene 1938 Simla.jpg",
+  "File:Suzanne Valadon Le Sacré-Cœur de Montmartre 1917.jpg",
+  "File:Yoshiwara Kōshisaki no zu by Katsushika Ōi.jpg",
+  "File:Mary Cassatt - The Boating Party - Google Art Project.jpg",
+  "File:Mary Cassatt - Summertime - 1894.jpg",
+  "File:Cassatt - In the Omnibus, 41.805.jpg",
+  "File:Berthe Morisot The Harbor at Lorient.jpg",
+  "File:Berthe Morisot - Jour d'été, 1879.jpg",
+  "File:Berthe Morisot - Woman in a Garden - 1999.363 - Art Institute of Chicago.jpg",
+  "File:Emily Carr (1939) Odds and Ends.jpg",
+  "File:Stumps and Sky - Emily Carr.jpg",
+  "File:Emily Carr Indian Church.jpg",
+  "File:Anna Atkins, Ferns. Specimen of Cyanotype, 1840s, NGA 136477.jpg",
+  "File:Anna Atkins - Pteris aquilina - Google Art Project.jpg",
+  "File:Anna Atkins Cystoseira granulata.jpg",
+  "File:Modersohn-Becker - Mond über Landschaft.jpeg",
+  "File:Modersohn-Becker - Graue Landschaft mit Moorkanal.jpeg",
+  "File:Paula Modersohn-Becker Landschaft mit drei Birkenstämmen 1901.jpg",
+  "File:Maria Sibylla Merian Banana Flower and Fruit, from Metamorphosis insectorum Surinamensium 1705.jpg",
+  "File:Maria Sibylla Merian-Metamorphosis-Uni bib Utrecht MAG AB 352 Rariora 19.jpg",
+  "File:Rosa Bonheur - Ploughing in Nevers - Google Art Project.jpg",
+  "File:Rosa Bonheur, The Horse Fair, 1852–55.jpg",
+  "File:Marianne North (1830-1890) - View in a Redwood Forest, California - MN204 - Marianne North Gallery, Royal Botanic Gardens, Kew.jpg",
+  "File:Marianne North (1830-1890) - View on the Kowie River with Trumpet Flower in Front - MN439 - Marianne North Gallery, Royal Botanic Gardens, Kew.jpg",
+  "File:Rachel Ruysch Flowers on a Tree Trunk.jpg",
+  "File:Harriet Powers - Pictorial quilt - Google Art Project.jpg",
+  "File:PowersBibleQuilt 1886.jpg",
+  "File:Votes for Women poster (9555971897).jpg",
+  "File:Votes for Women, Equality is the Sacred Law of Humanity (14995172029).jpg",
+  "File:Votes for Women A Success. Imitation is the Sincerest Flattery!! (9558719010).jpg",
+  "File:Votes for Women a Success NAWSA 1912 hand-colored map.jpg",
+  "File:What breaks up the home? What will save the home? Votes for Women (circa 1917).jpg",
+  "File:1905 - Almanach - de la - Révolution - impression photomécanique - Steinlen - btv1b53188744t.jpg",
+  "File:Walter-crane-1889-solidiarty-of-labour.jpg",
+  "File:Walter Crane - A Garland for May Day 1895, original relief print.jpg",
+  "File:Maximilien LUCE, Fonderie à Charleroi, la coulée, 1896, musée de l'hôtel-Dieu, inv. 98.04.06.JPG",
+  "File:Maximilien Luce. 1858-1941. Hauts Fourneaux à Charleroi. Blast Furnaces in Charleroi. 1896. Musée des Beaux Arts de Charleroi.jpg",
+  "File:Klinom Krasnim by El Lisitskiy (1920).jpg",
+  "Liberty Leading the People", "The Fourth Estate (painting)", "The Gleaners", "The Stone Breakers", "The Third-Class Carriage", "Barge Haulers on the Volga",
+];
+
+/** Ensuite, une œuvre sur six : articles de Wikipédia. */
 export const WORKS: readonly string[] = [
   "The Great Wave off Kanagawa", "Fine Wind, Clear Morning", "Sudden Shower over Shin-Ōhashi Bridge and Atake", "Plum Park in Kameido",
   "Along the River During the Qingming Festival", "The Garden of Earthly Delights", "The Hunters in the Snow", "The Tower of Babel (Bruegel)",
@@ -22,30 +104,32 @@ export const WORKS: readonly string[] = [
   "Primavera (Botticelli)", "View of Toledo", "View of Delft", "Wanderer Above the Sea of Fog",
   "The Monk by the Sea", "The Sea of Ice", "Moonrise by the Sea", "The Fighting Temeraire",
   "Rain, Steam and Speed – The Great Western Railway", "Snow Storm: Steam-Boat off a Harbour's Mouth", "The Oxbow", "The Heart of the Andes",
-  "Niagara (Frederic Edwin Church)", "Aurora Borealis (painting)", "Liberty Leading the People", "The Fourth Estate (painting)",
-  "The Gleaners", "Nocturne in Black and Gold – The Falling Rocket", "Impression, Sunrise", "Paris Street; Rainy Day",
-  "Bal du moulin de la Galette", "A Sunday Afternoon on the Island of La Grande Jatte", "The Circus (Seurat)", "The Starry Night",
-  "Starry Night Over the Rhône", "Wheatfield with Crows", "Café Terrace at Night", "Island of the Dead (paintings)",
-  "Tiger in a Tropical Storm", "The Sleeping Gypsy", "The Dream (Rousseau)", "The Snake Charmer (Rousseau)",
-  "The Kiss (Klimt)", "Fate of the Animals", "Composition VII", "The Blue Rider (Kandinsky)",
-  "Twittering Machine", "The Ninth Wave", "The City Rises", "Dynamism of a Dog on a Leash",
-  "The Lady and the Unicorn", "The Unicorn Tapestries", "Vision After the Sermon", "Where Do We Come From? What Are We? Where Are We Going?",
-  "The Lady of Shalott", "Bacchus and Ariadne", "Arearea",
+  "Niagara (Frederic Edwin Church)", "Aurora Borealis (painting)", "Nocturne in Black and Gold – The Falling Rocket", "Impression, Sunrise",
+  "Paris Street; Rainy Day", "Bal du moulin de la Galette", "A Sunday Afternoon on the Island of La Grande Jatte", "The Circus (Seurat)",
+  "The Starry Night", "Starry Night Over the Rhône", "Wheatfield with Crows", "Café Terrace at Night",
+  "Island of the Dead (paintings)", "Tiger in a Tropical Storm", "The Sleeping Gypsy", "The Dream (Rousseau)",
+  "The Snake Charmer (Rousseau)", "The Kiss (Klimt)", "Fate of the Animals", "Composition VII",
+  "The Blue Rider (Kandinsky)", "Twittering Machine", "The Ninth Wave", "The City Rises",
+  "Dynamism of a Dog on a Leash", "The Lady and the Unicorn", "The Unicorn Tapestries", "Vision After the Sermon",
+  "Where Do We Come From? What Are We? Where Are We Going?", "The Lady of Shalott", "Bacchus and Ariadne", "Arearea",
 ];
 
 type Info = { width?: number; height?: number; mime?: string; thumburl?: string; descriptionurl?: string; extmetadata?: Record<string, { value: string }> };
 type Page = { title: string; pageimage?: string; imagerepository?: string; imageinfo?: Info[] };
 
-/** Les œuvres d'un jour : la liste battue autrement chaque jour, avec de la réserve pour celles qui manqueraient. */
+/** Les œuvres d'un jour, battues autrement chaque jour : cinq de la première liste pour une de la seconde, avec de la réserve. */
 export function worksOf(day: number, count = 44): string[] {
-  const all = [...WORKS];
   let seed = (day * 7919 + 17) % 2147483647 || 1;
-  for (let i = all.length - 1; i > 0; i--) {
-    seed = (seed * 48271) % 2147483647;
-    const j = seed % (i + 1);
-    [all[i], all[j]] = [all[j], all[i]];
-  }
-  return all.slice(0, count);
+  const [first, then] = [FIRST, WORKS].map((list) => {
+    const all = [...list];
+    for (let i = all.length - 1; i > 0; i--) {
+      seed = (seed * 48271) % 2147483647;
+      const j = seed % (i + 1);
+      [all[i], all[j]] = [all[j], all[i]];
+    }
+    return all;
+  });
+  return Array.from({ length: count }, (_, i) => (i % 6 === 5 ? then : first).shift()!);
 }
 
 const plain = (s: string | undefined) => (s ?? "").replace(/<[^>]*>/g, "").replace(/&amp;/g, "&").replace(/&[#\w]+;/g, " ").replace(/\s+/g, " ").trim();
@@ -73,7 +157,7 @@ async function ask(params: Record<string, string>): Promise<Page[]> {
   return ((await r.json()) as { query?: { pages?: Page[] } }).query?.pages ?? [];
 }
 
-const KEY = "oleg-art-1";
+const KEY = "oleg-art-2";
 let list: { at: number; photos: Promise<Photo[]> } | null = null;
 
 /** Tableaux du jour : redemandés une fois par jour, gardés dans le navigateur entre deux visites. */
@@ -106,10 +190,13 @@ export function artPhotos(now = Date.now()): Promise<Photo[]> {
 
 async function fresh(now: number): Promise<Photo[]> {
   const works = worksOf(Math.floor(now / DAY));
-  const pages = await ask({ titles: works.join("|"), redirects: "1", prop: "pageimages", piprop: "name", pilicense: "free", pilimit: "50" });
+  const file = (t: string) => t.startsWith("File:");
+  const pages = await ask({ titles: works.filter((t) => !file(t)).join("|"), redirects: "1", prop: "pageimages", piprop: "name", pilicense: "free", pilimit: "50" });
+  const image = new Map(pages.map((p) => [p.title, p.pageimage]));
   // l'ordre du jour, et non celui de la réponse
-  const at = (t: string) => (works.indexOf(t) + 1 || 99);
-  const names = [...pages].sort((a, b) => at(a.title) - at(b.title)).flatMap((p) => (p.pageimage ? [p.pageimage] : []));
+  const names = works.flatMap((t) => (file(t) ? t.slice(5) : (image.get(t) ?? [])));
+  // articles renommés depuis : en réserve
+  names.push(...pages.flatMap((p) => (p.pageimage && !works.includes(p.title) ? p.pageimage : [])));
   if (!names.length) return [];
   return photosOf(await ask({ titles: names.map((n) => `File:${n}`).join("|"), prop: "imageinfo", iiprop: "url|size|mime|extmetadata", iiurlwidth: String(WIDTH), iiextmetadatafilter: "Artist|LicenseShortName|ObjectName" }), names).slice(0, ART_COUNT);
 }
