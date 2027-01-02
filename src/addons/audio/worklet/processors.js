@@ -1433,6 +1433,196 @@ const MOUTH = [
   [500, 1500, 2500, 150, 0, 0, 2000, 0, 0.055, 0.55, 0.4], // h
 ];
 
+/** Le robot : une bouche calculée dit le texte. */
+function bot(m, i, q, o, sr) {
+  // une bouche calculée : un bourdon passe dans cinq résonances (la voyelle), un souffle dans une sixième (les consonnes)
+  let s = m.text;
+  if (!m.l) {
+    // 0-4 résonances (Hz), 5-9 largeurs, 10 voix, 11 souffle, 12 sifflante, 13 sa hauteur, 14 sa largeur : visées, puis entendues
+    m.aim = new Float64Array(15);
+    m.now = Float64Array.from([500, 1500, 2500, 3500, 4500, 80, 90, 120, 200, 250, 0, 0, 0, 3000, 900]);
+    m.co = new Float64Array(12);
+    m.mem = new Float64Array(12);
+    // phase, hauteur jouée, reste du son en cours, temps depuis le coup, écart attendu, octave, force, souffle lissé
+    m.l = new Float64Array(8);
+    m.l[4] = sr * 0.3;
+    m.todo = [];
+    m.key = `t${m.id}`;
+    m.k = -1;
+    m.n = 0;
+    m.go = 0;
+  }
+  if (!(m.n & 63)) {
+    const t = m.io.bank.get(m.key);
+    if (!t || t.data !== m.text) {
+      // autre texte : on repart au début
+      s = m.text = t ? t.data : null;
+      m.k = -1;
+      m.go = 0;
+      m.aim[10] = m.aim[11] = m.aim[12] = 0;
+    }
+  }
+  m.n++;
+  if (!s || !s.length) return (o[0] = o[1] = 0);
+  const g = m.l;
+  const free = !(m.c & 1);
+  if (!m.past) m.past = new Float64Array(17);
+  m.past[16]++;
+  g[3]++;
+  // m.go : 1 la syllabe suivante est déjà partie (ses consonnes mènent au coup), 2 la phrase est finie
+  const say = (list, room) => {
+    const out = [];
+    let long = 0;
+    for (const p of list) {
+      const v = MOUTH[p];
+      if (!v) continue;
+      // une plosive : silence, éclat, souffle ; les autres d'un seul tenant
+      if (v[7] === 1) out.push([p, v[4] ? 0.045 : 0.06, 1], [p, 0.014, 2], [p, v[4] ? 0.01 : 0.026, 3]);
+      else out.push([p, v[8] * 1.15, 0]);
+    }
+    for (const x of out) long += x[1];
+    const k = Math.min(1, room / Math.max(0.001, long));
+    for (const x of out) x[1] *= k;
+    m.b = long * k;
+    return out;
+  };
+  const sing = m.c & 4 ? i[2] > 0.5 : true;
+  const ring = 1e9;
+  const hit = up(m, 0, i[0]);
+  if (free ? m.k < 0 || g[3] > (sr / q[3]) * (m.go === 2 ? 2.2 : 1) : hit) {
+    const gap = free ? sr / q[3] : m.c & 8 ? clamp(i[3] * sr, 0.08 * sr, 6 * sr) : clamp(ahead(m) || sr / 2, 0.08 * sr, 3 * sr);
+    if (m.go === 1) {
+      // le coup tombe pendant les consonnes : elles se pressent vers la voyelle
+      for (const x of m.todo) if (x[1] < 1e6) x[1] *= 0.35;
+      g[2] *= 0.35;
+      if (!m.todo.length) g[2] = ring;
+      m.go = 0;
+    } else if ((m.k >= 0 && m.go !== 2) || sing) {
+      // une phrase commencée va au bout ; une nouvelle attend que SING soit haut
+      const was = m.k >= 0 && m.go !== 2 ? s[m.k].co : [];
+      m.k = (m.k + 1) % s.length;
+      m.todo = [...say([...was, ...s[m.k].on], (gap / sr) * 0.35), [s[m.k].v, ring, 0]];
+      g[2] = 0;
+      m.go = 0;
+    }
+    if (!m.go && m.k >= 0) {
+      g[3] = 0;
+      g[6] = m.hand ? 0.65 + 0.4 * strike(m.hand) : 0.88 + 0.12 * Math.random();
+      // les consonnes qui mènent à la syllabe suivante partent avant le coup : la voyelle tombe dessus
+      const y = s[m.k];
+      say(y.rest ? y.co : [...y.co, ...s[(m.k + 1) % s.length].on], (gap / sr) * 0.5);
+      g[4] = y.rest ? gap * 0.88 - m.b * sr : gap - m.b * sr;
+    } else g[3] = 0;
+  }
+  if (m.k >= 0 && !m.go && g[3] > g[4]) {
+    const y = s[m.k];
+    const room = Math.max(0.04, m.b);
+    if (y.rest) {
+      m.todo = say(y.co, room);
+      m.go = 2;
+    } else {
+      m.k = (m.k + 1) % s.length;
+      m.todo = [...say([...y.co, ...s[m.k].on], room), [s[m.k].v, ring, 0]];
+      m.go = 1;
+    }
+    g[2] = 0;
+  }
+  // HOLD bas : la voyelle se raccourcit ; sans coup depuis longtemps, elle s'éteint
+  if (!m.go && g[2] > 1e6 && (g[3] > g[4] * (0.25 + 0.8 * q[4]) || g[3] > sr * 6)) m.aim[10] = m.aim[11] = 0;
+  if (m.k >= 0 && --g[2] <= 0) {
+    const x = m.todo.shift();
+    const w = m.aim;
+    if (!x) {
+      w[10] = w[11] = w[12] = 0;
+      g[2] = ring;
+    } else {
+      const v = MOUTH[x[0]];
+      const part = x[2];
+      g[2] = x[1] >= 1e6 ? ring : x[1] * sr;
+      // plosive et consonne sans forme propre : la bouche prépare déjà le son suivant
+      for (let j = 0; j < 3; j++) w[j] = v[j] * q[1];
+      w[3] = 3500 * q[1];
+      w[4] = 4400 * q[1];
+      w[5] = v[3];
+      w[6] = v[3] * 1.15;
+      w[7] = v[3] * 1.6;
+      w[8] = 230;
+      w[9] = 300;
+      w[10] = part === 1 ? v[4] * 0.3 : part === 2 ? v[4] * 0.4 : part === 3 ? v[4] * 0.8 : v[7] === 0 && v[4] && v[4] < 1 ? 0.25 + 0.75 * v[4] : v[4];
+      w[11] = part === 3 && !v[4] ? 0.35 : part ? 0 : v[9] || 0;
+      w[12] = part === 1 || part === 3 ? 0 : v[5];
+      w[13] = v[6] * (0.7 + 0.3 * q[1]);
+      w[14] = v[6] * (v[10] || 0.4);
+    }
+  }
+  const w = m.now;
+  const deep = shake(m, m.go === 1 ? 0 : g[3], q[8], sr);
+  if (!(m.n & 15)) {
+    // les articulations glissent en une vingtaine de millisecondes
+    const z = m.aim;
+    const slide = 1 - Math.exp(-16 / (0.016 * sr));
+    if (z[0]) for (let j = 0; j < 10; j++) w[j] += (z[j] - w[j]) * slide;
+    if (z[13]) {
+      w[13] = z[13];
+      w[14] = z[14];
+    }
+    const c = m.co;
+    for (let j = 0; j < 5; j++) {
+      const r = Math.exp((-Math.PI * w[5 + j]) / sr);
+      c[j * 2] = 2 * r * Math.cos((TAU * Math.min(w[j], sr * 0.45)) / sr);
+      c[j * 2 + 1] = -r * r;
+    }
+    const r = Math.exp((-Math.PI * w[14]) / sr);
+    c[10] = 2 * r * Math.cos((TAU * Math.min(w[13], sr * 0.45)) / sr);
+    c[11] = -r * r;
+    // hauteur : le câble, replié dans le registre de la bouche ; sans câble, une phrase qui descend un peu
+    const mid = 98 * Math.pow(q[1], 2.6);
+    if (m.c & 2 && (g[3] < sr * 0.02 || !g[1])) g[5] = Math.round(Math.log2(mid / 261.626) - i[1]);
+    const y = s[Math.max(0, m.k)];
+    const goal = (m.c & 2 ? 261.626 * exp2(i[1] + g[5]) : mid * (y.rest ? 0.86 : 1.06 - 0.1 * ((m.k % 5) / 5))) * exp2(q[2] / 12);
+    const vib = 1 + 0.075 * Math.sin(m.shk[0]) * deep;
+    g[1] = g[1] ? g[1] * Math.pow((goal * vib) / g[1], 1 - Math.exp(-16 / (sr * (0.012 + 0.12 * q[5])))) : goal;
+  }
+  const z = m.aim;
+  const quick = 230 / sr;
+  w[10] += (z[10] - w[10]) * quick;
+  w[11] += (z[11] - w[11]) * quick;
+  w[12] += (z[12] - w[12]) * quick * 2.5;
+  const dt = g[1] / sr;
+  g[0] += dt;
+  if (g[0] >= 1) g[0] -= 1;
+  const ph = g[0];
+  // dent de scie sans repliement : les cordes vocales d'un automate
+  let buzz = 1 - 2 * ph;
+  if (ph < dt) {
+    const x = ph / dt;
+    buzz += x + x - x * x - 1;
+  } else if (ph > 1 - dt) {
+    const x = (ph - 1) / dt;
+    buzz += x * x + x + x + 1;
+  }
+  const noise = Math.random() * 2 - 1;
+  const e = m.mem;
+  const air = q[6];
+  let x = buzz * w[10] * (1 - air) * 0.5 + noise * (w[11] * 0.5 + w[10] * air * 0.45);
+  const c = m.co;
+  for (let j = 0; j < 5; j++) {
+    const a = c[j * 2];
+    const b = c[j * 2 + 1];
+    x = x * (1 - a - b) + a * e[j * 2] + b * e[j * 2 + 1];
+    e[j * 2 + 1] = e[j * 2];
+    e[j * 2] = x;
+  }
+  // le rayonnement des lèvres remonte l'aigu
+  const lips = x - 0.86 * g[7];
+  g[7] = x;
+  const hiss = noise * w[12] * (w[10] > 0.05 ? 0.35 + 0.65 * (ph < 0.5 ? 1 : 0) : 1);
+  const f = hiss * (1 - Math.sqrt(-c[11])) * 2 + c[10] * e[10] + c[11] * e[11];
+  e[11] = e[10];
+  e[10] = f;
+  o[0] = Math.tanh((lips * 3.4 + (f - e[11]) * 0.65) * g[6]) * (1 - 0.5 * deep * (0.5 + 0.5 * Math.sin(m.shk[0] - 1.2))) * q[7];
+  o[1] = m.k / Math.max(1, s.length - 1);
+}
 /** Arrondi des volumes commandés : part du chemin faite à chaque échantillon. */
 const SOFT = 1 - Math.exp(-1 / (0.00045 * sampleRate));
 const MODULAR = {
@@ -2051,7 +2241,14 @@ const MODULAR = {
       const g = q[3] * (r[4] || 1);
       y = y * (1 + 9 * g * r[1]) + g * 0.22 * (y * y - r[2] * r[2] * 0.5) + r[3] * r[2] * g * 0.17;
     }
-    o[0] = y * l[1] * (1 + 0.45 * q[0]);
+    // un timbre tout en pointes (clavecin, impulsion fine) s'entend plus fort que son niveau : il recule, lentement, de 4 dB au plus
+    const e = m.ear || (m.ear = new Float64Array([0, 1e-6, 0, 1]));
+    e[0] += (y - e[0]) * (1 - Math.exp((-TAU * 1800) / sr));
+    const top = y - e[0];
+    e[1] += (y * y - e[1]) * (1.5 / sr);
+    e[2] += (top * top - e[2]) * (1.5 / sr);
+    if (!(m.beat2 = ((m.beat2 | 0) + 1) & 63)) e[3] = 1 / Math.sqrt(1 + 2.4 * clamp(e[2] / (e[1] + 1e-9) - 0.12, 0, 0.62));
+    o[0] = y * l[1] * (1 + 0.45 * q[0]) * e[3];
     o[1] = l[0];
   },
   gate(m, i, q, o, sr) {
@@ -2545,11 +2742,14 @@ const MODULAR = {
   },
   chant(m, i, q, o, sr) {
     // une phrase parlée devient chantée : une note par coup, la voyelle tenue jusqu'à la consonne qui mène à la suivante
-    const t = m.io.bank.get(500000 + q[0] * 1000 + q[1]);
+    const t = m.take || m.io.bank.get(500000 + q[0] * 1000 + q[1]);
     const N = t && t.notes ? t.notes.length / 5 : 0;
     if (!N) return (o[0] = o[1] = 0);
     const b = t.data;
     const n = b.length;
+    // une autre voix prend la phrase en main : elle la reprend au début
+    if (m.src !== t && m.l) (m.k = -1), (m.a = 0), (m.l[8] = -1), (m.l[2] = 0), (m.plan = null);
+    m.src = t;
     const T = t.notes; // par note : début de la consonne, début et fin de la voyelle, volume, dernière de sa phrase
     if (!m.l) {
       // grains posés à l'avance dans une boucle : 8192 cases
@@ -2712,193 +2912,32 @@ const MODULAR = {
     o[1] = m.k < 0 ? -0.1 : clamp(m.k / Math.max(1, N - 1), 0, 1);
   },
   robot(m, i, q, o, sr) {
-    // une bouche calculée : un bourdon passe dans cinq résonances (la voyelle), un souffle dans une sixième (les consonnes)
-    let s = m.text;
-    if (!m.l) {
-      // 0-4 résonances (Hz), 5-9 largeurs, 10 voix, 11 souffle, 12 sifflante, 13 sa hauteur, 14 sa largeur : visées, puis entendues
-      m.aim = new Float64Array(15);
-      m.now = Float64Array.from([500, 1500, 2500, 3500, 4500, 80, 90, 120, 200, 250, 0, 0, 0, 3000, 900]);
-      m.co = new Float64Array(12);
-      m.mem = new Float64Array(12);
-      // phase, hauteur jouée, reste du son en cours, temps depuis le coup, écart attendu, octave, force, souffle lissé
-      m.l = new Float64Array(8);
-      m.l[4] = sr * 0.3;
-      m.todo = [];
-      m.key = `t${m.id}`;
-      m.k = -1;
-      m.n = 0;
-      m.go = 0;
+    // VOIX : la phrase générée, dès qu'elle est prête, prend la place du robot en 30 ms ; sans elle, le robot chante
+    const real = q[9] > 0.5 ? m.io.bank.get(`v${m.id}`) : null;
+    if (real || m.real) {
+      const r = m.real || (m.real = Object.assign(newModule(m.id, "chant", m.io), { near: 0 }));
+      r.near = clamp(r.near + (real ? 1 : -1) / (0.03 * sr), 0, 1);
+      if (real) r.take = real;
+      r.c = m.c;
+      r.hand = m.hand;
+      r.q[2] = 0;
+      r.q[3] = q[2];
+      r.q[4] = 1;
+      r.q[5] = q[4];
+      r.q[6] = q[5];
+      r.q[7] = q[7] * 4.5;
+      r.q[8] = q[8];
+      r.q[9] = 0;
+      MODULAR.chant(r, i, r.q, r.o, sr);
+      const [x, at] = r.o;
+      if (r.near < 1) bot(m, i, q, o, sr);
+      else o[0] = 0;
+      o[0] = o[0] * (1 - r.near) + x * r.near;
+      if (r.near > 0.5) o[1] = at;
+      if (!real && r.near === 0) m.real = null;
+      return;
     }
-    if (!(m.n & 63)) {
-      const t = m.io.bank.get(m.key);
-      if (!t || t.data !== m.text) {
-        // autre texte : on repart au début
-        s = m.text = t ? t.data : null;
-        m.k = -1;
-        m.go = 0;
-        m.aim[10] = m.aim[11] = m.aim[12] = 0;
-      }
-    }
-    m.n++;
-    if (!s || !s.length) return (o[0] = o[1] = 0);
-    const g = m.l;
-    const free = !(m.c & 1);
-    if (!m.past) m.past = new Float64Array(17);
-    m.past[16]++;
-    g[3]++;
-    // m.go : 1 la syllabe suivante est déjà partie (ses consonnes mènent au coup), 2 la phrase est finie
-    const say = (list, room) => {
-      const out = [];
-      let long = 0;
-      for (const p of list) {
-        const v = MOUTH[p];
-        if (!v) continue;
-        // une plosive : silence, éclat, souffle ; les autres d'un seul tenant
-        if (v[7] === 1) out.push([p, v[4] ? 0.045 : 0.06, 1], [p, 0.014, 2], [p, v[4] ? 0.01 : 0.026, 3]);
-        else out.push([p, v[8] * 1.15, 0]);
-      }
-      for (const x of out) long += x[1];
-      const k = Math.min(1, room / Math.max(0.001, long));
-      for (const x of out) x[1] *= k;
-      m.b = long * k;
-      return out;
-    };
-    const sing = m.c & 4 ? i[2] > 0.5 : true;
-    const ring = 1e9;
-    const hit = up(m, 0, i[0]);
-    if (free ? m.k < 0 || g[3] > (sr / q[3]) * (m.go === 2 ? 2.2 : 1) : hit) {
-      const gap = free ? sr / q[3] : m.c & 8 ? clamp(i[3] * sr, 0.08 * sr, 6 * sr) : clamp(ahead(m) || sr / 2, 0.08 * sr, 3 * sr);
-      if (m.go === 1) {
-        // le coup tombe pendant les consonnes : elles se pressent vers la voyelle
-        for (const x of m.todo) if (x[1] < 1e6) x[1] *= 0.35;
-        g[2] *= 0.35;
-        if (!m.todo.length) g[2] = ring;
-        m.go = 0;
-      } else if ((m.k >= 0 && m.go !== 2) || sing) {
-        // une phrase commencée va au bout ; une nouvelle attend que SING soit haut
-        const was = m.k >= 0 && m.go !== 2 ? s[m.k].co : [];
-        m.k = (m.k + 1) % s.length;
-        m.todo = [...say([...was, ...s[m.k].on], (gap / sr) * 0.35), [s[m.k].v, ring, 0]];
-        g[2] = 0;
-        m.go = 0;
-      }
-      if (!m.go && m.k >= 0) {
-        g[3] = 0;
-        g[6] = m.hand ? 0.65 + 0.4 * strike(m.hand) : 0.88 + 0.12 * Math.random();
-        // les consonnes qui mènent à la syllabe suivante partent avant le coup : la voyelle tombe dessus
-        const y = s[m.k];
-        say(y.rest ? y.co : [...y.co, ...s[(m.k + 1) % s.length].on], (gap / sr) * 0.5);
-        g[4] = y.rest ? gap * 0.88 - m.b * sr : gap - m.b * sr;
-      } else g[3] = 0;
-    }
-    if (m.k >= 0 && !m.go && g[3] > g[4]) {
-      const y = s[m.k];
-      const room = Math.max(0.04, m.b);
-      if (y.rest) {
-        m.todo = say(y.co, room);
-        m.go = 2;
-      } else {
-        m.k = (m.k + 1) % s.length;
-        m.todo = [...say([...y.co, ...s[m.k].on], room), [s[m.k].v, ring, 0]];
-        m.go = 1;
-      }
-      g[2] = 0;
-    }
-    // HOLD bas : la voyelle se raccourcit ; sans coup depuis longtemps, elle s'éteint
-    if (!m.go && g[2] > 1e6 && (g[3] > g[4] * (0.25 + 0.8 * q[4]) || g[3] > sr * 6)) m.aim[10] = m.aim[11] = 0;
-    if (m.k >= 0 && --g[2] <= 0) {
-      const x = m.todo.shift();
-      const w = m.aim;
-      if (!x) {
-        w[10] = w[11] = w[12] = 0;
-        g[2] = ring;
-      } else {
-        const v = MOUTH[x[0]];
-        const part = x[2];
-        g[2] = x[1] >= 1e6 ? ring : x[1] * sr;
-        // plosive et consonne sans forme propre : la bouche prépare déjà le son suivant
-        for (let j = 0; j < 3; j++) w[j] = v[j] * q[1];
-        w[3] = 3500 * q[1];
-        w[4] = 4400 * q[1];
-        w[5] = v[3];
-        w[6] = v[3] * 1.15;
-        w[7] = v[3] * 1.6;
-        w[8] = 230;
-        w[9] = 300;
-        w[10] = part === 1 ? v[4] * 0.3 : part === 2 ? v[4] * 0.4 : part === 3 ? v[4] * 0.8 : v[7] === 0 && v[4] && v[4] < 1 ? 0.25 + 0.75 * v[4] : v[4];
-        w[11] = part === 3 && !v[4] ? 0.35 : part ? 0 : v[9] || 0;
-        w[12] = part === 1 || part === 3 ? 0 : v[5];
-        w[13] = v[6] * (0.7 + 0.3 * q[1]);
-        w[14] = v[6] * (v[10] || 0.4);
-      }
-    }
-    const w = m.now;
-    const deep = shake(m, m.go === 1 ? 0 : g[3], q[8], sr);
-    if (!(m.n & 15)) {
-      // les articulations glissent en une vingtaine de millisecondes
-      const z = m.aim;
-      const slide = 1 - Math.exp(-16 / (0.016 * sr));
-      if (z[0]) for (let j = 0; j < 10; j++) w[j] += (z[j] - w[j]) * slide;
-      if (z[13]) {
-        w[13] = z[13];
-        w[14] = z[14];
-      }
-      const c = m.co;
-      for (let j = 0; j < 5; j++) {
-        const r = Math.exp((-Math.PI * w[5 + j]) / sr);
-        c[j * 2] = 2 * r * Math.cos((TAU * Math.min(w[j], sr * 0.45)) / sr);
-        c[j * 2 + 1] = -r * r;
-      }
-      const r = Math.exp((-Math.PI * w[14]) / sr);
-      c[10] = 2 * r * Math.cos((TAU * Math.min(w[13], sr * 0.45)) / sr);
-      c[11] = -r * r;
-      // hauteur : le câble, replié dans le registre de la bouche ; sans câble, une phrase qui descend un peu
-      const mid = 98 * Math.pow(q[1], 2.6);
-      if (m.c & 2 && (g[3] < sr * 0.02 || !g[1])) g[5] = Math.round(Math.log2(mid / 261.626) - i[1]);
-      const y = s[Math.max(0, m.k)];
-      const goal = (m.c & 2 ? 261.626 * exp2(i[1] + g[5]) : mid * (y.rest ? 0.86 : 1.06 - 0.1 * ((m.k % 5) / 5))) * exp2(q[2] / 12);
-      const vib = 1 + 0.075 * Math.sin(m.shk[0]) * deep;
-      g[1] = g[1] ? g[1] * Math.pow((goal * vib) / g[1], 1 - Math.exp(-16 / (sr * (0.012 + 0.12 * q[5])))) : goal;
-    }
-    const z = m.aim;
-    const quick = 230 / sr;
-    w[10] += (z[10] - w[10]) * quick;
-    w[11] += (z[11] - w[11]) * quick;
-    w[12] += (z[12] - w[12]) * quick * 2.5;
-    const dt = g[1] / sr;
-    g[0] += dt;
-    if (g[0] >= 1) g[0] -= 1;
-    const ph = g[0];
-    // dent de scie sans repliement : les cordes vocales d'un automate
-    let buzz = 1 - 2 * ph;
-    if (ph < dt) {
-      const x = ph / dt;
-      buzz += x + x - x * x - 1;
-    } else if (ph > 1 - dt) {
-      const x = (ph - 1) / dt;
-      buzz += x * x + x + x + 1;
-    }
-    const noise = Math.random() * 2 - 1;
-    const e = m.mem;
-    const air = q[6];
-    let x = buzz * w[10] * (1 - air) * 0.5 + noise * (w[11] * 0.5 + w[10] * air * 0.45);
-    const c = m.co;
-    for (let j = 0; j < 5; j++) {
-      const a = c[j * 2];
-      const b = c[j * 2 + 1];
-      x = x * (1 - a - b) + a * e[j * 2] + b * e[j * 2 + 1];
-      e[j * 2 + 1] = e[j * 2];
-      e[j * 2] = x;
-    }
-    // le rayonnement des lèvres remonte l'aigu
-    const lips = x - 0.86 * g[7];
-    g[7] = x;
-    const hiss = noise * w[12] * (w[10] > 0.05 ? 0.35 + 0.65 * (ph < 0.5 ? 1 : 0) : 1);
-    const f = hiss * (1 - Math.sqrt(-c[11])) * 2 + c[10] * e[10] + c[11] * e[11];
-    e[11] = e[10];
-    e[10] = f;
-    o[0] = Math.tanh((lips * 3.4 + (f - e[11]) * 0.65) * g[6]) * (1 - 0.5 * deep * (0.5 + 0.5 * Math.sin(m.shk[0] - 1.2))) * q[7];
-    o[1] = m.k / Math.max(1, s.length - 1);
+    bot(m, i, q, o, sr);
   },
   canto(m, i, q, o, sr) {
     // qui chante quand : on attend, une phrase part au premier temps d'un groupe de mesures, puis les instruments répondent

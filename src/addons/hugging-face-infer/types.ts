@@ -47,6 +47,7 @@ export const HF_TASKS = [
   "image-to-text",
   "audio-classification",
   "automatic-speech-recognition",
+  "text-to-speech",
 ] as const satisfies readonly (keyof AllTasks)[];
 
 export type HfTask = (typeof HF_TASKS)[number];
@@ -85,6 +86,7 @@ export const HF_TASK_INPUT_KIND = {
   "image-to-text": "image",
   "audio-classification": "audio",
   "automatic-speech-recognition": "audio",
+  "text-to-speech": "text",
 } as const satisfies Record<HfTask, "text" | "image" | "audio">;
 
 export type HfInputKind = (typeof HF_TASK_INPUT_KIND)[HfTask];
