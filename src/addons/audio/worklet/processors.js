@@ -3556,8 +3556,8 @@ const MODULAR = {
     const bank = [m.io.bank.get(950000), m.io.bank.get(950001)];
     if (!m.cho) {
       m.cho = PARTS.map(([b, who, , , pan]) => who.map((w, k) => Object.assign(new Singer(w), { bank: b, wait: 0, aim: 0, side: clamp(pan + (k - 1) * 0.28, -0.9, 0.9) })));
-      // attente de l'accord, rang de l'accord, voyelle de départ, d'arrivée, avancée, prochain regard, souffle
-      m.l = Float64Array.from([0, 0, 0, 0, 1, 0, 0]);
+      // attente de l'accord, rang de l'accord, voyelle de départ, d'arrivée, avancée, prochain regard
+      m.l = Float64Array.from([0, 0, 0, 0, 1, 0]);
       m.at = [49, 57, 64, 69];
       m.was = "";
     }
@@ -3578,8 +3578,7 @@ const MODULAR = {
         g[0] = 0;
         m.was = name;
         m.at = choir(notes, low, m.at);
-        // on reprend son souffle tous les quatre accords
-        if (++g[1] % 4 === 0) g[6] = 0.11 * sr;
+        g[1]++;
         g[2] = g[3];
         const word = Math.round(q[0]);
         g[3] = [VA, VO, VU, VU, [VA, VO, VU, VO][g[1] & 3], [VU, VA][g[1] & 1]][word] ?? VA;
@@ -3599,9 +3598,8 @@ const MODULAR = {
     }
     g[4] = Math.min(1, g[4] + 1 / (0.16 * sr));
     const many = clamp(Math.round(q[1]), 1, 3);
-    if (g[6] > 0) g[6]--;
-    const full = on && m.was && g[6] <= 0 ? (0.55 + 0.45 * q[3]) * (1 + 0.25 * T.peak) : 0;
-    const lvl = (q[5] * 0.62) / Math.sqrt(many);
+    const full = on && m.was ? (0.55 + 0.45 * q[3]) * (1 + 0.25 * T.peak) : 0;
+    const lvl = (q[5] * 1.3) / Math.sqrt(many);
     for (let p = 0; p < 4; p++)
       for (let k = 0; k < many; k++) {
         const s = m.cho[p][k];
@@ -3641,7 +3639,8 @@ const MODULAR = {
     g[0]++;
     const luck = Math.random;
     if (up(m, 0, i[0])) {
-      const first = g[4] === 0 || s.amp < 0.05;
+      // SING haut annonce une phrase : on reprend son souffle. Ce n'est pas une porte, la durée vient de LEN
+      const first = s.amp < 0.05 || (m.c & 4 && i[2] > 0.5 && g[5] > 3);
       g[1] = m.c & 8 ? clamp(i[3], 0.06, 12) : 2;
       g[0] = 0;
       g[4] = 1;
@@ -3652,7 +3651,7 @@ const MODULAR = {
       if (first || Math.abs(want + g[2] - home) > 0.95) g[2] = Math.round(home - want);
       const kind = Math.round(q[1]);
       // 0 bouche fermée puis voyelle (ma, no), 1 i vers voyelle (ya), 2 ou vers voyelle (wa), 3 voyelle nue
-      const how = kind === 0 ? (first ? 3 : 4) : kind === 1 ? 0 : kind === 2 ? 1 : kind === 3 ? 2 : kind === 4 ? 4 : first ? [0, 2, 3][(luck() * 3) | 0] : [0, 0, 1, 2, 4][(luck() * 5) | 0];
+      const how = kind === 0 ? (first ? 3 : 4) : kind === 1 ? 0 : kind === 2 ? 1 : kind === 3 ? 2 : kind === 4 ? 4 : first ? [0, 2, 3][(luck() * 3) | 0] : [0, 1, 2, 4, 4, 4, 4][(luck() * 7) | 0];
       const to = kind === 4 ? VU : kind === 0 ? VA : [VA, VA, VO, VE, VO][(luck() * 5) | 0];
       const last = s.mix > 0.5 ? s.b : s.a;
       s.a = how === 1 ? VI : how === 2 ? VU : how === 3 ? to : last;
@@ -3663,17 +3662,16 @@ const MODULAR = {
       if (!(s.note > -9) || first) s.note = want + g[2] + g[3];
     }
     const sec = g[0] / sr;
-    if ((m.c & 4 && i[2] < 0.5 && sec > 0.02) || sec > g[1] * 0.97 + 0.03) g[4] = 0;
+    if (sec > g[1] * 0.97 + 0.03) g[4] = 0;
     const goal = (m.c & 2 ? i[1] : 0) + q[7] / 12 + g[2];
     s.note += (goal - s.note) * coef(m, 0, (0.02 + 0.12 * q[2]) * (g[5] ? 1 : 1.4), sr);
     // la bouche : 0,1 s pour passer d'un son à l'autre ; les notes longues se referment un peu
     const shape = Math.min(1, sec / (g[6] === 0 ? 0.05 : 0.11));
     s.mix = shape * shape * (3 - 2 * shape);
-    const shut = g[6] === 0 ? Math.min(1, sec / 0.085) : 1;
-    g[7] += (((g[4] ? 0.12 + 0.88 * shut * shut : 0.5) * (0.7 + 0.3 * q[6]) - g[7]) * 90) / sr;
+    const shut = g[6] === 0 ? Math.min(1, sec / 0.06) : 1;
+    g[7] += (((g[4] ? 0.35 + 0.65 * shut : 0.8) * (0.7 + 0.3 * q[6]) - g[7]) * 90) / sr;
     s.open = mouth(g[7], sr);
-    const swell = 1 - 0.22 * Math.exp(-sec * 7) + 0.12 * Math.sin(Math.min(1, sec / Math.max(0.2, g[1])) * Math.PI);
-    const force = g[4] ? swell * (g[6] === 0 ? 0.5 + 0.5 * shut : 1) : 0;
+    const force = g[4] ? (g[6] === 0 ? 0.8 + 0.2 * shut : 1) : 0;
     s.amp += (force - s.amp) * coef(m, 1, g[4] ? (g[5] ? 0.018 : 0.045) : 0.07, sr);
     s.beat += (s.pace + 0.4) / sr;
     if (s.beat >= 1) (s.beat -= 1), (s.walk = s.walk * 0.6 + (luck() - 0.5) * 0.006);
