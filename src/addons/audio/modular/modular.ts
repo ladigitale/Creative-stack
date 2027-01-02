@@ -84,7 +84,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   /** `#id` d'un `sonic-mic` (ou d'une autre source) : module AUDIO IN. */
   @property({ type: String }) input = "";
   /**
-   * Raccourci d'un modèle de voix (`hugging-face-infer`) : ROBOT (VOIX autre que Robot) et les phrases de synthèse de SINGER
+   * Raccourcis de modèles de voix (`hugging-face-infer`), du préféré au dernier recours, séparés par des espaces : ROBOT (VOIX autre que Robot) et les phrases de synthèse de SINGER
    * sont alors chantés par une voix générée, si l'utilisateur accepte le téléchargement (`voice-control`).
    */
   @property({ type: String }) voice = "";
@@ -290,7 +290,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
         ...[...this.bank].filter((x): x is [number, Take] => !!x[1]?.url && !this.real.get(x[0])?.take).map(([key, { title, by, url }]) => ({ title, by, url, kind: soundKind(key) })),
         ...[...new Map([...this.real.values()].flatMap(({ take }) => (take ? [[take.url, take] as const] : []))).values()].map(({ title, by, url }) => ({ title, by, url, kind: "parole" as const })),
       ],
-      voice: this.speaker?.state(this.phrases().length > 0) ?? { phase: "off", percent: 0, mb: 0, wanted: false, busy: false },
+      voice: this.speaker?.state(this.phrases().length > 0) ?? { phase: "off", percent: 0, mb: 0, wanted: false, busy: false, round: 0, why: "" },
       photos: this.photos,
       loading: [...this.bank.values()].filter((t) => t === null).length,
       ends: this.ends,
@@ -373,8 +373,11 @@ export class SonicModular extends LitElement implements SonicAudioSource {
           node.port.postMessage({ k: "bank", key, data, cuts, f0, hop, mid, notes, tail });
           this.publish();
         },
-        // panne : le robot garde sa place, et cette phrase n'est pas redemandée
-        () => this.publish(),
+        // panne : le robot garde sa place ; la phrase est redemandée si un autre modèle prend le relais
+        () => {
+          if (this.real.get(key) === mine && !s.ready) this.real.delete(key);
+          this.publish();
+        },
       );
     }
   }
