@@ -11,6 +11,8 @@ import { encode, type MidiMessage } from "../midi/core";
 import { readRack, toGraph, type Rack, steadyOptions } from "./core";
 import { syllables } from "./speech";
 import { loadSung, loadTake, SPOKEN, sungKey, takeKey, type Take } from "./bank";
+import { Speaker, type VoiceState } from "./diseur";
+import { SAID } from "./paroles";
 import { loadPlayed, playedKey, type Played } from "./played";
 import { loadVoices, voiceKey, voicesOf } from "./voix";
 import { macroValue, type Macro } from "./macro";
@@ -30,6 +32,8 @@ export type ModularState = {
   loading: number;
   /** Fins entendues depuis le début de ce morceau (module RÉCIT) : 0 tant qu'il n'est pas fini. */
   ends: number;
+  /** Voix générée à partir d'un texte : accord, téléchargement (pour cent, Mo), et si le patch en a l'usage. */
+  voice: VoiceState;
 };
 
 /** D'où vient un son : pour ranger les crédits. */
@@ -79,8 +83,19 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   @property({ type: String }) midi = "";
   /** `#id` d'un `sonic-mic` (ou d'une autre source) : module AUDIO IN. */
   @property({ type: String }) input = "";
+  /**
+   * Raccourci d'un modèle de voix (`hugging-face-infer`) : ROBOT (VOIX autre que Robot) et les phrases de synthèse de SINGER
+   * sont alors chantés par une voix générée, si l'utilisateur accepte le téléchargement (`voice-control`).
+   */
+  @property({ type: String }) voice = "";
+  /** DataProvider `{yes, no}` : compteurs, l'utilisateur accepte ou refuse la voix générée. */
+  @property({ type: String, attribute: "voice-control" }) voiceControl = "";
   @property({ type: String, attribute: "out-data-provider" }) outDataProvider = "";
 
+  private speaker: Speaker | null = null;
+  private offVoice: (() => void) | null = null;
+  /** Phrases générées demandées : clé de la banque, ce qui est dit, et la prise quand elle est là. */
+  private real = new Map<number | string, { want: string; take?: Take }>();
   private port: SonicMidi | null = null;
   private offClock: (() => void) | null = null;
   /** Source audio branchée sur le processeur. */
@@ -113,6 +128,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
   private bank = new Map<number, Take | null>();
   private said = new Map<string, string>();
   private asking: ReturnType<typeof setTimeout> | null = null;
+  private speaking: ReturnType<typeof setTimeout> | null = null;
   private tensions = new Map<string, Float32Array>();
   /** Potard tenu, pas encore dans le patch. */
   private held = new Map<string, number[]>();
@@ -143,6 +159,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.stayAwake();
     this.unsubscribe = AudioEngine.get().onChange(() => this.ensure());
     this.ensure();
+    this.reachVoice();
   }
 
   disconnectedCallback(): void {
@@ -152,6 +169,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.unsubscribe = null;
     this.behind?.dispose();
     this.behind = null;
+    this.mute();
     this.drop();
     this.hold(null);
     if (this.casting.timer) clearInterval(this.casting.timer);
@@ -168,6 +186,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       this.ensure();
     }
     if (changed.has("cast")) this.startCast();
+    if (changed.has("voice") || changed.has("voiceControl")) this.reachVoice();
     if (changed.has("output")) this.connectOutput();
     if (changed.has("midi") || changed.has("input")) this.reach();
     if (changed.has("gain") && this.out) this.out.gain.setTargetAtTime(this.level(), this.out.context.currentTime, 0.02);
@@ -267,11 +286,97 @@ export class SonicModular extends LitElement implements SonicAudioSource {
       modules: this.patch.modules.length,
       cables: this.patch.cables.length,
       playing: this.patch.playing,
-      samples: [...this.bank].filter((x): x is [number, Take] => !!x[1]?.url).map(([key, { title, by, url }]) => ({ title, by, url, kind: soundKind(key) })),
+      samples: [
+        ...[...this.bank].filter((x): x is [number, Take] => !!x[1]?.url && !this.real.get(x[0])?.take).map(([key, { title, by, url }]) => ({ title, by, url, kind: soundKind(key) })),
+        ...[...new Map([...this.real.values()].flatMap(({ take }) => (take ? [[take.url, take] as const] : []))).values()].map(({ title, by, url }) => ({ title, by, url, kind: "parole" as const })),
+      ],
+      voice: this.speaker?.state(this.phrases().length > 0) ?? { phase: "off", percent: 0, mb: 0, wanted: false, busy: false },
       photos: this.photos,
       loading: [...this.bank.values()].filter((t) => t === null).length,
       ends: this.ends,
     };
+  }
+
+  /** Branche le modèle de voix et le DataProvider où l'utilisateur répond. */
+  private reachVoice(): void {
+    this.mute();
+    if (!this.voice.trim() || this.remote.trim()) return;
+    this.speaker = new Speaker(this.voice.trim(), () => {
+      if (this.speaker?.ready) this.sayReal();
+      else if (this.speaker?.state(false).phase === "no") this.hush();
+      this.publish();
+    });
+    let seen: { yes?: unknown; no?: unknown } | null = null;
+    if (this.voiceControl.trim())
+      this.offVoice = listenDp(this.voiceControl.trim(), (v) => {
+        const now = (v ?? {}) as { yes?: unknown; no?: unknown };
+        // la valeur présente au chargement n'est pas une réponse
+        if (seen && now.yes !== seen.yes && now.yes) this.speaker?.accept();
+        else if (seen && now.no !== seen.no && now.no) this.speaker?.decline();
+        seen = { yes: now.yes, no: now.no };
+      });
+    this.sayReal();
+    this.publish();
+  }
+
+  private mute(): void {
+    this.offVoice?.();
+    this.offVoice = null;
+    this.speaker?.dispose();
+    this.speaker = null;
+    this.real.clear();
+  }
+
+  /** L'utilisateur revient au robot : les phrases générées sont rendues. */
+  private hush(): void {
+    if (!this.real.size) return;
+    const sung = [...this.real.keys()].filter((key): key is number => typeof key === "number");
+    for (const key of this.real.keys()) this.node?.port.postMessage({ k: "bank", key });
+    this.real.clear();
+    for (const key of sung) this.bank.delete(key);
+    if (sung.length) this.fetchBank();
+  }
+
+  /** Ce que le patch fait dire à une voix de synthèse. */
+  private phrases(): { key: number | string; text: string; english: boolean; voice: number }[] {
+    return this.patch.modules.flatMap((m): ReturnType<SonicModular["phrases"]> => {
+      if (m.def.type === "robot" && m.p[9] > 0.5 && m.text?.trim()) return [{ key: `v${m.id}`, text: m.text, english: m.p[0] > 0.5, voice: m.p[9] }];
+      if (m.def.type !== "chant" || Math.round(m.p[0]) !== SPOKEN) return [];
+      const [lang, text] = SAID[Math.round(m.p[1]) % SAID.length];
+      return [{ key: sungKey(m.p[0], m.p[1]), text, english: lang === 1, voice: 1 + (Math.round(m.p[1]) % 10) }];
+    });
+  }
+
+  /** Demande les phrases du patch au modèle ; chacune remplace le robot ou la phrase enregistrée dès qu'elle est prête. */
+  private sayReal(): void {
+    const s = this.speaker;
+    const node = this.node;
+    if (!s || !node) return;
+    const list = this.phrases();
+    for (const key of this.real.keys())
+      if (!list.some((x) => x.key === key)) {
+        this.real.delete(key);
+        if (typeof key === "string") node.port.postMessage({ k: "bank", key });
+      }
+    if (!list.length) return;
+    if (!s.ready) return s.wake();
+    for (const { key, text, english, voice } of list) {
+      const want = `${english}/${voice}/${text}`;
+      if (this.real.get(key)?.want === want) continue;
+      const mine: { want: string; take?: Take } = { want };
+      this.real.set(key, mine);
+      s.sung(text, english, voice, node.context).then(
+        (take) => {
+          if (this.node !== node || this.real.get(key) !== mine) return;
+          mine.take = take;
+          const { data, cuts, f0, hop, mid, notes, tail } = take;
+          node.port.postMessage({ k: "bank", key, data, cuts, f0, hop, mid, notes, tail });
+          this.publish();
+        },
+        // panne : le robot garde sa place, et cette phrase n'est pas redemandée
+        () => this.publish(),
+      );
+    }
   }
 
   private stayAwake(): void {
@@ -562,6 +667,7 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.node = null;
     this.bank.clear();
     this.said.clear();
+    this.real.clear();
   }
 
   /**
@@ -601,6 +707,9 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     for (const m of this.patch.modules)
       if (m.text !== undefined && !m.def.image && this.said.get(m.id) !== now.get(m.id)) port.postMessage({ k: "bank", key: `t${m.id}`, data: syllables(m.text, m.p[0]) });
     this.said = now;
+    if (this.speaking) clearTimeout(this.speaking);
+    // on écrit peut-être encore : la phrase attend que le texte se pose
+    this.speaking = setTimeout(() => this.sayReal(), 700);
   }
 
   /** Demande les sons du patch, oublie les autres. Attend un instant : un potard qui tourne traverse beaucoup de prises. */
@@ -635,6 +744,8 @@ export class SonicModular extends LitElement implements SonicAudioSource {
           (t) => {
             if (this.node !== node || !this.bank.has(key)) return;
             this.bank.set(key, t);
+            // la voix générée est arrivée avant : elle reste
+            if (this.real.get(key)?.take) return this.publish();
             const { f0, hop, mid, notes, tail } = t as Take;
             const sung = f0 ? { f0, hop, mid, notes, tail } : {};
             node.port.postMessage({ k: "bank", key, data: t.data, cuts: t.cuts, ...sung });

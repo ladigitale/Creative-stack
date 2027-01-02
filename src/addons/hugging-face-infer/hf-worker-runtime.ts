@@ -120,7 +120,7 @@ export function hfWorkerMain(lib: HfLibrary, scope: HfWorkerScope): void {
       return { width: v.width, height: v.height, channels: v.channels, blob };
     }
     if (Array.isArray(v)) return Promise.all(v.map(serialize));
-    if (v instanceof Blob) return v;
+    if (v instanceof Blob || ArrayBuffer.isView(v)) return v;
     if (v && typeof v === "object") {
       const out: Record<string, unknown> = {};
       for (const k of Object.keys(v)) out[k] = await serialize(v[k]);

@@ -233,6 +233,7 @@ export const HF_CALL_OPTION_SCHEMAS = defineCallSchemas({
     task: { enum: ["transcribe", "translate"] },
     num_frames: int(0),
   },
+  "text-to-speech": { speaker_embeddings: str(300), num_inference_steps: int(1, 50), speed: num(0.5, 2) },
 });
 
 /* ------------------------------------------------------------------ */
