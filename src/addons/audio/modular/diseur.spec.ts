@@ -39,7 +39,7 @@ describe("voix générée", () => {
   it("rien ne se charge sans accord, et le refus est retenu", () => {
     const { r, shared } = registry();
     const s = new Speaker("voix", () => undefined, shared);
-    expect(s.state(true)).toEqual({ phase: "ask", percent: 0, mb: 260, wanted: true, busy: false });
+    expect(s.state(true)).toEqual({ phase: "ask", percent: 0, mb: 260, wanted: true, busy: false, round: 0, why: "" });
     s.wake();
     expect(r.ensureLoaded).not.toHaveBeenCalled();
     s.decline();
@@ -67,6 +67,54 @@ describe("voix générée", () => {
     expect(t.notes!.length / 5).toBe(3);
     expect(t.mid).toBeGreaterThan(190);
     expect(t.mid).toBeLessThan(210);
+  });
+
+  describe("deux modèles : le léger sur la puce graphique, le gros en secours", () => {
+    const two = (run: Registry["run"]) => {
+      const phase: Record<string, string> = { leger: "idle", gros: "idle" };
+      const yes = new Set<string>();
+      const f = new Map<string, () => void>();
+      return registry({
+        model: (a) => ({ repo: a, revision: "r", sizeBytes: a === "leger" ? 126e6 : 262e6, devices: a === "leger" ? ["webgpu"] : ["wasm"] }),
+        state: (a) => ({ phase: phase[a] as never, size: null }),
+        subscribe: (a, x) => (f.set(a, () => x({ phase: phase[a] as never, size: null })), () => f.delete(a)),
+        storedConsent: (a) => (yes.has(a) ? "accepted" : null),
+        accept: (a) => void yes.add(a),
+        ensureLoaded: async (a) => void ((phase[a] = "ready"), f.get(a)?.()),
+        run,
+      });
+    };
+    const settle = () => new Promise((r) => setTimeout(r, 0));
+
+    it("sans puce graphique adaptée, le gros est proposé d'emblée", async () => {
+      localStorage.clear();
+      const { shared } = two(async () => []);
+      const s = new Speaker("leger gros", () => undefined, shared, async () => false);
+      expect(s.state(true).phase).toBe("off");
+      await settle();
+      expect(s.state(true)).toMatchObject({ phase: "ask", mb: 262, round: 1 });
+    });
+
+    it("le léger rend du bruit : on le retient, le gros est proposé, et il faut un nouvel accord", async () => {
+      localStorage.clear();
+      const { shared } = two(async ({ alias }) => [{ audio: alias === "leger" ? new Float32Array(44100).fill(NaN) : spoken(), sampling_rate: 44100 }]);
+      const s = new Speaker("leger gros", () => undefined, shared, async () => true);
+      await settle();
+      expect(s.state(true)).toMatchObject({ phase: "ask", mb: 126, round: 0 });
+      s.accept();
+      await settle();
+      await expect(s.sung("la mer", false, 1, ac)).rejects.toThrow();
+      await settle();
+      expect(s.state(true)).toMatchObject({ phase: "ask", mb: 262, round: 1, why: "voix illisible" });
+      s.accept();
+      await settle();
+      expect((await s.sung("la mer", false, 1, ac)).notes!.length).toBeGreaterThan(0);
+      expect(s.state(true).why).toBe("");
+      const again = new Speaker("leger gros", () => undefined, shared, async () => true);
+      await settle();
+      expect(again.state(true).round).toBe(1);
+      localStorage.clear();
+    });
   });
 
   it("une voix muette ou illisible est refusée : le repli reste", () => {
