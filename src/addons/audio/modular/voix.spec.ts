@@ -75,6 +75,11 @@ describe("VOCALISE et CHŒUR : de vrais chanteurs", () => {
     expect(rms(run("vocal", { voix: 2 }, []).x, 0, 2)).toBe(0);
   });
 
+  it("SING annonce une phrase : le refermer ne coupe pas la syllabe", () => {
+    const { x } = run("vocal", { voix: 2, mot: 0 }, [["trig", 1], ["sing", 0], ["len", 1]]);
+    expect(rms(x, 0.5, 0.9)).toBeGreaterThan(0.01);
+  });
+
   it("le chœur se répartit l'accord sans croiser les voix ni oublier une note", () => {
     const { x, proc } = run("choeur", { mot: 0, n: 1, vib: 0 }, [["a", 0], ["b", 4 / 12], ["c", 7 / 12], ["low", 0]]);
     const at = proc.mods.find((m) => m.id === "1")!.at!;
