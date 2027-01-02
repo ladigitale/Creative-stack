@@ -505,6 +505,88 @@ function strike(h) {
 }
 /** Extinction des instruments accordés du module JOUÉ, en secondes, par rang. */
 /**
+ * Un chanteur : des prises tenues dont chaque période a la même durée, relues période par période à la hauteur voulue.
+ * Le timbre de la voyelle ne bouge pas avec la note, et l'on glisse d'une voyelle à l'autre sans coupure.
+ */
+const HANN = Float64Array.from({ length: 1026 }, (_, k) => 0.5 + 0.5 * Math.cos((Math.PI * Math.min(k, 1024)) / 1024));
+class Singer {
+  constructor(who) {
+    this.who = who;
+    this.next = 0;
+    this.pos = 20 + Math.random() * 200;
+    this.dir = 1;
+    this.note = NaN;
+    this.goal = 0;
+    this.amp = 0;
+    this.a = 0;
+    this.b = 1;
+    this.mix = 0;
+    this.lp = this.lq = 0;
+    this.open = 1;
+    this.walk = 0;
+    this.beat = Math.random();
+    this.pace = 4.9 + Math.random() * 0.9;
+    this.grains = Array.from({ length: 6 }, () => ({ on: 0, t: 0, half: 1, x: 0, y: 0, mix: 0, gain: 0 }));
+  }
+  /** Un échantillon ; `t` est la banque, `note` en octaves depuis do 4, `a` vers `b` les voyelles, `mix` leur mélange. */
+  sing(t, sr, note) {
+    if (this.amp < 1e-4) return (this.lp = this.lq = 0);
+    const z = t.cuts;
+    const A = (this.who * 5 + this.a) * 3;
+    const P = z[A + 2];
+    if (--this.next <= 0) {
+      const T = sr / (261.626 * exp2(note));
+      this.next += Math.max(8, T * (1 + (Math.random() - 0.5) * 0.006));
+      const half = T < P ? (P + T) / 2 : P;
+      const n = Math.floor(z[A + 1] / P) - 3;
+      this.pos += (this.dir * T) / P;
+      if (this.pos > n) (this.pos = n), (this.dir = -1);
+      if (this.pos < 2) (this.pos = 2), (this.dir = 1);
+      const at = (Math.floor(this.pos) + 0.5) * P;
+      const g = this.grains.find((x) => !x.on) || this.grains[0];
+      g.on = 1;
+      g.t = -half;
+      g.half = half;
+      g.x = z[A] + at;
+      g.y = z[(this.who * 5 + this.b) * 3] + at;
+      g.mix = this.mix;
+      g.gain = T < P ? T / half : Math.sqrt(T / P);
+    }
+    let y = 0;
+    const b = t.data;
+    for (let k = 0; k < 6; k++) {
+      const g = this.grains[k];
+      if (!g.on) continue;
+      const w = HANN[((Math.abs(g.t) / g.half) * 1024) | 0];
+      let p = g.x + g.t;
+      let j = p | 0;
+      let v = g.mix > 0.98 ? 0 : (b[j] + (b[j + 1] - b[j]) * (p - j)) * (1 - g.mix);
+      if (g.mix > 0.02) {
+        p = g.y + g.t;
+        j = p | 0;
+        v += (b[j] + (b[j + 1] - b[j]) * (p - j)) * g.mix;
+      }
+      y += v * w * g.gain;
+      if (++g.t >= g.half) g.on = 0;
+    }
+    // la bouche : fermée, il ne reste que le bas
+    this.lp += (y - this.lp) * this.open;
+    this.lq += (this.lp - this.lq) * this.open;
+    return this.lq * this.amp;
+  }
+}
+/** Ouverture de la bouche (0 fermée, 1 ouverte) en coefficient de filtre. */
+const mouth = (x, sr) => 1 - Math.exp((-TAU * 330 * exp2(x * 5.4)) / sr);
+/** Voyelles, dans l'ordre de la banque. */
+const [VA, VE, VI, VO, VU] = [0, 1, 2, 3, 4];
+/** Pupitres, du grave à l'aigu : banque, chanteurs, tessiture (MIDI), place dans l'espace. */
+const PARTS = [
+  [1, [4, 3, 2], 43, 55, 0.35],
+  [1, [0, 1, 2], 52, 64, -0.45],
+  [0, [3, 4, 1], 60, 70, 0.5],
+  [0, [0, 2, 1], 64, 77, -0.3],
+];
+/**
  * Gestes du module JEU : clavier ou non, écart entre deux cordes (s) ou pédale, une mesure de 16 pas, une de 12.
  * Guitare : D U aller et retour, d u légers, x étouffé, p paume posée, B b basses, T trois doigts, 1-4 cordes depuis l'aigu, - main levée.
  * Clavier, gauche|droite : W grave tenu, O octave, 1 5 3 8 degrés, S deux notes ; C c accord, r égrené, M octaves, m deux notes, t i dessus et milieu, g appoggiature, 1-4 notes de l'accord.
@@ -548,6 +630,28 @@ function fret(notes, root, g) {
     if (cost < low) (low = cost), (best = N), (g[8] = pos);
   }
   g[6] = g[8] || 0;
+  return best;
+}
+/** Quatre voix : la basse de l'accord en bas, les autres au plus près de leur note d'avant, sans se croiser ni oublier une note. */
+function choir(notes, low, was) {
+  const pc = (n) => ((n % 12) + 12) % 12;
+  const set = [...new Set(notes.map(pc))];
+  const all = PARTS.map(([, , a, b], p) => {
+    const L = [];
+    for (let n = a; n <= b; n++) if (p ? set.includes(pc(n)) : pc(n) === pc(low)) L.push(n);
+    return L.length ? L : [Math.round((a + b) / 2)];
+  });
+  let best = was;
+  let least = 1e9;
+  for (const b of all[0])
+    for (const t of all[1])
+      for (const c of all[2])
+        for (const d of all[3]) {
+          if (t <= b || c < t || d <= c) continue;
+          const miss = set.filter((x) => ![b, t, c, d].some((n) => pc(n) === x)).length;
+          const cost = Math.abs(b - was[0]) * 0.6 + Math.abs(t - was[1]) + Math.abs(c - was[2]) + Math.abs(d - was[3]) * 1.1 + miss * 9 + (Math.abs(b - 49) + Math.abs(t - 58) + Math.abs(c - 65) + Math.abs(d - 70)) * 0.22;
+          if (cost < least) (least = cost), (best = [b, t, c, d]);
+        }
   return best;
 }
 /** Deux mains : la basse à gauche, l'accord à droite dans le renversement le plus proche du précédent. */
@@ -3447,6 +3551,142 @@ const MODULAR = {
     o[0] = Math.tanh(y * 0.55) * q[5];
     o[1] = m.d;
   },
+  choeur(m, i, q, o, sr) {
+    // quatre pupitres de vrais chanteurs : chacun va à la note de l'accord la plus proche, à son heure
+    const bank = [m.io.bank.get(950000), m.io.bank.get(950001)];
+    if (!m.cho) {
+      m.cho = PARTS.map(([b, who, , , pan]) => who.map((w, k) => Object.assign(new Singer(w), { bank: b, wait: 0, aim: 0, side: clamp(pan + (k - 1) * 0.28, -0.9, 0.9) })));
+      // attente de l'accord, rang de l'accord, voyelle de départ, d'arrivée, avancée, prochain regard, souffle
+      m.l = Float64Array.from([0, 0, 0, 0, 1, 0, 0]);
+      m.at = [49, 57, 64, 69];
+      m.was = "";
+    }
+    o[0] = o[1] = o[2] = 0;
+    if (!bank[0] || !bank[0].cuts || !bank[1] || !bank[1].cuts) return;
+    const g = m.l;
+    const on = !(m.c & 16) || i[4] > 0.5;
+    const T = m.io.tale;
+    if (--g[5] <= 0) {
+      // trois cents fois par seconde, on regarde l'accord
+      g[5] = Math.round(sr / 300);
+      const notes = [0, 1, 2].filter((k) => m.c & (1 << k)).map((k) => Math.round(i[k] * 12) + 60);
+      if (!notes.length) notes.push(60, 64, 67);
+      const low = m.c & 8 ? Math.round(i[3] * 12) + 60 : Math.min(...notes);
+      const name = `${notes.join()}/${low}`;
+      if (name !== m.next) (m.next = name), (g[0] = 1);
+      else if (g[0] && name !== m.was) {
+        g[0] = 0;
+        m.was = name;
+        m.at = choir(notes, low, m.at);
+        // on reprend son souffle tous les quatre accords
+        if (++g[1] % 4 === 0) g[6] = 0.11 * sr;
+        g[2] = g[3];
+        const word = Math.round(q[0]);
+        g[3] = [VA, VO, VU, VU, [VA, VO, VU, VO][g[1] & 3], [VU, VA][g[1] & 1]][word] ?? VA;
+        g[4] = 0;
+        m.cho.forEach((part, p) =>
+          part.forEach((s, k) => {
+            s.wait = (0.006 + Math.random() * 0.05 * (k ? 1 : 0.5)) * sr;
+            s.aim = (m.at[p] - 60) / 12;
+          }),
+        );
+      }
+      const closed = Math.round(q[0]) === 3;
+      m.open = mouth(closed ? 0.12 : 0.72 + 0.28 * q[3], sr);
+      m.rise = 1 / (Math.max(0.03, q[2]) * sr);
+      m.fall = 1 - Math.exp(-1 / (0.22 * sr));
+      m.slide = 1 - Math.exp(-1 / (0.035 * sr));
+    }
+    g[4] = Math.min(1, g[4] + 1 / (0.16 * sr));
+    const many = clamp(Math.round(q[1]), 1, 3);
+    if (g[6] > 0) g[6]--;
+    const full = on && m.was && g[6] <= 0 ? (0.55 + 0.45 * q[3]) * (1 + 0.25 * T.peak) : 0;
+    const lvl = (q[5] * 0.62) / Math.sqrt(many);
+    for (let p = 0; p < 4; p++)
+      for (let k = 0; k < many; k++) {
+        const s = m.cho[p][k];
+        if (s.wait > 0 && --s.wait <= 0) {
+          s.goal = s.aim;
+          if (!(s.note > -9) || s.amp < 0.02) s.note = s.goal - 0.04 * Math.random();
+        }
+        if (!(s.note > -9)) continue;
+        s.amp += full > s.amp ? Math.min(m.rise, full - s.amp) : (full - s.amp) * m.fall;
+        s.note += (s.goal - s.note) * m.slide;
+        s.a = g[2];
+        s.b = g[3];
+        s.mix = g[4] * g[4] * (3 - 2 * g[4]);
+        s.open = m.open;
+        s.beat += s.pace / sr;
+        if (s.beat >= 1) (s.beat -= 1), (s.walk = s.walk * 0.7 + (Math.random() - 0.5) * 0.007);
+        const y = s.sing(bank[s.bank], sr, s.note + s.walk + Math.sin(TAU * s.beat) * 0.0075 * q[4]) * (p === 0 ? 0.9 : p === 3 ? 0.85 : 0.75);
+        o[0] += y * lvl;
+        o[1] += y * (1 - s.side) * lvl;
+        o[2] += y * (1 + s.side) * lvl;
+      }
+  },
+  vocal(m, i, q, o, sr) {
+    // une vraie voix vocalise : une syllabe par coup, liée, avec ses ports, son vibrato qui vient, sa bouche qui s'ouvre
+    const who = clamp(Math.round(q[0]), 0, 9);
+    const man = who > 4 ? 1 : 0;
+    const t = m.io.bank.get(950000 + man);
+    if (!m.solo || m.solo.id !== who) {
+      m.solo = Object.assign(new Singer(who % 5), { id: who });
+      // depuis le coup, durée prévue, octave de la voix, départ bouche, chante, notes dans la phrase, forme de syllabe, ouverture, souffle
+      m.l = Float64Array.from([1e9, 0.4, 0, 0, 0, 0, 0, 1, 0]);
+    }
+    o[0] = 0;
+    if (!t || !t.cuts) return;
+    const s = m.solo;
+    const g = m.l;
+    g[0]++;
+    const luck = Math.random;
+    if (up(m, 0, i[0])) {
+      const first = g[4] === 0 || s.amp < 0.05;
+      g[1] = m.c & 8 ? clamp(i[3], 0.06, 12) : 2;
+      g[0] = 0;
+      g[4] = 1;
+      g[5] = first ? 0 : g[5] + 1;
+      // l'octave où cette voix est chez elle, gardée le temps de la phrase
+      const home = man ? -0.25 : 0.75;
+      const want = (m.c & 2 ? i[1] : 0) + q[7] / 12;
+      if (first || Math.abs(want + g[2] - home) > 0.95) g[2] = Math.round(home - want);
+      const kind = Math.round(q[1]);
+      // 0 bouche fermée puis voyelle (ma, no), 1 i vers voyelle (ya), 2 ou vers voyelle (wa), 3 voyelle nue
+      const how = kind === 0 ? (first ? 3 : 4) : kind === 1 ? 0 : kind === 2 ? 1 : kind === 3 ? 2 : kind === 4 ? 4 : first ? [0, 2, 3][(luck() * 3) | 0] : [0, 0, 1, 2, 4][(luck() * 5) | 0];
+      const to = kind === 4 ? VU : kind === 0 ? VA : [VA, VA, VO, VE, VO][(luck() * 5) | 0];
+      const last = s.mix > 0.5 ? s.b : s.a;
+      s.a = how === 1 ? VI : how === 2 ? VU : how === 3 ? to : last;
+      s.b = to;
+      s.mix = 0;
+      g[6] = how;
+      g[3] = first ? -(0.03 + 0.06 * luck()) : 0;
+      if (!(s.note > -9) || first) s.note = want + g[2] + g[3];
+    }
+    const sec = g[0] / sr;
+    if ((m.c & 4 && i[2] < 0.5 && sec > 0.02) || sec > g[1] * 0.97 + 0.03) g[4] = 0;
+    const goal = (m.c & 2 ? i[1] : 0) + q[7] / 12 + g[2];
+    s.note += (goal - s.note) * coef(m, 0, (0.02 + 0.12 * q[2]) * (g[5] ? 1 : 1.4), sr);
+    // la bouche : 0,1 s pour passer d'un son à l'autre ; les notes longues se referment un peu
+    const shape = Math.min(1, sec / (g[6] === 0 ? 0.05 : 0.11));
+    s.mix = shape * shape * (3 - 2 * shape);
+    const shut = g[6] === 0 ? Math.min(1, sec / 0.085) : 1;
+    g[7] += (((g[4] ? 0.12 + 0.88 * shut * shut : 0.5) * (0.7 + 0.3 * q[6]) - g[7]) * 90) / sr;
+    s.open = mouth(g[7], sr);
+    const swell = 1 - 0.22 * Math.exp(-sec * 7) + 0.12 * Math.sin(Math.min(1, sec / Math.max(0.2, g[1])) * Math.PI);
+    const force = g[4] ? swell * (g[6] === 0 ? 0.5 + 0.5 * shut : 1) : 0;
+    s.amp += (force - s.amp) * coef(m, 1, g[4] ? (g[5] ? 0.018 : 0.045) : 0.07, sr);
+    s.beat += (s.pace + 0.4) / sr;
+    if (s.beat >= 1) (s.beat -= 1), (s.walk = s.walk * 0.6 + (luck() - 0.5) * 0.006);
+    const vib = clamp((sec - 0.22) / 0.45, 0, 1) * q[3];
+    const wave = Math.sin(TAU * s.beat);
+    const y = s.sing(t, sr, s.note + s.walk + wave * 0.034 * vib);
+    // l'air qui passe
+    const n = luck() - 0.5;
+    const air = n - g[8];
+    g[8] += air * 0.35;
+    o[0] = (y * (1 + 0.1 * wave * vib) + air * 0.03 * q[4] * s.amp * g[7]) * q[5] * 1.9;
+    o[1] = s.amp;
+  },
   cloud(m, i, q, o, sr) {
     const t = m.io.bank.get(q[0] * 1000 + q[1]);
     o[0] = o[1] = 0;
@@ -4600,6 +4840,12 @@ const BLOCKS = {
   },
   jeu(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.jeu(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  choeur(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.choeur(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
+  },
+  vocal(r, m) {
+    for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.vocal(m, m.i, m.q, m.o, sampleRate), put(r, m, s);
   },
   play(r, m) {
     for (let s = 0; s < BLOCK; s++) feed(m, s), MODULAR.play(m, m.i, m.q, m.o, sampleRate), put(r, m, s);

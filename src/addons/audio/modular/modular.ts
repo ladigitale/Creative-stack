@@ -11,7 +11,8 @@ import { encode, type MidiMessage } from "../midi/core";
 import { readRack, toGraph, type Rack, steadyOptions } from "./core";
 import { syllables } from "./speech";
 import { loadSung, loadTake, SPOKEN, sungKey, takeKey, type Take } from "./bank";
-import { loadPlayed, playedKey } from "./played";
+import { loadPlayed, playedKey, type Played } from "./played";
+import { loadVoices, voiceKey, voicesOf } from "./voix";
 import { macroValue, type Macro } from "./macro";
 import "../patch";
 
@@ -34,6 +35,7 @@ export type ModularState = {
 /** D'où vient un son : pour ranger les crédits. */
 export type SoundKind = "voix" | "parole" | "musique" | "nature" | "lieu" | "instrument";
 export const soundKind = (key: number): SoundKind => {
+  if (key >= voiceKey(0)) return "voix";
   if (key >= playedKey(0)) return "instrument";
   const k = Math.floor((key % 100_000) / 1000);
   if (k === SPOKEN) return "parole";
@@ -607,7 +609,19 @@ export class SonicModular extends LitElement implements SonicAudioSource {
     this.asking = setTimeout(() => {
       this.asking = null;
       const node = this.node;
-      const want = new Map(this.patch.modules.filter((m) => m.def.family === "smp").map((m) => (m.def.type === "play" || m.def.type === "jeu" ? [playedKey(m.p[0]), () => loadPlayed(m.p[0], node!.context)] : m.def.type === "chant" ? [sungKey(m.p[0], m.p[1]), () => loadSung(m.p[0], m.p[1], node!.context)] : [takeKey(m.p[0], m.p[1]), () => loadTake(m.p[0], m.p[1], node!.context)])));
+      const ac = node?.context as BaseAudioContext;
+      const want = new Map(
+        this.patch.modules
+          .filter((m) => m.def.family === "smp")
+          .flatMap((m): [number, () => Promise<Take | Played>][] => {
+            const [a, b] = m.p;
+            const type = m.def.type;
+            if (type === "choeur" || type === "vocal") return voicesOf(type, a).map((n) => [voiceKey(n), () => loadVoices(n, ac)]);
+            if (type === "play" || type === "jeu") return [[playedKey(a), () => loadPlayed(a, ac)]];
+            if (type === "chant") return [[sungKey(a, b), () => loadSung(a, b, ac)]];
+            return [[takeKey(a, b), () => loadTake(a, b, ac)]];
+          }),
+      );
       if (!node) return;
       for (const key of this.bank.keys())
         if (!want.has(key)) {
