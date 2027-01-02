@@ -5,6 +5,7 @@
 import { KINDS, SPOKEN, SPOKEN_NAME, TAKES } from "./bank";
 import { PALETTE_NAMES } from "./palettes";
 import { PLAYED } from "./played";
+import { SINGERS } from "./voix";
 import { ART_COUNT } from "./art";
 import { FACES, SIGNS, WORDS } from "./signs";
 
@@ -148,6 +149,8 @@ export const DEFS: ModuleDef[] = [
   def("smp", "scrat", "SCRATCH", "Un son du dehors sous la main", "MOVE CUT TICK BAR", [...TAKE, lin("pos", "START", 0, 1, 0.2), log("wide", "WIDTH", 0.02, 3, 0.4, 0, "s"), log("heft", "WEIGHT", 0.002, 0.4, 0.02, 0, "s"), { ...lin("hand", "HAND", 0, 1, 0, 1), names: ["MOVE", "Libre"] }], "OUT:a"),
   def("smp", "play", "JOUÉ", "Un instrument enregistré, plusieurs prises par coup", "TRIG V/OCT VEL", [{ ...lin("inst", "SOUND", 0, PLAYED.length - 1, 0, 1), names: PLAYED.map((p) => p[0]) }, lin("semi", "TUNE", -24, 24, 0, 0.01, "½t"), log("d", "DECAY", 0.02, 6, 6, 0, "s"), lin("vel", "FORCE", 0, 1, 0.8), lin("human", "HUMAN", 0, 1, 0.3), lin("lvl", "LEVEL", 0, 1.5, 0.8), log("tone", "TONE", 200, 16000, 4500, 0, "Hz"), lin("shape", "SHAPE", 0, 1, 0.2)], "OUT:a FORCE:c"),
   def("smp", "jeu", "JEU", "Les mains d’un musicien : allers-retours, cordes étouffées, piano à deux mains", "CLK BAR ON A B C LOW", [{ ...lin("inst", "SOUND", 0, PLAYED.length - 1, 13, 1), names: PLAYED.map((p) => p[0]) }, { ...lin("geste", "GESTE", 0, GESTES.length - 1, 0, 1), names: GESTES }, lin("draw", "DRAW", 0, 99, 0, 1), lin("vel", "FORCE", 0, 1, 0.8), lin("human", "HUMAN", 0, 1, 0.5), lin("lvl", "LEVEL", 0, 1.5, 0.8), log("tone", "TONE", 200, 16000, 4500, 0, "Hz"), lin("ring", "RING", 0, 1, 0.5)], "OUT:a FORCE:c"),
+  def("smp", "choeur", "CHŒUR", "De vrais chanteurs, quatre pupitres sur l’accord", "A B C LOW ON", [{ ...lin("mot", "MOT", 0, 5, 0, 1), names: ["Ah", "Oh", "Ou", "Bouche fermée", "Ah oh ou", "Ou ah"] }, lin("n", "VOIX", 1, 3, 2, 1), log("a", "ATTACK", 0.03, 4, 0.35, 0, "s"), lin("vel", "FORCE", 0, 1, 0.6), lin("vib", "VIB", 0, 1, 0.5), lin("lvl", "LEVEL", 0, 1.5, 0.8)], "OUT:a L:a R:a"),
+  def("smp", "vocal", "VOCALISE", "Une vraie voix vocalise : une syllabe par coup, à la hauteur demandée", "TRIG V/OCT SING LEN", [{ ...lin("voix", "VOIX", 0, SINGERS.length - 1, 0, 1), names: SINGERS }, { ...lin("mot", "MOT", 0, 5, 5, 1), names: ["Ah", "Ma no", "Ya yo", "Wa", "Ouh", "Libre"] }, lin("glide", "GLIDE", 0, 1, 0.25), lin("vib", "VIB", 0, 1, 0.5), lin("air", "AIR", 0, 1, 0.3), lin("lvl", "LEVEL", 0, 1.5, 0.8), lin("tone", "TONE", 0, 1, 0.7), lin("semi", "TUNE", -24, 24, 0, 1, "½t")], "OUT:a FORCE:c"),
   def("src", "hands", "HANDS", "Claps, claquements de doigts, guiro : chaque coup est différent", "TRIG VEL", [{ ...lin("kind", "SOUND", 0, 2, 0, 1), names: ["Claps", "Doigts", "Guiro"] }, lin("n", "HANDS", 1, 8, 4, 1), lin("semi", "TUNE", -24, 24, 0, 0.01, "½t"), log("d", "DECAY", 0.02, 1, 0.2, 0, "s"), lin("vel", "FORCE", 0, 1, 0.7), lin("human", "HUMAN", 0, 1, 0.5), lin("room", "ROOM", 0, 1, 0.3), lin("lvl", "LEVEL", 0, 1.5, 0.8)], "OUT:a FORCE:c"),
   def("lfo", "lfo", "LFO", "Oscillateur lent", "FM RST", [log("rate", "RATE", 0.01, 60, 1, 0, "Hz"), lin("pw", "PW", 0.03, 0.97, 0.5)], "SIN:c TRI:c SAW:c SQR:g"),
   def("lfo", "quad", "LFO QUAD", "Quatre phases", "FM RST", [log("rate", "RATE", 0.01, 60, 0.5, 0, "Hz")], "0°:c 90°:c 180°:c 270°:c"),
